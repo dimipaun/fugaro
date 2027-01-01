@@ -260,6 +260,21 @@ func TestAgentEnvironmentConfirmsNothing(t *testing.T) {
 	}
 }
 
+// A step left after an earlier apply of the same run says so.
+func TestNothingAppliedOnlyWhereNothingWas(t *testing.T) {
+	r := &initRun{}
+	if got := r.nothingApplied(); got != "nothing was applied" {
+		t.Errorf("before an apply: %q", got)
+	}
+	ri := newInitRig(t)
+	ri.setPlan(t)
+	_, tfr := repoRootFixtureTerraform(t, r, t.TempDir())
+	_ = r.applyAndRecord(t.Context(), tfr) // one that failed may have applied a part
+	if got := r.nothingApplied(); got != "nothing more was applied" {
+		t.Errorf("after an apply: %q", got)
+	}
+}
+
 func asAgent(err error, target **initflow.AgentError) bool {
 	for err != nil {
 		if a, ok := err.(*initflow.AgentError); ok {

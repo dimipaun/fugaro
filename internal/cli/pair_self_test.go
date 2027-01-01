@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
 )
@@ -185,7 +186,7 @@ func TestPairSelfCodeRefusals(t *testing.T) {
 		"strict":           {refuse(403, `{"code":"strict_needs_admin"}`), nil, pairRefusedSelfStrict, ExitUserError, "ask your admin for a code"},
 		"mobile off":       {refuse(403, `{"code":"mobile_disabled"}`), nil, pairRefusedSelfOff, ExitUserError, "fugaro settings set mobile.enabled true"},
 		"sign-in refused":  {refuse(403, `{"error":"unverified_job_identity"}`), nil, pairRefusedSelfSignIn, ExitUserError, "gcloud auth application-default login"},
-		"an older service": {refuse(404, `{"error":"not_found"}`), nil, pairRefusedSelfService, ExitUserError, "mobile.enabled true`, then `fugaro update`"},
+		"an older service": {refuse(404, `{"error":"not_found"}`), nil, pairRefusedSelfService, ExitUserError, "ask an admin to run `fugaro update`"},
 		"a failure":        {refuse(503, `{"code":"not_a_member"}`), nil, pairRefusedUnreachable, ExitRemoteError, "try again"},
 		"another 403":      {refuse(403, `<html>`), nil, pairRefusedUnreachable, ExitRemoteError, "answered 403"},
 		"unreachable":      {noAnswer, nil, pairRefusedUnreachable, ExitRemoteError, "could not be reached"},
@@ -267,5 +268,38 @@ func TestPairSelfCodeFollowsNoRedirect(t *testing.T) {
 	status, _, err := pairAskSelfCode(context.Background(), endpoint, pairSelfToken)
 	if err != nil || status != http.StatusTemporaryRedirect || len(*asked) != 1 {
 		t.Errorf("status %d, err %v, %d calls: want the redirect itself and one call", status, err, len(*asked))
+	}
+}
+
+func TestPairSelfCodeSendsOneWithoutGcloudToAnAdmin(t *testing.T) {
+	newPairFixture(t, pairLauncher, pairInviteEndpoint)
+	asked := pairMobileService(t, pairSelfAnswer("https://m.example.com"))
+	t.Setenv(personADCPathEnv, "")
+	t.Setenv("CLOUDSDK_CONFIG", t.TempDir())
+	reason := func() string {
+		t.Helper()
+		out, _, err := pairRun(t, "--json")
+		events := pairLines(t, out)
+		if err == nil || len(events) != 1 || events[0].Code != pairRefusedSelfSignIn || len(events[0].Reason) > 140 {
+			t.Fatalf("%v, %+v", err, events)
+		}
+		return events[0].Reason
+	}
+	pairIdentity = func(context.Context, string) (personMint, error) { return personMint{}, userErr("no gcloud") }
+	if got := reason(); !strings.Contains(got, "ask an admin for an invitation") {
+		t.Errorf("without gcloud: %q", got)
+	}
+	// gcloud's login is another person than the one signed in here.
+	pairIdentity = func(context.Context, string) (personMint, error) {
+		return personMint{Token: idToken("other@example.com")}, nil
+	}
+	googlecred.Reset() // an earlier test may have registered the project
+	t.Cleanup(googlecred.Reset)
+	googlecred.Register("proj-1234", func() googlecred.Provider { return adminSession{} })
+	if got := reason(); !strings.Contains(got, "someone else") {
+		t.Errorf("gcloud is another person: %q", got)
+	}
+	if len(*asked) != 0 {
+		t.Error("a refused pairing still asked the service")
 	}
 }

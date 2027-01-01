@@ -29,6 +29,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/mirror"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
@@ -1449,6 +1450,25 @@ func (c *Config) RunsOnDefaultClaudeAccount() bool {
 		}
 	}
 	return false
+}
+
+// NeedsDefaultClaudeToken reports whether a missing claude-oauth-token is still
+// a step for the person. Its fix is adding a named account, so an installation
+// that declares one is done with it: whether that account's own token is stored
+// is the copy stage's warning and doctor's check, by its name.
+func (c *Config) NeedsDefaultClaudeToken() bool {
+	if !c.RunsOnDefaultClaudeAccount() {
+		return false
+	}
+	if c == nil {
+		return true
+	}
+	for name := range c.ClaudeAccounts {
+		if cred, ok := config.CredentialNamed(c.Credentials, name); !ok || !config.KeyCredentialType(cred.Type) {
+			return false
+		}
+	}
+	return true
 }
 
 // Mailbox is the mailbox block: what the mailbox consumer needs from the
@@ -4728,8 +4748,13 @@ func (c *Config) Backend() string {
 	return c.BackendName
 }
 
-// Me is who runs are requested by: user, else git config user.email.
+// Me is who runs are requested by: the person signed in to the project, else
+// user, else git config user.email.
 func (c *Config) Me(ctx context.Context) (string, error) {
+	if s := googlecred.For(c.GCPProject); s != nil {
+		email, _ := s.Person()
+		return email, nil
+	}
 	if c.User != "" {
 		return c.User, nil
 	}

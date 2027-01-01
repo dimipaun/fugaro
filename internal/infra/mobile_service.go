@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -14,24 +15,35 @@ import (
 // spec's, so every rewrite of the document carries them (CarriedMobileService)
 // and every plan settles them against the state first (SettleMobileService).
 const (
-	// MobileServiceKey carries the project's phone-access switch to the apply.
+	// MobileServiceKey is whether the service's own apply has run. An older release
+	// kept the phone-access switch in it, so a false there is still read as one.
 	MobileServiceKey    = "enable_mobile_service"
 	mobileServiceHeld   = "mobile_service_held"
 	mobileServiceConfig = "mobile_service_config"
+	mobileDatabaseKept  = "mobile_database_kept"
+	// mobileAttempt is the config's count of tries beyond the first, and the label of
+	// the service's template that holds it. The blocks of attemptServices have the same.
+	mobileAttempt      = "attempt"
+	mobileAttemptLabel = "fugaro_attempt"
 )
 
-var mobileServiceKeys = []string{MobileServiceKey, mobileServiceHeld, mobileServiceConfig}
+var mobileServiceKeys = []string{MobileServiceKey, mobileServiceHeld, mobileServiceConfig, mobileDatabaseKept}
+
+// MobileDatabaseAddress is the database role an earlier release gave the public
+// service's account. It bypasses the rules, so nothing creates it again.
+const MobileDatabaseAddress = "module.installation.google_project_iam_member.mobile_database[0]"
+
+const credentialsServiceAddress = "module.installation.google_cloud_run_v2_service.credentials[0]"
 
 // mobileParts are the names of var.mobile_service_held and the resource each
 // one is.
 var mobileParts = map[string]string{
-	"account":  "module.installation.google_service_account.mobile[0]",
-	"database": "module.installation.google_project_iam_member.mobile_database[0]",
-	"service":  "module.installation.google_cloud_run_v2_service.mobile[0]",
-	"public":   "module.installation.google_cloud_run_v2_service_iam_member.mobile_public[0]",
-	"ring":     mailboxRingAddress,
-	"key":      mailboxKeyAddress,
-	"role":     "module.installation.google_project_iam_custom_role.mailbox_signer[0]",
+	"account": "module.installation.google_service_account.mobile[0]",
+	"service": "module.installation.google_cloud_run_v2_service.mobile[0]",
+	"public":  "module.installation.google_cloud_run_v2_service_iam_member.mobile_public[0]",
+	"ring":    mailboxRingAddress,
+	"key":     mailboxKeyAddress,
+	"role":    "module.installation.google_project_iam_custom_role.mailbox_signer[0]",
 }
 
 // CarriedMobileService is CarriedVoiceService for the mobile service's keys:
@@ -66,7 +78,7 @@ func CarriedMobileService(vars, prev []byte) ([]byte, error) {
 	return sortedJSON(doc)
 }
 
-// MobileServiceSwitch is the switch vars record, nil where they record none.
+// MobileServiceSwitch is what vars record at MobileServiceKey, nil for nothing.
 func MobileServiceSwitch(vars []byte) (*bool, error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
@@ -76,25 +88,6 @@ func MobileServiceSwitch(vars []byte) (*bool, error) {
 		return &on, nil
 	}
 	return nil, nil
-}
-
-// SetMobileServiceSwitch returns vars with the switch at on, or with none where on
-// is nil, and vars itself where it already is.
-func SetMobileServiceSwitch(vars []byte, on *bool) ([]byte, error) {
-	doc, err := varsDoc(vars)
-	if err != nil {
-		return nil, err
-	}
-	have, recorded := doc[MobileServiceKey].(bool)
-	switch {
-	case on == nil && !recorded, on != nil && recorded && have == *on:
-		return vars, nil
-	case on == nil:
-		delete(doc, MobileServiceKey)
-	default:
-		doc[MobileServiceKey] = *on
-	}
-	return sortedJSON(doc)
 }
 
 // MobileServiceRecorded reports whether vars say anything of the service, which only
@@ -114,20 +107,6 @@ func MobileServicePublic(state *tf.State) bool {
 	return slices.Contains(held, mobileParts["service"]) && slices.Contains(held, mobileParts["public"])
 }
 
-// MobileServiceWanted reports whether an installation with these vars runs the
-// mobile service: the switch, which the update has set to the project's own, or,
-// where nobody has chosen, a public service the state already holds. byDefault answers for an installation with neither.
-func MobileServiceWanted(vars []byte, byDefault bool) (bool, error) {
-	doc, err := varsDoc(vars)
-	if err != nil {
-		return false, err
-	}
-	if on, recorded := doc[MobileServiceKey].(bool); recorded {
-		return on, nil
-	}
-	return byDefault || slices.Contains(mobileHeld(doc), "public"), nil
-}
-
 // MobileServiceDeployed reports whether vars are those of a service whose own
 // apply finished.
 func MobileServiceDeployed(vars []byte) (bool, error) {
@@ -138,16 +117,6 @@ func MobileServiceDeployed(vars []byte) (bool, error) {
 	on, _ := doc[MobileServiceKey].(bool)
 	_, held := doc[mobileServiceHeld]
 	return on && !held, nil
-}
-
-// MobileAccountHeld reports whether vars keep the runtime account of a service
-// that is not whole.
-func MobileAccountHeld(vars []byte) (bool, error) {
-	doc, err := varsDoc(vars)
-	if err != nil {
-		return false, err
-	}
-	return slices.Contains(mobileHeld(doc), "account"), nil
 }
 
 func mobileHeld(doc map[string]any) []string {
@@ -161,9 +130,16 @@ func mobileHeld(doc map[string]any) []string {
 	return out
 }
 
+// WithoutMobilePublic is state's addresses less the service's public binding, for a
+// binding the cloud no longer holds: a plan that kept it would create it again.
+func WithoutMobilePublic(state []string) []string {
+	return slices.DeleteFunc(slices.Clone(state), func(a string) bool { return a == mobileParts["public"] })
+}
+
 // SetMobileServiceOn returns vars with the mobile service switched on, running
-// what the credentials service's block now says.
-func SetMobileServiceOn(vars []byte) ([]byte, error) {
+// what the credentials service's block now says, at the attempt it is at. apiKey is
+// the Firebase web API key it reaches the database with.
+func SetMobileServiceOn(vars []byte, apiKey string) ([]byte, error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
 		return nil, err
@@ -172,21 +148,40 @@ func SetMobileServiceOn(vars []byte) ([]byte, error) {
 	if cs == nil {
 		return nil, fmt.Errorf("the installation's terraform.tfvars.json carries no credentials service")
 	}
-	config := map[string]any{}
+	config := map[string]any{"firebase_api_key": apiKey}
 	for _, k := range []string{"image", "firebase_project", "rtdb_url", "url", "job_accounts", "implicit_admins"} {
 		if v, ok := cs[k]; ok && v != nil {
 			config[k] = v
 		}
+	}
+	if was, _ := doc[mobileServiceConfig].(map[string]any); was[mobileAttempt] != nil {
+		config[mobileAttempt] = was[mobileAttempt]
 	}
 	doc[MobileServiceKey], doc[mobileServiceConfig] = true, config
 	delete(doc, mobileServiceHeld)
 	return sortedJSON(doc)
 }
 
-// RunningMobileConfig is mobile_service_config as the state's own service has it,
-// nil where the state holds none this release can read. The resource answers and
-// not the root's output: an apply that failed still records the output.
-func RunningMobileConfig(state *tf.State) json.RawMessage {
+// NextMobileAttempt returns vars with a try more at the same config, which makes
+// Cloud Run start a new revision of it.
+func NextMobileAttempt(vars []byte) ([]byte, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, err
+	}
+	config, _ := doc[mobileServiceConfig].(map[string]any)
+	if config == nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json carries no %s", mobileServiceConfig)
+	}
+	tried, _ := config[mobileAttempt].(json.Number)
+	n, _ := tried.Int64()
+	config[mobileAttempt] = n + 1
+	return sortedJSON(doc)
+}
+
+// runningTemplate is the template the state's Cloud Run service at addr has, and its
+// container; both nil where the state holds none.
+func runningTemplate(state *tf.State, addr string) (template, container map[string]any) {
 	first := func(v any) map[string]any {
 		list, _ := v.([]any)
 		if len(list) == 0 {
@@ -195,7 +190,68 @@ func RunningMobileConfig(state *tf.State) json.RawMessage {
 		m, _ := list[0].(map[string]any)
 		return m
 	}
-	container := first(first(state.Attributes(mobileParts["service"])["template"])["containers"])
+	template = first(state.Attributes(addr)["template"])
+	return template, first(template["containers"])
+}
+
+// runningAttempt is the attempt template's label records, 0 for none.
+func runningAttempt(template map[string]any) int64 {
+	labels, _ := template["labels"].(map[string]any)
+	label, _ := labels[mobileAttemptLabel].(string)
+	n, _ := strconv.ParseInt(label, 10, 64)
+	return n
+}
+
+// attemptServices are the variables of the services that record an attempt beside the
+// image, each with the state's address of its service.
+var attemptServices = map[string]string{
+	"credentials_service": credentialsServiceAddress,
+	"intake":              "module.installation.google_cloud_run_v2_service.intake[0]",
+	"voice_service":       "module.installation.google_cloud_run_v2_service.voice[0]",
+	OrchestratorKey:       "module.installation.google_cloud_run_v2_service.orchestrator[0]",
+}
+
+// SettleAttempts returns vars with each of attemptServices at the attempt the state's
+// own service is at, so that no machine's older tfvars move its revision. again names
+// those that get one try more, where the state already holds the image vars name: a
+// plan is then empty though that image never started. Any other image makes a revision
+// itself, and its service is in moved.
+func SettleAttempts(vars []byte, state *tf.State, again []string) (next []byte, moved []string, err error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, nil, err
+	}
+	settled := false
+	for key, addr := range attemptServices {
+		svc, _ := doc[key].(map[string]any)
+		template, container := runningTemplate(state, addr)
+		if svc == nil || template == nil {
+			continue
+		}
+		settled = true
+		n := runningAttempt(template)
+		if container["image"] != svc["image"] {
+			moved = append(moved, key)
+		} else if slices.Contains(again, key) {
+			n++
+		}
+		delete(svc, mobileAttempt)
+		if n > 0 {
+			svc[mobileAttempt] = n
+		}
+	}
+	if !settled {
+		return vars, nil, nil
+	}
+	next, err = sortedJSON(doc)
+	return next, moved, err
+}
+
+// RunningMobileConfig is mobile_service_config as the state's own service has it,
+// nil where the state holds none this release can read. The resource answers and
+// not the root's output: an apply that failed still records the output.
+func RunningMobileConfig(state *tf.State) json.RawMessage {
+	template, container := runningTemplate(state, mobileParts["service"])
 	env := map[string]string{}
 	list, _ := container["env"].([]any)
 	for _, e := range list {
@@ -222,11 +278,46 @@ func RunningMobileConfig(state *tf.State) json.RawMessage {
 		}
 		config["implicit_admins"] = admins
 	}
+	if v := env["FUGARO_FIREBASE_API_KEY"]; v != "" {
+		config["firebase_api_key"] = v
+	}
+	if n := runningAttempt(template); n > 0 {
+		config[mobileAttempt] = n
+	}
 	b, err := json.Marshal(config)
 	if err != nil {
 		return nil
 	}
 	return b
+}
+
+// KeepMobileDatabase returns vars with the database role an earlier release gave
+// the public service kept, or gone, with the address a plan of them deletes. It is
+// kept only where the state holds both it and a service that may still need it.
+func KeepMobileDatabase(vars []byte, state []string, proven bool) (next []byte, drops []string, err error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, nil, err
+	}
+	held := slices.Contains(state, MobileDatabaseAddress)
+	kept := held && !proven && slices.Contains(state, mobileParts["service"])
+	if held && !kept {
+		drops = []string{MobileDatabaseAddress}
+	}
+	if was, _ := doc[mobileDatabaseKept].(bool); was == kept {
+		return vars, drops, nil
+	}
+	delete(doc, mobileDatabaseKept)
+	if kept {
+		doc[mobileDatabaseKept] = true
+	}
+	next, err = sortedJSON(doc)
+	return next, drops, err
+}
+
+// MobileAccountInState reports whether the state holds the service's account.
+func MobileAccountInState(state *tf.State) bool {
+	return slices.Contains(state.Addresses(), mobileParts["account"])
 }
 
 // MobileServiceConfigOf is the mobile_service_config vars record, nil for none.
@@ -300,28 +391,25 @@ type MobileFacts struct {
 	// Running is what the state's service runs (RunningMobileConfig).
 	Running json.RawMessage
 	Prior   InstallationOutputs
+	// Account creates the service's account before the service, because its signer is
+	// granted to it and the service needs that signer to start.
+	Account bool
 	// OrchestratorStays is a resident orchestrator that keeps the mailbox key.
 	OrchestratorStays bool
-	// Undecided is a project whose switch could not be read: this
-	// machine's own off then removes nothing.
-	Undecided bool
 }
 
 // SettleMobileService is what every apply but the mobile service's own plans
-// with: the parts the state holds stay, running what they run, and none is
-// created, so that service can never fail another step's apply or be moved by
-// it. The switch is left as it was found. drops are the addresses such a plan
-// deletes: a service whose create did not finish, which its next attempt makes
-// again, and, where the service is off, the public service and its account's
-// database role. The key and the account stay: the key refuses its own delete,
-// and grants name the account.
+// with: the parts the state holds stay, running what they run, and none but the
+// account (MobileFacts.Account) is created, so that service can never fail another step's apply or be moved by
+// it. drops are the addresses such a plan deletes: a service whose create did not
+// finish, which its next attempt makes again. Nothing else removes the service, an
+// off recorded by an older release included.
 func SettleMobileService(vars []byte, f MobileFacts) (next []byte, drops []string, err error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
 		return nil, nil, err
 	}
 	on, recorded := doc[MobileServiceKey].(bool)
-	off := recorded && !on && !f.Undecided
 
 	held := []string{}
 	for part, addr := range mobileParts {
@@ -329,11 +417,14 @@ func SettleMobileService(vars []byte, f MobileFacts) (next []byte, drops []strin
 			continue
 		}
 		serves := part == "service" || part == "public"
-		if off && (serves || part == "database") || serves && slices.Contains(f.Tainted, mobileParts["service"]) {
+		if serves && slices.Contains(f.Tainted, mobileParts["service"]) {
 			drops = append(drops, addr)
 			continue
 		}
 		held = append(held, part)
+	}
+	if f.Account && !slices.Contains(held, "account") {
+		held = append(held, "account")
 	}
 	slices.Sort(held)
 	slices.Sort(drops)
@@ -352,8 +443,6 @@ func SettleMobileService(vars []byte, f MobileFacts) (next []byte, drops []strin
 		doc[mobileServiceHeld] = held
 	}
 	switch prev := bytes.TrimSpace(f.Prior.MobileServiceConfig); {
-	case off:
-		delete(doc, mobileServiceConfig)
 	case slices.Contains(held, "service") && f.Running != nil:
 		doc[mobileServiceConfig] = f.Running
 	case doc[mobileServiceConfig] == nil && len(prev) > 0 && !bytes.Equal(prev, []byte("null")):

@@ -128,6 +128,24 @@ func TestUpdateNonAdmin(t *testing.T) {
 	}
 }
 
+// A signed-in operator whose gcloud login has no access here: the role cannot be
+// read, which without the session starts the full update.
+func TestUpdateNonAdminOnSession(t *testing.T) {
+	r, db := nonAdminRig(t)
+	db.DenyRead(accesslib.PathNode)
+	old := updateOnSession
+	updateOnSession = func(*cobra.Command, *localcfg.Config) *callerRoleAnswer {
+		return &callerRoleAnswer{Member: nonAdmin, Role: "operator", Why: "your gcloud login has ended"}
+	}
+	t.Cleanup(func() { updateOnSession = old })
+	before, seeded := db.Value("/"), len(r.gcs.Requests())
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil || !saysMachineOnly(out) || !strings.Contains(out, "your gcloud login has ended") {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	nothingWritten(t, r, db, before, seeded)
+}
+
 func TestUpdateNonAdminJSON(t *testing.T) {
 	nonAdminRig(t)
 	out, errOut, err := executeStdin(t, "", "update", "--json")

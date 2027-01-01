@@ -891,18 +891,18 @@ func TestPairedListAnswersABrowserOnlyForTheAccountPage(t *testing.T) {
 		p.route.ServeHTTP(rec, req)
 		return rec
 	}
-	pre := call(http.MethodOptions, accountPageOrigin)
-	if pre.Code != http.StatusNoContent || pre.Header().Get("Access-Control-Allow-Origin") != accountPageOrigin {
+	pre := call(http.MethodOptions, joinOrigin)
+	if pre.Code != http.StatusNoContent || pre.Header().Get("Access-Control-Allow-Origin") != joinOrigin {
 		t.Fatalf("the account page's preflight = %d %v", pre.Code, pre.Header())
 	}
 	if got := pre.Header().Get("Access-Control-Allow-Methods"); got != http.MethodPut {
 		t.Errorf("the account page may use %q, want PUT alone", got)
 	}
-	if rec := call(http.MethodPut, accountPageOrigin); rec.Code != http.StatusUnauthorized || rec.Header().Get("Access-Control-Allow-Origin") == "" {
+	if rec := call(http.MethodPut, joinOrigin); rec.Code != http.StatusUnauthorized || rec.Header().Get("Access-Control-Allow-Origin") == "" {
 		t.Errorf("the account page with no token = %d %v, want a readable refusal", rec.Code, rec.Header())
 	}
 	// A GET needs no preflight's leave, so only a missing grant hides its answer.
-	if got := call(http.MethodGet, accountPageOrigin).Header().Get("Access-Control-Allow-Origin"); got != "" {
+	if got := call(http.MethodGet, joinOrigin).Header().Get("Access-Control-Allow-Origin"); got != "" {
 		t.Errorf("the account page may read a list: Access-Control-Allow-Origin = %q", got)
 	}
 	for _, origin := range []string{"https://fugaro.dev", "https://join.fugaro.dev.example", "http://join.fugaro.dev", "null"} {

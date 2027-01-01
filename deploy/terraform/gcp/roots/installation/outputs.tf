@@ -45,6 +45,10 @@ output "operators" {
   value = module.installation.operators
 }
 
+output "viewers" {
+  value = module.installation.viewers
+}
+
 output "log_view" {
   value = module.installation.log_view
 }
@@ -87,6 +91,14 @@ output "catalog_check_service_account" {
 
 output "mobile_service_account" {
   value = module.installation.mobile_service_account
+}
+
+output "person_operator_account" {
+  value = module.installation.person_operator_account
+}
+
+output "person_viewer_account" {
+  value = module.installation.person_viewer_account
 }
 
 output "mobile_service_config" {

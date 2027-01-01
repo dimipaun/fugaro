@@ -1931,48 +1931,13 @@ var runAccountGrants = setOf(
 	// TestTheComputeRootsNewTypesAreCovered against the plan.
 	`google_project_iam_member | "projects/${var.project}/roles/${var.names.link_job_role_id}" | project=var.project | local.credentials_account | for_each= | perms=batch.jobs.get`,
 	`google_project_iam_member | "projects/${var.project}/roles/${var.names.link_instance_role_id}" | project=var.project | local.credentials_account | for_each= | perms=compute.instances.get`,
-	// Reviewed for P5 (the public mobile service; D2782 as amended by F31, O1,
-	// O8): the second Cloud Run service of the credentials image, running beside
-	// the private one on the same switch, and the three rows that are the whole
-	// of what it and its account reach. The account is created in the
-	// installation's project (modules/installation/mobile_service.tf) and the
-	// service runs as it; the database row is the SAME custom role on the SAME
-	// whole-instance binding as the row above, written in credentials.tf beside
-	// it; the signJwt is on the DEVICE-ONLY signer the Firebase root creates,
-	// and it is written in THAT module's own iam.tf beside the account — not in
-	// the installation root that creates the service, because `fugaro update`
-	// applies the installation root before the Firebase stage and a row naming
-	// an account of the later root would 404 the apply that first carried it.
-	// The member is therefore the installation's own account as a tfvars string
-	// (var.mobile_account) rather than a reference to a resource this module
-	// creates; the signer holds no roles at all ("It is granted NO roles, in the
-	// FP or anywhere"); and the invoker row is the tree's third
-	// allUsers binding, the front door's and the hop's shape.
-	//
-	// Why none of the three is a write path to the marker, re-derived here
-	// because this list is where that sentence has to hold. The database row is
-	// the two data permissions of the instance and no instance lifecycle: what it
-	// writes is Firebase database nodes, and fugaro/managed.json is an object at
-	// the runs bucket's root, which Realtime Database IAM never reaches. The
-	// signJwt row signs as an account that holds nothing — signing as the device
-	// signer gives its holder an identity with no permissions — and the mobile
-	// account cannot be signed as in turn: nobody is granted actAs,
-	// serviceAccountTokenCreator or serviceAccountKeys.create on it (history.tf's
-	// rule, restated in mobile_service.tf's header), so the public endpoint
-	// reaches no account that could. roles/run.invoker carries no storage
-	// permission, no permission to grant a role, no actAs and no token minting at
-	// all; what the member reaches THROUGH it is a container, and the container's
-	// account is the one the other two rows describe. Nothing here submits a
-	// build, grants itself a role, or acts as a job, build or deployer account.
-	//
-	// What the rows deliberately ARE, and the record these are: the account
-	// behind an endpoint anybody may call holds an instance-wide database role
-	// and one signJwt, and iam.serviceAccounts.signJwt cannot be limited to a
-	// claim set — what holds it to device tokens is the process's route
-	// allowlist, not this grant (O8; SECURITY.md states the residual risk). The
-	// owner weighed that cost and confirmed it, and a second member on either
-	// row, a second grant to this account, or a wider role here is the finding
-	// this list is for.
+	// Reviewed for the public mobile service. It may call the credentials service,
+	// whose session route signs for it and reaches no bucket, and anyone may call it.
+	// The database role and the signJwt are what an earlier release gave it, kept only
+	// until `fugaro update` takes them away. None is a write path to the marker: the
+	// role writes database nodes, the signer holds no role of its own, and run.invoker
+	// carries no storage permission, no actAs and no grant.
+	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.credentials_service.service | google_service_account.mobile[0].member | for_each= | perms=`,
 	`google_project_iam_member | "projects/${var.credentials_service.firebase_project}/roles/fugaroCredentialsDatabase" | project=var.credentials_service.firebase_project | google_service_account.mobile[0].member | for_each= | perms=firebasedatabase.instances.get,firebasedatabase.instances.update`,
 	`google_service_account_iam_member | "projects/${var.project}/roles/fugaroTokenMinter" | service_account_id="projects/${var.project}/serviceAccounts/fugaro-device-signer@${var.project}.iam.gserviceaccount.com" | "serviceAccount:${var.mobile_account}" | for_each= | perms=?`,
 	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=google_cloud_run_v2_service.mobile[0].name | "allUsers" | for_each= | perms=`,
@@ -2518,7 +2483,7 @@ var runAccountGrants = setOf(
 	// runs' logs and of nothing else — the view is the module's own, the role
 	// carries no storage permission and no permission to grant one, and the
 	// member is a member of one of these three sets.
-	`google_logging_log_view_iam_member | "roles/logging.viewAccessor" | name=google_logging_log_view.runs[0].name | each.value | for_each=var.log_isolation ? toset(concat(var.launchers, var.operators, var.viewers)) : toset([]) | perms=`,
+	`google_logging_log_view_iam_member | "roles/logging.viewAccessor" | name=google_logging_log_view.runs[0].name | each.value | for_each=var.log_isolation ? setunion(local.launcher_grantees, toset(var.operators), local.viewer_grantees) : toset([]) [local.launcher_grantees=setunion(toset(var.launchers), local.person_operator_members)] [local.viewer_grantees=setunion(toset(var.viewers), local.person_viewer_members)] | perms=`,
 	// The people's minter row stood here — every launcher's and every
 	// operator's iam.serviceAccounts.signJwt on the runs' signer, which was
 	// the documented limit roles.md §4 states rather than a gap this scan
@@ -2539,11 +2504,11 @@ var runAccountGrants = setOf(
 	// object's name cannot grant (D683) — and the Firebase project's three:
 	// the database viewer, the spend history's datastore.viewer and the
 	// serviceusage consumer its Firestore calls need.
-	`google_project_iam_member | "projects/${var.project}/roles/fugaroViewer" | project=var.project | each.value | for_each=toset(var.viewers) | perms=run.executions.get,run.executions.list,run.jobs.get,run.jobs.list,run.operations.get,secretmanager.secrets.list,secretmanager.versions.list`,
-	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=google_storage_bucket.runs.name | each.value | for_each=local.bucket_readers [local.bucket_readers=setunion(local.launchers_only, local.viewers_only)] | perms=`,
-	`google_project_iam_member | "roles/firebasedatabase.viewer" | project=var.project | each.value | for_each=local.readers [local.readers=setunion(local.people, toset(var.viewers))] | perms=`,
-	`google_project_iam_member | "roles/datastore.viewer" | project=var.project | each.value | for_each=setunion(local.readers, local.admins) [local.admins=toset(concat(var.admins, var.budget_admins))] [local.readers=setunion(local.people, toset(var.viewers))] | perms=`,
-	`google_project_iam_member | "roles/serviceusage.serviceUsageConsumer" | project=var.project | each.value | for_each=setunion(local.readers, local.admins) [local.admins=toset(concat(var.admins, var.budget_admins))] [local.readers=setunion(local.people, toset(var.viewers))] | perms=`,
+	`google_project_iam_member | "projects/${var.project}/roles/fugaroViewer" | project=var.project | each.value | for_each=local.viewer_grantees [local.viewer_grantees=setunion(toset(var.viewers), local.person_viewer_members)] | perms=run.executions.get,run.executions.list,run.jobs.get,run.jobs.list,run.operations.get,secretmanager.secrets.list,secretmanager.versions.list`,
+	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=google_storage_bucket.runs.name | each.value | for_each=local.bucket_readers [local.bucket_readers=setunion(local.launchers_only, local.viewer_grantees, local.person_operator_members)] | perms=`,
+	`google_project_iam_member | "roles/firebasedatabase.viewer" | project=var.project | each.value | for_each=local.readers [local.readers=setunion(local.people, toset(var.viewers), local.shared_accounts)] | perms=`,
+	`google_project_iam_member | "roles/datastore.viewer" | project=var.project | each.value | for_each=setunion(local.readers, local.admins) [local.admins=toset(concat(var.admins, var.budget_admins))] [local.readers=setunion(local.people, toset(var.viewers), local.shared_accounts)] | perms=`,
+	`google_project_iam_member | "roles/serviceusage.serviceUsageConsumer" | project=var.project | each.value | for_each=setunion(local.readers, local.admins) [local.admins=toset(concat(var.admins, var.budget_admins))] [local.readers=setunion(local.people, toset(var.viewers), local.shared_accounts)] | perms=`,
 	`google_secret_manager_secret_iam_member | each.value.role | secret_id=google_secret_manager_secret.project[each.value.secret].secret_id | each.value.member | for_each=merge( { for k, v in local.operator_project_secrets : "${k} secretVersionAdder" => merge(v, { role = "roles/secretmanager.secretVersionAdder" }) }, { for k, v in local.operator_project_secrets : "${k} viewer" => merge(v, { role = "roles/secretmanager.viewer" }) }, ) [local.operator_project_secrets={ for p in setproduct(keys(var.project_secrets), var.operators) : "${p[0]} ${p[1]}" => { secret = p[0], member = p[1] } }] | perms=?`,
 
 	// The read mint's own front door (BB4, widened by F31 for DS2.2): the
@@ -2563,7 +2528,7 @@ var runAccountGrants = setOf(
 	// read-scoped Bitbucket token for one repository, and the admission inside
 	// the service (G4, F36) refuses every caller that is not one of the class
 	// the roster names.
-	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.credentials_service.service | each.value | for_each=local.credentials_service_on ? local.launcher_invoker_members : toset([]) [local.credentials_service_on=var.credentials_service != null] [local.launcher_invoker_members=toset([for m in var.launchers : m if startswith(m, "user:")])] | perms=`,
+	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.credentials_service.service | each.value | for_each=local.credentials_service_on ? setunion(local.launcher_invoker_members, local.person_operator_members) : toset([]) [local.credentials_service_on=var.credentials_service != null] [local.launcher_invoker_members=toset([for m in var.launchers : m if startswith(m, "user:")])] [local.person_operator_members=local.credentials_service_on ? toset(["serviceAccount:fugaro-person-operator@${var.project}.iam.gserviceaccount.com"]) : toset([])] | perms=`,
 	// ... and the roster's own SERVICE ACCOUNTS (LM12 of
 	// docs/launcher-does-not-mint, D3123): the same role on the same service,
 	// to a pipeline's identity rather than a person's, which the row above can
@@ -2636,7 +2601,19 @@ var runAccountGrants = setOf(
 	// service derives it from the verified sub), the class inside the service
 	// refuses every caller the list does not name, and a caller on it reaches the
 	// `fugaro_u_` half alone — the shared prefix is the derived admin list's.
-	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.intake.service | each.value | for_each=local.intake_on ? local.intake_invoker_members : toset([]) [local.intake_invoker_members=setunion(local.launcher_invoker_members, toset([for e in local.intake_people : "user:${e}"]))] [local.intake_on=var.intake != null] | perms=`,
+	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.intake.service | each.value | for_each=local.intake_on ? setunion(local.intake_invoker_members, local.person_operator_members) : toset([]) [local.intake_invoker_members=setunion(local.launcher_invoker_members, toset([for e in local.intake_people : "user:${e}"]))] [local.intake_on=var.intake != null] [local.person_operator_members=local.credentials_service_on ? toset(["serviceAccount:fugaro-person-operator@${var.project}.iam.gserviceaccount.com"]) : toset([])] | perms=`,
+
+	// The accounts signed-in people act as (person_accounts.tf): each is one more
+	// member of its role's rows, and none of these writes the bucket's root. The
+	// operators' write is the launchers' own condition; the public service may
+	// lend tokens of these two accounts alone; and the intake asks the
+	// credentials service who a caller is.
+	`google_project_iam_member | "projects/${var.project}/roles/fugaroLauncher" | project=var.project | each.value | for_each=local.launcher_grantees [local.launcher_grantees=setunion(toset(var.launchers), local.person_operator_members)] | perms=run.executions.cancel,run.executions.get,run.executions.list,run.jobs.get,run.jobs.list,run.operations.get,secretmanager.secrets.list,secretmanager.versions.list`,
+	`google_artifact_registry_repository_iam_member | "roles/artifactregistry.reader" | repository=google_artifact_registry_repository.shared.repository_id | each.value | for_each=local.launcher_grantees [local.launcher_grantees=setunion(toset(var.launchers), local.person_operator_members)] | perms=`,
+	`google_storage_bucket_iam_member | "roles/storage.objectUser" | bucket=google_storage_bucket.runs.name | google_service_account.person_operator[0].member | for_each= | perms=`,
+	`google_service_account_iam_member | "roles/iam.serviceAccountTokenCreator" | service_account_id="projects/${var.project}/serviceAccounts/fugaro-person-operator@${var.project}.iam.gserviceaccount.com" | google_service_account.mobile[0].member | for_each= | perms=`,
+	`google_service_account_iam_member | "roles/iam.serviceAccountTokenCreator" | service_account_id="projects/${var.project}/serviceAccounts/fugaro-person-viewer@${var.project}.iam.gserviceaccount.com" | google_service_account.mobile[0].member | for_each= | perms=`,
+	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.credentials_service.service | google_service_account.intake[0].member | for_each= | perms=`,
 
 	// Reviewed for W3 (the workspace's own project): the workspace root's own
 	// grant, the only resource the tree gives that project's service account.

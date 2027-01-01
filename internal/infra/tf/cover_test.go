@@ -3,6 +3,7 @@ package tf
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -1509,7 +1510,7 @@ func intakeAccount(acts ...string) ResourceChange {
 
 // intakeService is the secrets intake as modules/installation/intake.tf writes
 // it: one container at template[0].containers[0] running the CREDENTIALS
-// image, with the module's own args, its five environment variables and the
+// image, with the module's own args, its six environment variables and the
 // account the module creates for it. The address is what tells the two services
 // apart in the cover (cloudRunServiceName), so it carries the module's own
 // resource name.
@@ -1526,6 +1527,7 @@ func intakeService(image string) ResourceChange {
 		map[string]any{"name": "FUGARO_REGION", "value": "us-east5", "value_source": []any{}},
 		map[string]any{"name": "FUGARO_INTAKE_URL", "value": "https://fugaro-intake-123456789012.us-east5.run.app", "value_source": []any{}},
 		map[string]any{"name": "FUGARO_RUNS_BUCKET", "value": "fugaro-runs-proj-1", "value_source": []any{}},
+		map[string]any{"name": "FUGARO_CREDENTIALS_SERVICE_URL", "value": "https://fugaro-credentials-123456789012.us-east5.run.app", "value_source": []any{}},
 		map[string]any{"name": "FUGARO_LAUNCHER_ACCOUNTS", "value": `["me@example.com"]`, "value_source": []any{}},
 	}}
 	r := rc("google_cloud_run_v2_service", map[string]any{"invoker_iam_disabled": false,
@@ -1552,7 +1554,7 @@ func intakeServicePlan(r ResourceChange) *Plan {
 //
 // The image is held by the same credentialsImageOK the credentials service's is
 // (the intake runs the same pin, and an image of its own is one no release
-// builds), the environment by the five names intake.tf sets with literal values
+// builds), the environment by the six names intake.tf sets with literal values
 // and no value_source, and invoker_iam_disabled must be false, all for the
 // reasons that case's comment gives.
 //
@@ -2026,6 +2028,88 @@ func TestCoverRefusesAMobileServiceThatIsNotTheModules(t *testing.T) {
 			t.Fatalf("NotCovered = %q, want covered: the account is the plan's own, unchanged", got)
 		}
 	})
+}
+
+// Another try at a revision that never started is one label of the template, which the
+// review covers and a managed project's gate prices at nothing more.
+func TestAnotherAttemptIsCovered(t *testing.T) {
+	other := "us-east5-docker.pkg.dev/proj-1234/fugaro-base/x:1@sha256:" + strings.Repeat("a", 64)
+	for name, tc := range map[string]struct {
+		service, image string
+		covered        bool
+	}{
+		"mobile, the installation's own image":      {service: "mobile", covered: true},
+		"mobile, another image beside it":           {service: "mobile", image: other},
+		"credentials, the installation's own image": {service: "credentials", covered: true},
+		"credentials, another image beside it":      {service: "credentials", image: other},
+	} {
+		t.Run(name, func(t *testing.T) {
+			golden := goldenPlan(t, "installation-"+tc.service)
+			svc := resource(t, golden, "module.installation.google_cloud_run_v2_service."+tc.service+"[0]")
+			acct := resource(t, golden, "module.installation.google_service_account."+tc.service+"[0]")
+			acct.Change.Actions = []string{"no-op"}
+			svc.Change.Actions, svc.Change.Before = []string{"update"}, maps.Clone(svc.Change.After)
+			template := maps.Clone(svc.Change.After["template"].([]any)[0].(map[string]any))
+			template["labels"] = map[string]any{"fugaro": "managed", "fugaro_role": tc.service, "fugaro_attempt": "1"}
+			if tc.image != "" {
+				c := maps.Clone(template["containers"].([]any)[0].(map[string]any))
+				c["image"] = tc.image
+				template["containers"] = []any{c}
+			}
+			svc.Change.After = maps.Clone(svc.Change.After)
+			svc.Change.After["template"] = []any{template}
+			p := &Plan{ResourceChanges: []ResourceChange{svc, acct}}
+			if got := goldenCover().NotCovered(p, nil); (len(got) == 0) != tc.covered {
+				t.Errorf("NotCovered = %q, covered want %v", got, tc.covered)
+			}
+			if got := ManagedCostRefusals(p); len(got) != 0 {
+				t.Errorf("the managed cost gate refuses %q", got)
+			}
+		})
+	}
+}
+
+// The same holds of the other three services of that image, as an update of a service
+// whose account already stands.
+func TestAnotherAttemptOfTheOtherServicesIsCovered(t *testing.T) {
+	const pin = "us-east5-docker.pkg.dev/proj-1/fugaro-ghcr/dimipaun/fugaro-credentials:1.2.3@sha256:"
+	img, other := pin+strings.Repeat("a", 64), "us-east5-docker.pkg.dev/proj-1/fugaro-base/x:1@sha256:"+strings.Repeat("a", 64)
+	golden := goldenPlan(t, "installation-voice")
+	voice, voiceAccount := resource(t, golden, "module.installation.google_cloud_run_v2_service.voice[0]"), resource(t, golden, "module.installation.google_service_account.voice[0]")
+	c := Cover{Projects: []string{"proj-1"}, Registry: "us-east5-docker.pkg.dev", Region: "us-east5",
+		Buckets: []string{"aurora-runs", "fugaro-runs-proj-1"}, Ghcr: "fugaro-ghcr", Owner: "dimipaun"}
+	for name, tc := range map[string]struct {
+		cover     Cover
+		svc, acct ResourceChange
+	}{
+		"intake":       {c, intakeService(img), intakeAccount("no-op")},
+		"voice":        {goldenCover(), voice, voiceAccount},
+		"orchestrator": {c, orchestratorService(img), orchestratorAccount("no-op")},
+	} {
+		for what, image := range map[string]string{"the installation's own image": "", "another image beside it": other} {
+			t.Run(name+", "+what, func(t *testing.T) {
+				svc, acct := tc.svc, tc.acct
+				acct.Change.Actions = []string{"no-op"}
+				svc.Change.Actions, svc.Change.Before = []string{"update"}, maps.Clone(svc.Change.After)
+				template := maps.Clone(svc.Change.After["template"].([]any)[0].(map[string]any))
+				template["labels"] = map[string]any{"fugaro": "managed", "fugaro_role": name, "fugaro_attempt": "1"}
+				if image != "" {
+					c := maps.Clone(template["containers"].([]any)[0].(map[string]any))
+					c["image"] = image
+					template["containers"] = []any{c}
+				}
+				svc.Change.After = maps.Clone(svc.Change.After)
+				svc.Change.After["template"] = []any{template}
+				p := &Plan{ResourceChanges: []ResourceChange{svc, acct}}
+				if got := tc.cover.NotCovered(p, nil); (len(got) == 0) != (image == "") {
+					t.Errorf("NotCovered = %q", got)
+				}
+				if got := ManagedCostRefusals(p); len(got) != 0 {
+					t.Errorf("the managed cost gate refuses %q", got)
+				}
+			})
+		}
+	}
 }
 
 // --- The resident orchestrator's service and its tick (P5.1c, design §4.1) -

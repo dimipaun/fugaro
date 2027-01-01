@@ -44,10 +44,7 @@ import (
 func mobileStoreFixture(t *testing.T) (*gcpfake.RTDB, RTDBRefreshStore) {
 	t.Helper()
 	db := gcpfake.NewRTDB(t)
-	client, err := rtdb.New(db.URL, rtdb.Auth{IDToken: func() string { return "" }})
-	if err != nil {
-		t.Fatalf("the fake database's client: %v", err)
-	}
+	client := newMobileDB(t, db)
 	return db, RTDBRefreshStore{DB: client}
 }
 
@@ -877,7 +874,12 @@ func TestMobileSessionRefreshFailuresOfOursAnswer503(t *testing.T) {
 		"the device node cannot be read": func(f *mobileFixture) {
 			f.devices.readErr = errors.New("the database refused the read")
 		},
-		"the minter refuses": func(f *mobileFixture) { f.minter.err = errors.New("the signer refused") },
+		"the minter refuses": func(f *mobileFixture) {
+			f.minter.err = errors.New("the signer refused")
+			f.refresh.rotateFn = func(string, string) (mobilesession.RefreshGrant, error) {
+				panic("the refresh token was spent for no session")
+			}
+		},
 		"the rotation fails": func(f *mobileFixture) {
 			f.refresh.rotateFn = func(string, string) (mobilesession.RefreshGrant, error) {
 				return mobilesession.RefreshGrant{}, errors.New("the database refused the write")
@@ -1095,10 +1097,7 @@ func mustAuditor(t *testing.T) *Auditor {
 // one, and an address with neither holds RoleNone (O14).
 func TestMobileSessionRTDBRosterResolvesTheRoster(t *testing.T) {
 	db := gcpfake.NewRTDB(t)
-	client, err := rtdb.New(db.URL, rtdb.Auth{IDToken: func() string { return "" }})
-	if err != nil {
-		t.Fatalf("the fake database's client: %v", err)
-	}
+	client := newMobileDB(t, db)
 	db.Set(access.PathNode, map[string]any{
 		"grants": []map[string]any{
 			{"user": "user:" + testPersonAccount, "role": string(access.RoleOperator), "scope": "project"},
@@ -1125,10 +1124,8 @@ func TestMobileSessionRTDBRosterResolvesTheRoster(t *testing.T) {
 // pairing writes and rewrites or removes exactly one child of it.
 func TestMobileSessionRTDBDevicesReadsAndWritesTheNode(t *testing.T) {
 	db := gcpfake.NewRTDB(t)
-	client, err := rtdb.New(db.URL, rtdb.Auth{IDToken: func() string { return "" }})
-	if err != nil {
-		t.Fatalf("the fake database's client: %v", err)
-	}
+	client := newMobileDB(t, db)
+	db.Set(mobilesession.EnabledPath, true)
 	uid := mobileTestUID(t)
 	db.Set("config/admin/devices/"+uid, map[string]any{
 		"email":      testPersonAccount,

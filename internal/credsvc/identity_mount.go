@@ -54,6 +54,8 @@ func (s *Server) identityRoute(ctx context.Context, w http.ResponseWriter, r *ht
 		s.identityMintRoute(ctx, w, r, s.identityPairing)
 	case identitywire.DevicePath:
 		s.identityMintRoute(ctx, w, r, s.identityDevice)
+	case identitywire.SessionPath:
+		s.identityMintRoute(ctx, w, r, s.identitySession)
 	case identitywire.TicketPath, identitywire.JobPath:
 		// The two routes a launcher calls, and one caller for both: the
 		// registration is the ticket ask's second half and admits the same

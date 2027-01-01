@@ -27,9 +27,12 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -409,6 +412,8 @@ type credentialsWiring struct {
 	// (credentialsWorkspaceService), so a test of that read has to reach a fake
 	// rather than a Firebase host.
 	database func(ctx context.Context, url string, ts oauth2.TokenSource) (*rtdb.Client, error)
+	// mobile points the public service's own sign-in, and its database, at fakes.
+	mobile func(cfg *token.Config, databaseURL *string, signer *credsvc.SessionSigner)
 }
 
 // credentialsTest is nil in production: the three functions above are then
@@ -755,6 +760,14 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 			emails = append(emails, m.JobAccounts...)
 		}
 	}
+	// A workspace's service admits members' jobs, and no person on a computer.
+	var computers credsvc.ComputerCallers
+	intakeAccount, publicAccount := "", ""
+	if workspace == "" {
+		computers = credsvc.NewComputerCallers(db, credentialsImplicitMembers(implicitAdmins))
+		intakeAccount = infra.IntakeAccountID + "@" + env[envGCPProject] + ".iam.gserviceaccount.com"
+		publicAccount = tf.MobileAccountID + "@" + env[envGCPProject] + ".iam.gserviceaccount.com"
+	}
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project:         env[envProject],
 		FirebaseProject: env[envFirebaseFP],
@@ -781,7 +794,10 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// a class of other routes rather than a widening of that one, so an
 		// installation whose roster names no launcher starts with a class that
 		// admits nobody and its read mints unchanged.
-		LauncherAccounts: launchers,
+		LauncherAccounts:     launchers,
+		Computers:            computers,
+		IntakeAccount:        intakeAccount,
+		PublicServiceAccount: publicAccount,
 		// ... and its second class (BB5): the coordinator's own service
 		// account, which is the identity the scheduled sweep calls with. Empty
 		// is the state an installation that runs no coordinator starts in.
@@ -1282,6 +1298,9 @@ func (n credentialsWorkspaceNode) WorkspaceNode(ctx context.Context) (*projectpo
 	return w, found, nil
 }
 
+// serviceTokenSource is the service's own identity; a test replaces it to read the scopes.
+var serviceTokenSource = google.DefaultTokenSource
+
 // credentialsProductionWiring is the two things the builder needs that reach
 // Google as the service itself. They are built lazily -- both are functions
 // rather than values -- because a refusal before them must not have built a
@@ -1291,7 +1310,7 @@ func credentialsProductionWiring() (func(context.Context) (oauth2.TokenSource, e
 	return func(ctx context.Context) (oauth2.TokenSource, error) {
 			// The same two scopes the history job reads the database with
 			// (budgetScopes): this service reads and writes the same nodes.
-			return google.DefaultTokenSource(ctx, budgetScopes...)
+			return serviceTokenSource(ctx, budgetScopes...)
 		}, func(ctx context.Context) (*secretmanager.Service, error) {
 			return secretmanager.NewService(ctx)
 		}

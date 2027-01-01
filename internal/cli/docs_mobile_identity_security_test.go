@@ -110,12 +110,12 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"**The single point of compromise (F8).**",
 		"can mint an assertion for any member into every project that carries that member",
 		"**The QR nonce protects only the first pairing**",
-		// The O8 signer-account reach, which IAM cannot limit to device claims.
-		"**The signer account's reach, which IAM cannot limit (O8).**",
+		// The signing right the public service does not hold (O8), and what it may ask.
+		"**The public service signs nothing (O8).**",
 		"`iam.serviceAccounts.signJwt`",
 		"signs any claim set for any uid",
-		"no route takes a caller-chosen uid or claim",
-		"a key that can be disabled alone and an audit trail of its own, and nothing more",
+		"signs no run's token, no pairing's and no claim the caller chose",
+		"It does sign for any phone or computer `fugaro-mobile` names",
 		// The O13 mailbox authority a compromise of the public service gains.
 		"**The mailbox authority a compromise of that service gains (O13).**",
 		"plant a key on a device node and gain that device's mailbox authority",

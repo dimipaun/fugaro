@@ -252,6 +252,8 @@ var managedFencedCommands = map[string]string{
 	"workspace user grant":        "nothing was granted: the row is written into the member's own grants node",
 	"workspace user revoke":       "nothing was revoked: the row is dropped from the member's own grants node",
 	"workspace user rm":           "nothing was removed: the row is dropped from the workspace's own roster and the member's own mirror",
+
+	"user onboarding-instructions": "no instructions were made: a sign-in link is written into the project's own database",
 }
 
 // managedExemptCommands are the commands the fence does not apply to, keyed the
@@ -356,6 +358,8 @@ var managedExemptCommands = map[string]string{
 	"local":                      "hidden; a bare call prints help, and its relay child forwards a local run's calls",
 	"local relay":                "it forwards a local run's calls with the person's own identity, and writes nothing in the project",
 	"logs":                       "it only reads: a run's log lines from the project's Cloud Logging",
+	"login":                      "it signs this computer in at the project's own service, and changes nothing the project's cloud runs on",
+	"logout":                     "it ends this computer's own sign-in, and changes nothing the project's cloud runs on",
 	"mailbox":                    "the run consumes its own mailbox (D2219: the run's own records)",
 	"mailbox sweep":              "the project's own sweep job runs it: it deletes the project's own stored prompts",
 	"managed flag":               "it is the command that makes an existing project managed: it is the way out, not a way in",
@@ -489,8 +493,6 @@ var managedExemptCommands = map[string]string{
 	"workspace show":             "it only reads: one workspace from this machine's own files",
 	"workspace unshare":          "it writes the workspace owner's own project config, and nothing in the project",
 	"workspace user ls":          "it only reads: the workspace's members and the grants they hold",
-
-	"user onboarding-instructions": "it only reads: the setup steps for a new operator, and whether their role works yet",
 }
 
 // annotateManaged applies the classification to the tree as cobra annotations:
@@ -589,6 +591,7 @@ func newCoreRoot() *cobra.Command {
 			// the config it was handed and nothing about the command running
 			// (managed_require.go).
 			ctx = withManagedCommand(ctx, cmd)
+			noteConvergeRun(cmd)
 			cmd.SetContext(withCheckoutParseCache(ctx))
 			warnStaleSkills(cmd)
 			disabled := updateCheckDisabled(cmd)
@@ -656,6 +659,7 @@ func newCoreRoot() *cobra.Command {
 		// commands whose work it finishes rather than under one of them,
 		// because it is the same command for all of them.
 		newApplyCmd(),
+		newLoginCmd(), newLogoutCmd(),
 	)
 	return root
 }

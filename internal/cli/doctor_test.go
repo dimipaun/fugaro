@@ -1195,7 +1195,7 @@ func TestDoctorClaudeAccountsStoredMissing(t *testing.T) {
 	// replaces minted a value and stored it in a scope the owner had to pick,
 	// and `--repo acme/app` left a repository copy winning over the project's
 	// forever (§5, the footgun the project-secret checks name).
-	if !strings.Contains(c.Fix, "accounts add acme-personal") {
+	if !strings.Contains(c.Fix, "accounts add acme-personal --shared") {
 		t.Fatalf("fix doesn't name the one command that stores this account's token: %q", c.Fix)
 	}
 	if strings.Contains(c.Fix, "claude setup-token") || strings.Contains(c.Fix, "secrets set") {

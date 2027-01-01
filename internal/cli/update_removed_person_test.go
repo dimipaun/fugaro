@@ -120,6 +120,36 @@ func TestUpdateRemovesOnlyARecordedPersonsGrants(t *testing.T) {
 	}
 }
 
+// TestUpdateAppliesAPromotion: an operator made an admin trades the launchers' two
+// rows for the whole bucket's, which no command records as a removal.
+func TestUpdateAppliesAPromotion(t *testing.T) {
+	reader := grantChange("runs_reader", revokeMember, "roles/storage.objectViewer", "delete")
+	launcher := grantChange("runs_launcher", revokeMember, "roles/storage.objectUser", "delete")
+	for name, tc := range map[string]struct {
+		plan    []planChange
+		applied bool
+	}{
+		"promoted":               {plan: []planChange{reader, launcher, grantChange("runs", revokeMember, "roles/storage.objectAdmin", "create")}, applied: true},
+		"nothing in their place": {plan: []planChange{reader, launcher}},
+	} {
+		for _, managed := range []bool{false, true} {
+			t.Run(name+map[bool]string{false: ", at a terminal", true: ", in a session"}[managed], func(t *testing.T) {
+				r, db := removedPersonRig(t, managed, tc.plan...)
+				db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(revokeAdmin, accesslib.RoleAdmin), projectGrant(revokeMember, accesslib.RoleAdmin)))
+				if got, err, applied := removedPersonUpdate(t, r); applied != tc.applied {
+					t.Fatalf("applied = %v, want %v: %v\n%s", applied, tc.applied, err, got)
+				}
+			})
+		}
+	}
+	// --plan-only is the guard's path, which judges the plan where no gate does.
+	r, db := removedPersonRig(t, false, reader, launcher, grantChange("runs", revokeMember, "roles/storage.objectAdmin", "create"))
+	db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(revokeAdmin, accesslib.RoleAdmin), projectGrant(revokeMember, accesslib.RoleAdmin)))
+	if got, err, _ := removedPersonUpdate(t, r, "--plan-only"); err != nil {
+		t.Fatalf("the guard refuses a promotion: %v\n%s", err, got)
+	}
+}
+
 // TestUpdateAfterEachRemovalCommand runs the command that takes the role and then
 // the update that plans the removal of the person's rows.
 func TestUpdateAfterEachRemovalCommand(t *testing.T) {
@@ -201,6 +231,27 @@ func TestUpdateGivesANewAdminTheStateBucket(t *testing.T) {
 			t.Errorf("the refused grant wrote the node: %v", got)
 		}
 	})
+}
+
+// TestUpdateAdminFlagOnAManagedProject: a person's own `--admin` gives the new admin
+// the state bucket in that same run, and an agent's session gives nobody anything.
+func TestUpdateAdminFlagOnAManagedProject(t *testing.T) {
+	for _, agent := range []bool{false, true} {
+		t.Run(map[bool]string{false: "at a terminal", true: "in a session"}[agent], func(t *testing.T) {
+			u, _ := removedPersonRig(t, agent, grantChange("state", revokeMember, "roles/storage.objectAdmin", "create"))
+			if !agent {
+				u.managedRuns(t, initProjectName, initProject)
+				isolateGateCredentials(t)
+			}
+			got, err, applied := removedPersonUpdate(t, u, "--admin", revokeAdmin, "--admin", revokeMember)
+			if applied == agent || (err == nil) == agent {
+				t.Fatalf("applied %v: %v\n%s", applied, err, got)
+			}
+			if all := got + namedLog(t, got); !agent && (!strings.Contains(all, "a grant on the state bucket to "+revokeMember) || strings.Contains(all, "which is not this run's")) {
+				t.Errorf("the step does not name the grant as it is:\n%s", got)
+			}
+		})
+	}
 }
 
 // TestUnrecordedRefusalNamesTheRoleStillHeld: somebody the roster still names is

@@ -948,7 +948,7 @@ func (r *initRun) guard(ctx context.Context, c *infra.Clients, plan *tf.Plan, ow
 		// the execution has finished. The job is named rather than the address,
 		// because the job is what the reader has to wait for.
 		r.rootDeferred = true
-		r.rootDeferredLine = "nothing was applied: " + tf.InFlightReason(facts.InFlight[0])
+		r.rootDeferredLine = r.nothingApplied() + ": " + tf.InFlightReason(facts.InFlight[0])
 		return errRootDeferred
 	}
 	if err := infra.RefuseProjectJobDeletes(plan); err != nil {
@@ -986,7 +986,7 @@ func (r *initRun) fenced(plan *tf.Plan) bool {
 		return false
 	}
 	r.rootDeferred, r.fenceHeld = true, true
-	r.rootDeferredLine = fmt.Sprintf("nothing was applied: the plan removes %d %s; run `fugaro update`", n, plural(n, "resource", "resources"))
+	r.rootDeferredLine = fmt.Sprintf("%s: the plan removes %d %s; run `fugaro update`", r.nothingApplied(), n, plural(n, "resource", "resources"))
 	if r.rootApplied {
 		r.rootDeferredLine = fmt.Sprintf("applied, except %d %s; run `fugaro update`", n, plural(n, "removal", "removals"))
 	}
@@ -1029,7 +1029,7 @@ func (r *initRun) removalFacts(ctx context.Context, c *infra.Clients, plan *tf.P
 	for _, j := range planJobRemovals(plan) {
 		busy, answered, warning := infra.JobInFlight(ctx, c, r.gcpProject, r.region, j.name)
 		if !answered {
-			return tf.RemovalFacts{}, remote(fmt.Errorf("whether an execution is running on job %s could not be read: %s; nothing was applied", safetext.Field(j.name), warning))
+			return tf.RemovalFacts{}, remote(fmt.Errorf("whether an execution is running on job %s could not be read: %s; %s", safetext.Field(j.name), warning, r.nothingApplied()))
 		}
 		if busy {
 			facts.InFlight = append(facts.InFlight, tf.InFlightJob{Name: j.name, Account: j.account})
@@ -2015,7 +2015,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 			} else if r.gateLeavesTheIAMCall() {
 				r.warn(r.gateNamesAnIAMCall("gs://" + spec.StateBucket))
 			} else {
-				if err := r.confirmOrdinary(what, "nothing was applied", ""); err != nil {
+				if err := r.confirmOrdinary(what, r.nothingApplied(), ""); err != nil {
 					return outs, false, err
 				}
 				if err := infra.RemoveProjectViewers(ctx, c, spec.StateBucket, p); err != nil {
@@ -2035,7 +2035,8 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 
 	// Before the fingerprint, so that a switch another machine moved is a
 	// document that moved.
-	if !r.mobileStep {
+	aside := r.mobileAccount || r.mobileReached
+	if !r.mobileStep && !aside {
 		if err := r.settleMobileChoice(ctx, wd, lc, false); err != nil {
 			return outs, false, err
 		}
@@ -2048,8 +2049,9 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// converged run planned with exactly these bytes, so this one has nothing
 	// to find; the outputs it was written with are what the steps after the
 	// plan read (F29), and the run says "unchanged" rather than "No changes"
-	// because it truly planned nothing.
-	if stored, ok := r.rootUnchanged(ctx, c, spec.StateBucket, wd); ok {
+	// because it truly planned nothing. What an apply aside changes is settled
+	// below this, so its inputs look unmoved.
+	if stored, ok := r.rootUnchanged(ctx, c, spec.StateBucket, wd); ok && !aside && len(r.servicesRetry) == 0 {
 		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(stored.Outputs, &raw); err != nil {
 			return outs, false, remote(fmt.Errorf("reading the cached installation outputs: %w", err))
@@ -2117,6 +2119,14 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// before the plan whose document it has to be on disk for.
 	if err := r.keepVoiceHop(wd, prior, havePrior); err != nil {
 		return outs, false, err
+	}
+	// Only the roster and the outputs name the viewers, so a run that read no
+	// roster keeps the installation's.
+	if r.accessDerive == nil && len(prior.Viewers) > 0 {
+		spec.Viewers = prior.Viewers
+		if err := writeRoster(wd, spec); err != nil {
+			return outs, false, err
+		}
 	}
 	// Both blocks only exist beside a credentials service, so an installation
 	// without one has nothing to keep and the state read is skipped, unless the
@@ -2242,6 +2252,8 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// infra.CatalogCheckRecordsRowsAllowDelete).
 		identity = append(identity, infra.BuildIdentityRecordsRowsAllowDelete(plan)...)
 		identity = append(identity, infra.CatalogCheckRecordsRowsAllowDelete(plan)...)
+		// An operator made an admin trades two bucket rows for a wider one.
+		identity = append(identity, infra.PromotionAllowDelete(plan, spec.Operators)...)
 		// The resident orchestrator retired from an installation its never-list
 		// covers: the account, its grants, the service and the tick go.
 		if orchestratorRetiring {
@@ -2300,7 +2312,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 				return plan, nil
 			}
 			// 6. Confirm, 7. apply the plan shown.
-			if err := r.confirmPlanned(counts.Brief()+r.installLabel, "nothing was applied", plan, r.notCovered(plan, im.Keys())); err != nil {
+			if err := r.confirmPlanned(counts.Brief()+r.installLabel, r.nothingApplied(), plan, r.notCovered(plan, im.Keys())); err != nil {
 				return plan, err
 			}
 		}
@@ -2372,17 +2384,17 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	return outs, false, nil
 }
 
-// rosterOfNow puts the two lists the node holds now in spec, and leaves it as it
+// rosterOfNow puts the lists the node holds now in spec, and leaves it as it
 // is when the run has no roster to read.
 func (r *initRun) rosterOfNow(ctx context.Context, spec *infra.InstallationSpec) error {
 	if r.accessDerive == nil {
 		return nil
 	}
-	operators, admins, ok, err := r.accessDerive(ctx)
+	operators, admins, viewers, ok, err := r.accessDerive(ctx)
 	if err != nil || !ok {
 		return err
 	}
-	spec.Launchers, spec.Operators = operators, admins
+	spec.Launchers, spec.Operators, spec.Viewers = operators, admins, viewers
 	r.appliedRoster = &infra.InstallationSpec{Launchers: operators, Operators: admins}
 	return nil
 }
@@ -2393,11 +2405,16 @@ func (r *initRun) rosterForRetry(ctx context.Context, wd *infra.Workdir, spec *i
 	if err := r.rosterOfNow(ctx, spec); err != nil {
 		return err
 	}
+	return writeRoster(wd, *spec)
+}
+
+// writeRoster puts spec's lists in the installation's written tfvars.
+func writeRoster(wd *infra.Workdir, spec infra.InstallationSpec) error {
 	vars, err := wd.Vars()
 	if err != nil {
 		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	}
-	if vars, err = infra.SetRoster(vars, spec.Launchers, spec.Operators); err != nil {
+	if vars, err = infra.SetRoster(vars, spec.Launchers, spec.Operators, spec.Viewers); err != nil {
 		return userErr("setting the roster in the installation's %s: %v", infra.VarsFile, err)
 	}
 	return wd.WriteVars(vars)
@@ -2547,6 +2564,10 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 			}
 		}
 	}
+	// After the block above, which has no attempt of its own.
+	if doc, r.servicesMoved, err = infra.SettleAttempts(doc, st, r.servicesRetry); err != nil {
+		return userErr("settling the services in the installation's %s: %v", infra.VarsFile, err)
+	}
 	if !ok && infra.MobileServiceInState(st.Addresses()) {
 		return userErr("the state holds the mobile service and this run composed no credentials service block for it, so the plan would delete it")
 	}
@@ -2562,22 +2583,32 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 		// release left to its running service is written before they deploy.
 		mc := &r.mobileChoice
 		mc.running = infra.MobileServicePublic(st)
-		if mc.running && mc.settled && mc.unread == nil && mc.wanted == nil {
+		if mc.running && mc.settled && mc.unread == nil && mc.wanted == nil && !mc.everywhere {
 			on := true
 			mc.wanted, mc.publish = &on, true
-			if doc, err = infra.SetMobileServiceSwitch(doc, mc.wanted); err != nil {
-				return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
+		}
+		held := st.Addresses()
+		if mc.running {
+			// A binding somebody took away would be made again here, where a policy that
+			// refuses it fails the whole update and not the service's own step.
+			if public, err := mobileServicePublic(ctx, lc); err == nil && !public {
+				held = infra.WithoutMobilePublic(held)
 			}
 		}
 		stays, err := infra.OrchestratorRecorded(doc)
 		if err != nil {
 			return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 		}
-		if doc, r.mobileDrops, err = infra.SettleMobileService(doc, infra.MobileFacts{State: st.Addresses(), Tainted: st.Tainted(),
-			Running: infra.RunningMobileConfig(st), Prior: prior, OrchestratorStays: stays && !retiring, Undecided: r.mobileChoice.unread != nil}); err != nil {
+		if doc, r.mobileDrops, err = infra.SettleMobileService(doc, infra.MobileFacts{State: held, Tainted: st.Tainted(),
+			Running: infra.RunningMobileConfig(st), Prior: prior, Account: r.mobileAccount, OrchestratorStays: stays && !retiring}); err != nil {
 			return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
 		}
 	}
+	doc, drops, err := infra.KeepMobileDatabase(doc, st.Addresses(), r.mobileReached)
+	if err != nil {
+		return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
+	}
+	r.mobileDrops = append(r.mobileDrops, drops...)
 	if bytes.Equal(doc, found) {
 		return nil
 	}
@@ -2917,6 +2948,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 		if cur, moved, err := configMoved(path, old); err == nil && moved {
 			if fresh, err := localcfg.ParseJoined(cur); err == nil && fresh.GCPProject == lc.GCPProject {
 				fresh.FillLike(lc) // the later stages plan from it
+				r.keepInstalledLists(fresh, lc)
 				if r.agentPub != nil {
 					fresh = r.agentViewOf(fresh)
 				}
@@ -3092,6 +3124,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	}
 	if !r.o.planOnly {
 		r.publishSharedConfig(ctx, &next)
+		*lc = next // the publish can have merged another publisher's keys into it
 	}
 	return nil
 }
@@ -3186,13 +3219,23 @@ func (r *initRun) publishSharedNow(ctx context.Context, lc *localcfg.Config) str
 	}
 	unchanged, why := false, "skipped"
 	ctx = context.WithValue(withConfigPin(ctx, r.pin), sharedUnchangedKey{}, &unchanged)
+	before, _ := lc.Marshal()
 	written, publishedOptIn, err := publishSharedWarn(ctx, lc, func(m string) { why = m; r.warn(m) })
 	if err != nil {
 		r.warn("could not publish the shared config: " + err.Error() + " (teammates will need fugaro setup until it is published)")
 		return "not published: " + report.Short(oneLineCLI(err.Error()))
 	}
+	after, _ := lc.Marshal()
+	moved := movedProjectKeys(before, after)
 	if r.lc != nil && lc != r.lc && lc.ProjectConfigGeneration != "" {
 		r.lc.ProjectConfigGeneration = lc.ProjectConfigGeneration
+		r.lc.TakeProjectKeys(lc, moved)
+	}
+	if len(moved) > 0 {
+		r.policyStage.forget() // its plan read the values before the merge
+		if r.workspaceStage != nil {
+			r.workspaceStage.forget()
+		}
 	}
 	if written {
 		if !unchanged {
@@ -3299,6 +3342,14 @@ func keepNewerGeneration(next *localcfg.Config, old []byte) {
 	}
 }
 
+// keepInstalledLists gives fresh, a new read of the file, the installation's lists
+// lc holds while the roster is unread: writeLocalConfig leaves them out of the file.
+func (r *initRun) keepInstalledLists(fresh, lc *localcfg.Config) {
+	if r.rosterUnread {
+		fresh.Terraform.Operators, fresh.Terraform.Admins = lc.Terraform.Operators, lc.Terraform.Admins
+	}
+}
+
 // writeLocalConfig writes next to path, showing the diff first and backing
 // up the file it replaces. A diff is confirmed by an apply's confirmation
 // (confirmed), else it asks on its own. An unchanged file isn't written, and a
@@ -3332,7 +3383,22 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 		old = cur
 	}
 	keepNewerGeneration(next, old)
-	data, err := next.Marshal()
+	file := *next
+	if r.rosterUnread && old != nil {
+		// The installation's lists are this run's alone: in the file they would read
+		// as this machine's edit, and the next publish would send them.
+		cur, err := localcfg.ParseJoined(old)
+		if err != nil {
+			return userErr("re-reading %s before writing it: %v", path, err)
+		}
+		if !r.o.operatorsChanged {
+			file.Terraform.Operators = cur.Terraform.Operators
+		}
+		if !r.o.adminsChanged {
+			file.Terraform.Admins = cur.Terraform.Admins
+		}
+	}
+	data, err := file.Marshal()
 	if err != nil {
 		return err
 	}
@@ -3486,9 +3552,16 @@ func (r *initRun) splitOneFile(path string, joined []byte) error {
 }
 
 // noteSecondProject says, once a new project config is written beside
-// another, what that means for commands run outside a checkout.
+// another project, set up or joined here, what that means for commands run
+// outside a checkout.
 func (r *initRun) noteSecondProject() {
-	if names, err := localcfg.Projects(os.Getenv); err == nil && len(names) > 1 {
+	names, err := localcfg.KnownProjects(os.Getenv)
+	if err != nil || len(names) < 2 {
+		return
+	}
+	if def, err := localcfg.ReadDefaultProject(os.Getenv); err == nil && slices.Contains(names, def) {
+		fmt.Fprintf(r.w, "note: commands outside a checkout use your default project %s; pass --project <name> for another\n", safetext.Field(def))
+	} else {
 		fmt.Fprintln(r.w, "note: two project configs now exist; commands outside a checkout need FUGARO_PROJECT=<name> or --project <name> (a checkout's fugaro.yaml project: selects by itself)")
 	}
 }

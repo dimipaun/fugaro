@@ -35,6 +35,8 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
+
+	"github.com/dimipaun/fugaro/internal/googlecred"
 )
 
 // Bucket is a blob bucket and, when it is GCS, its bucket name.
@@ -116,6 +118,9 @@ const MaxReadBytes = 1 << 20
 
 // Open opens a gocloud bucket URL (gs://, file://, mem://).
 func Open(ctx context.Context, rawURL string) (*Bucket, error) {
+	if session := googlecred.For(rawURL); session != nil && strings.HasPrefix(rawURL, "gs://") {
+		return OpenOnToken(ctx, rawURL, session.TokenSource(context.WithoutCancel(ctx)))
+	}
 	rawURL = fileURLWithoutSidecars(rawURL)
 	b, err := blob.OpenBucket(ctx, rawURL)
 	if err != nil {

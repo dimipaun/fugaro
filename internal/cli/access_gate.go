@@ -110,7 +110,7 @@ func accessJudge(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, repo
 		}
 		projects = newBBProjects(lc)
 	}
-	caller, err := userCallerLookup(ctx)
+	caller, err := callerOf(ctx, lc, userCallerLookup)
 	if err != nil {
 		return nil, accessNoCaller(declined, err)
 	}

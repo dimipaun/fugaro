@@ -82,6 +82,10 @@ run "root_passes_inputs" {
     error_message = "the root must pass launchers and operators to the module"
   }
   assert {
+    condition     = output.viewers == tolist(["user:viewer@example.com"])
+    error_message = "the root must pass viewers to the module"
+  }
+  assert {
     condition     = output.registry_cleanup_dry_run == false
     error_message = "the root must pass registry_cleanup to the module"
   }
@@ -553,6 +557,25 @@ run "roles" {
       google_project_iam_custom_role.build_submitter.role_id == "fugaroBuildSubmitter" &&
     google_project_iam_custom_role.tag_mover.role_id == "fugaroTagMover")
     error_message = "the role IDs must be the inputs"
+  }
+}
+
+# A removed grant of a person stops an update, so a viewer made an admin keeps the
+# viewer's rows.
+run "a_viewer_made_an_operator_keeps_the_read" {
+  command = plan
+
+  module {
+    source = "../../modules/installation"
+  }
+
+  variables {
+    viewers = ["user:operator@example.com", "user:viewer@example.com"]
+  }
+
+  assert {
+    condition     = contains(keys(google_storage_bucket_iam_member.runs_reader), "user:operator@example.com")
+    error_message = "a viewer on the operators' list keeps the runs bucket read"
   }
 }
 
@@ -3692,7 +3715,7 @@ run "credentials_service_implicit_admins_must_be_bare_addresses" {
 # installation record it may read, so the region its own containers go in is a
 # fact of its deployment rather than something it can look up; LP5c is what
 # reads FUGARO_REGION there. The environment is asserted whole, because the
-# cover holds the intake's container to exactly these five names
+# cover holds the intake's container to exactly these names
 # (internal/infra/tf.intakeServiceEnv): a name the module writes and that list
 # does not carry is refused rather than applied. It is compared as a set and
 # not as a list because the provider keeps env as one.
@@ -3724,7 +3747,7 @@ run "the_intake_is_told_the_region" {
       "FUGARO_RUNS_BUCKET=fugaro-runs-proj-1234",
       "FUGARO_LAUNCHER_ACCOUNTS=[\"launcher@example.com\"]",
     ])
-    error_message = "the intake's container carries its whole configuration as the five literal names of internal/infra/tf.intakeServiceEnv, and nothing else"
+    error_message = "the intake's container carries its whole configuration as literal names of internal/infra/tf.intakeServiceEnv, and nothing else"
   }
 }
 
@@ -3746,7 +3769,7 @@ run "the_intake_is_told_the_region" {
 #     caller the plan admits is a caller the process admits (R5, F36).
 #
 # The environment is asserted whole for the reason the run above gives: the
-# cover holds the intake's container to the five names of
+# cover holds the intake's container to the names of
 # internal/infra/tf.intakeServiceEnv, so the second list has no name of its own
 # and cannot drift from the grant it is admitted by.
 run "the_intake_admits_the_rosters_people" {
@@ -3786,6 +3809,7 @@ run "the_intake_admits_the_rosters_people" {
       "FUGARO_REGION=us-east5",
       "FUGARO_INTAKE_URL=https://intake-url-unassigned.invalid",
       "FUGARO_RUNS_BUCKET=fugaro-runs-proj-1234",
+      "FUGARO_CREDENTIALS_SERVICE_URL=https://credentials-service-url-unassigned.invalid",
       "FUGARO_LAUNCHER_ACCOUNTS=[\"ada@example.com\",\"dev@example.com\",\"zoe@example.com\"]",
     ])
     error_message = "the intake's class is the installation's launchers AND the workspace roster's people as ONE entry, sorted, under the one name the process reads (R5): a second name would be a second list the grant and the class could drift apart in"
@@ -3793,12 +3817,13 @@ run "the_intake_admits_the_rosters_people" {
   assert {
     condition = toset([for m in google_cloud_run_v2_service_iam_member.intake_invoker : m.member]) == toset([
       "user:ada@example.com", "user:dev@example.com", "user:zoe@example.com",
+      "serviceAccount:fugaro-person-operator@proj-1234.iam.gserviceaccount.com",
     ])
-    error_message = "the intake's invoker set is the launchers and the roster's people (R5, F36): a person the class admits and the front end refuses would be a caller no route can serve"
+    error_message = "the intake's invoker set is the launchers, the signed-in operators' account and the roster's people (R5, F36): a person the class admits and the front end refuses would be a caller no route can serve"
   }
   assert {
     condition = toset([for m in google_cloud_run_v2_service_iam_member.credentials_invoker : m.member]) == toset([
-      "user:dev@example.com",
+      "user:dev@example.com", "serviceAccount:fugaro-person-operator@proj-1234.iam.gserviceaccount.com",
     ])
     error_message = "a workspace roster's person is granted NO invocation of the credentials service (F10): that service's own read mint reaches the installing person's whole workspace, which is not what a launcher asked for and not what this task widens"
   }

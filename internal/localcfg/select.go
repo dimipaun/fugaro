@@ -60,6 +60,8 @@ type SelectInput struct {
 	// --gcp-project: with a joined project's own, the only way a shared config
 	// is found. Never guessed.
 	GCPProject string
+	// GCPFlag is --gcp-project alone, as the person typed it.
+	GCPFlag string
 	// Shared, when set (cloud commands), fetches project name's published
 	// config from the runs bucket of gcpProject, with an optional note. It is
 	// tried only where no local config exists. Nil is the offline commands.
@@ -88,9 +90,16 @@ type SelectError struct {
 	// Projects are the projects this machine knows, joined ones too, when the
 	// refusal leaves the choice to another selector.
 	Projects []string
+	// Joined says the project is known and only joined here, unlike a run that
+	// names no project at all.
+	Joined bool
 }
 
 func (e *SelectError) Error() string { return e.Msg }
+
+// ProjectFlagHint is the part of a SelectError that a command with no --project
+// takes out.
+const ProjectFlagHint = " (or pass --project <name>)"
 
 // MismatchError is a config found whose gcp_project is not the checkout's. It
 // is not a SelectError: a project is selected, so "none selected" would be
@@ -129,7 +138,8 @@ func (e *MismatchError) Error() string { return e.Msg }
 // config, unless Creating; a local config of the same name wins.
 //
 // A config whose gcp_project is not the one the checkout names is refused,
-// unless --config named it.
+// unless --config named it. One a sign-in link wrote is refused to a checkout that
+// names no gcp_project (CheckLinkedCheckout).
 func Select(in SelectInput) (Selection, *Config, error) {
 	s := selector{in: in}
 	sel, c, err := s.run()
@@ -139,6 +149,11 @@ func Select(in SelectInput) (Selection, *Config, error) {
 			where = "the shared config"
 		}
 		return Selection{}, nil, &MismatchError{Config: c, Msg: fmt.Sprintf("fugaro.yaml says gcp_project %s but %s says %s: fix the wrong one, or pass --config", co.GCPProject, where, c.GCPProject)}
+	}
+	if err == nil && sel.From == "checkout" {
+		if err := CheckLinkedCheckout(in.Getenv, in.Checkout, c, in.GCPFlag); err != nil {
+			return Selection{}, nil, err
+		}
 	}
 	return sel, c, err
 }
@@ -326,9 +341,9 @@ func (s *selector) run() (Selection, *Config, error) {
 				note += fmt.Sprintf(" (the saved default project %s has no config)", def)
 			}
 		}
-		fix := "run `export FUGARO_PROJECT=<name>` (or pass --project <name>)"
+		fix := "run `export FUGARO_PROJECT=<name>`" + ProjectFlagHint
 		if !s.agentSession() {
-			fix = "run `fugaro project use <name>`, `export FUGARO_PROJECT=<name>` (or pass --project <name>)"
+			fix = "run `fugaro project use <name>`, `export FUGARO_PROJECT=<name>`" + ProjectFlagHint
 		}
 		return Selection{}, nil, &SelectError{Projects: names, Msg: fmt.Sprintf(
 			"several project configs (%s) and nothing selects one%s: %s, or run from a checkout whose fugaro.yaml names its project",
@@ -400,7 +415,7 @@ func (s *selector) agreesWithJoin(name, gcp string) error {
 	if err != nil {
 		return err
 	}
-	return s.refuse("%s is joined as %s, but FUGARO_CONFIG says %s: unset it, or remove %s", name, was, gcp, filepath.Join(dir, name))
+	return &SelectError{Joined: true, Msg: fmt.Sprintf("%s is joined as %s, but FUGARO_CONFIG says %s: unset it, or remove %s", name, was, gcp, filepath.Join(dir, name))}
 }
 
 // shared fetches the project's published config when the caller allows it
@@ -430,7 +445,7 @@ func (s *selector) shared(name, from string) (sel Selection, c *Config, ok bool,
 		if err != nil {
 			return Selection{}, nil, true, err
 		}
-		return Selection{}, nil, true, &SelectError{Projects: names, Msg: fmt.Sprintf("project %s is joined here, not set up: this command needs its local config", name)}
+		return Selection{}, nil, true, &SelectError{Projects: names, Joined: true, Msg: fmt.Sprintf("project %s is joined here, not set up: this command needs its local config", name)}
 	}
 	if in.Shared == nil || gcp == "" {
 		return Selection{}, nil, false, nil

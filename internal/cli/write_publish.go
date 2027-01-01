@@ -149,6 +149,12 @@ func publishAfterWriteStages(ctx context.Context, cmd *cobra.Command, change aft
 		return afterWriteOwed(lc, change, names)
 	}
 	defer unlock()
+	if _, err := r.settleAccess(ctx, lc, sel.Path, change.After, names); err != nil {
+		if _, serr := chainSave(lc, []apply.Change{{Kind: apply.Setting, Key: change.Key}}, names); serr != nil {
+			return serr
+		}
+		return notLive(err)
+	}
 	r.settlePublishedCatalog(context.Background(), lc)
 	spec, err := installOptions(o, lc)
 	if err != nil {

@@ -90,6 +90,9 @@ const (
 	// it, so an answer means the issuer's row and its account are right (F33).
 	// It admits the roster's operators only (OperatorsOnly).
 	ProbePath = "/v1/identity/probe"
+	// SessionPath is where the installation's public service has its tokens
+	// signed, since it holds no signing right of its own.
+	SessionPath = "/v1/identity/session"
 )
 
 // CallerClass is the class a verified caller was admitted as (LM3). It is what
@@ -120,6 +123,9 @@ const (
 	// record's person at the service's door (D4520, D4533). No route of this
 	// table admits it; credsvc.LocalRunRoutes lists what it may call.
 	ClassLocalRun CallerClass = "local_run"
+	// ClassPublicService is the public service's own account, the session
+	// route's one caller.
+	ClassPublicService CallerClass = "public_service"
 )
 
 // Placement is where a run's container runs. Absent is the cloud.
@@ -164,6 +170,7 @@ var routes = []Route{
 	{Path: PairingPath, Admits: []CallerClass{ClassPerson}},
 	{Path: DevicePath, Admits: []CallerClass{ClassPerson}},
 	{Path: ProbePath, Admits: []CallerClass{ClassPerson}, OperatorsOnly: true},
+	{Path: SessionPath, Admits: []CallerClass{ClassPublicService}},
 	// The registration (BR17, R19). Its classes are the ticket ask's, because
 	// the registration is the ticket ask's second half: the caller that may be
 	// issued a run is the caller that may name the job it launched — and R19
@@ -440,6 +447,42 @@ type DeviceResponse struct {
 	// it is the service's own value and not a caller's.
 	Device string `json:"device"`
 	// ExpiresAt is when the device token stops working.
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// SessionKind is what the public service asks a token for.
+type SessionKind string
+
+const (
+	// SessionDevice is a phone's or a signed-in computer's session.
+	SessionDevice SessionKind = "device"
+	// SessionService is the public service's own sign-in to the database.
+	SessionService SessionKind = "service"
+)
+
+// SessionRequest is the public service's ask. It can carry no claim set: what
+// it can name is a session, never a run, a pairing or a message consumer.
+type SessionRequest struct {
+	Kind SessionKind `json:"kind"`
+	// UID and Role are a device session's alone.
+	UID  string `json:"uid,omitempty"`
+	Role string `json:"role,omitempty"`
+}
+
+// Validate refuses an unknown kind and a service session that names a device.
+func (r SessionRequest) Validate() error {
+	switch {
+	case r.Kind == SessionDevice && r.UID != "":
+		return nil
+	case r.Kind == SessionService && r.UID == "" && r.Role == "":
+		return nil
+	}
+	return errors.New("identitywire: a session is a device's, with its uid, or the service's own, with neither uid nor role")
+}
+
+// SessionResponse is the signed custom token.
+type SessionResponse struct {
+	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 

@@ -53,10 +53,10 @@ var mineNow = time.Now
 // Google's userinfo endpoint.
 var mineCaller = func(ctx context.Context) (string, error) { return calleraccess.Caller(ctx) }
 
-// mineProject resolves the project this run reads the issues of: the same
-// selection updateRetryBucket makes (selectNamed, so no project header and no
-// note, and the same creating argument, which writes nothing — a machine with
-// no config for the project answers "none" here rather than a refusal).
+// mineProject resolves the project this run reads the issues of, with no project
+// header and no note. It selects as a command that creates nothing does: a
+// joined default project is refused, and never passed over for the one project
+// set up here, whose store issue sync and submit would then write to.
 //
 // It reads the checkout and the local config and nothing else — no credential,
 // no network — so a coding agent's session resolves the project exactly as a
@@ -66,15 +66,22 @@ var mineProject = func(ctx context.Context) (*localcfg.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, lc, err := selectNamed(cloudOptions{}, co, true, "")
+	_, lc, err := selectNamed(cloudOptions{}, co, false, "")
 	if err != nil {
+		// No issue command has --project.
+		if sel := (*localcfg.SelectError)(nil); errors.As(err, &sel) {
+			sel.Msg = strings.Replace(sel.Msg, localcfg.ProjectFlagHint, "", 1)
+			return nil, userErr("%w", sel)
+		}
 		return nil, err
 	}
 	if lc == nil {
-		return nil, errors.New("no project with a runs bucket is selected")
+		return nil, errNoMineProject
 	}
 	return lc, nil
 }
+
+var errNoMineProject = errors.New("no project with a runs bucket is selected")
 
 // mineOpen opens a project's shared store. It is a seam for the reason
 // updateRetryBucket is one: a hermetic test cannot reach gs://, and an open
@@ -137,6 +144,11 @@ func runIssueMine(cmd *cobra.Command, asJSON, all bool) error {
 		Getenv: os.Getenv,
 		GOOS:   runtime.GOOS,
 	}
+	// The project is resolved first: its session names the person.
+	lc, projectErr := mineProject(ctx)
+	if projectErr == nil {
+		deps.Lookup = func(ctx context.Context) (string, error) { return callerOf(ctx, lc, mineCaller) }
+	}
 	id, err := issues.ResolveIdentity(ctx, deps)
 	if err != nil {
 		notes = append(notes, "note: who \"me\" is could not be resolved ("+oneLine(err.Error())+"), so the project's store cannot be read; the rows are this machine's own")
@@ -147,7 +159,6 @@ func runIssueMine(cmd *cobra.Command, asJSON, all bool) error {
 	// The project is resolved whether or not the store is read: the name it
 	// gives is what this machine's own records and snapshots are filed under
 	// (F8b), and an offline run needs it to find the last read it cached (F9).
-	lc, projectErr := mineProject(ctx)
 	if projectErr != nil {
 		notes = append(notes, "note: the project's runs bucket could not be found ("+oneLine(projectErr.Error())+"), so the project's issues cannot be read; the rows are this machine's own")
 	} else {

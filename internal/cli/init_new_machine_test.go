@@ -477,6 +477,10 @@ func TestAdoptRefusesForeignFirebaseOutputs(t *testing.T) {
 			if !strings.Contains(out, "left empty") {
 				t.Errorf("no reason given:\n%s", out)
 			}
+			// The other project's database may be in use: this machine joins it.
+			if strings.Contains(out, "storage mv") || name == "all" && !strings.Contains(out, "the budget section was left empty: the budget database is in project other-fp: copy the `budget:` block") {
+				t.Errorf("a new machine is not sent to the database in use:\n%s", out)
+			}
 		})
 	}
 }
@@ -520,5 +524,24 @@ func TestFirstRunFirebaseStageWithoutTheFlagIsNotANewMachine(t *testing.T) {
 	res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newFirebaseStage(e)}, e.options())
 	if out := fmt.Sprint(err, res.Stages, buf.String()); strings.Contains(out, "new machine") || strings.Contains(out, "already exists: a new machine") || res.Stages[1].State == initflow.Skipped {
 		t.Errorf("%s", out)
+	}
+}
+
+// A first apply that died leaves a lock and no state: the run names it and writes
+// nothing.
+func TestALeftoverInstallationLockIsNamed(t *testing.T) {
+	r := newFBRig(t)
+	const lock = infra.StatePrefixInstallation + "/default.tflock"
+	r.gcs.Put(initStateBucket, lock, []byte("{}"))
+	e := newMachineEngine(t, r.initRig, &initOptions{yes: true})
+	res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}, e.options())
+	if err != nil || res.Cause == nil || !strings.Contains(res.Cause.Error(), "`gcloud storage rm gs://"+initStateBucket+"/"+lock+"`") {
+		t.Fatalf("%v, %+v, want the lock named", err, res)
+	}
+	if n := len(r.ran(t, "apply")) + len(r.ran(t, "plan")); n != 0 {
+		t.Errorf("applied or planned: %q", r.calls(t))
+	}
+	if _, err := os.Stat(e.path); !os.IsNotExist(err) {
+		t.Errorf("a config was written: %v", err)
 	}
 }

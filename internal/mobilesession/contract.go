@@ -149,8 +149,9 @@ func SignatureMessage(purpose SignaturePurpose, value string) []byte {
 }
 
 // AudienceOf returns the audience an assertion for this endpoint must carry:
-// the endpoint's scheme and host lower-cased, its path kept, and any trailing
-// slash removed. It refuses a string that is not an http or https URL, one
+// the endpoint's scheme and host lower-cased, its scheme's default port dropped,
+// its path percent-encoded, as a browser's URL has them, and any trailing slash
+// removed. It refuses a string that is not an http or https URL, one
 // carrying a userinfo, a query or a fragment, and one with no host.
 //
 // It exists because of F39: the QR carries the endpoint and nothing else that
@@ -176,8 +177,11 @@ func AudienceOf(endpoint string) (string, bool) {
 	if u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 		return "", false
 	}
-	path := strings.TrimSuffix(u.Path, "/")
-	return scheme + "://" + strings.ToLower(u.Host) + path, true
+	host := strings.ToLower(u.Host)
+	if port := u.Port(); port == "" || scheme == "https" && port == "443" || scheme == "http" && port == "80" {
+		host = strings.TrimSuffix(host, ":"+port)
+	}
+	return scheme + "://" + host + strings.TrimSuffix(u.EscapedPath(), "/"), true
 }
 
 // Claims is an assertion's claim set (D2792): what the identity project
@@ -474,6 +478,9 @@ type Invite struct {
 	// UsedBy is the random id of the pairing attempt that used the invitation,
 	// absent while nobody has. The attempt's id is the uid of the device it writes.
 	UsedBy string `json:"used_by,omitempty"`
+	// ComputerUsedBy is UsedBy for `fugaro login`: one invitation admits one phone
+	// and one computer.
+	ComputerUsedBy string `json:"computer_used_by,omitempty"`
 	// IssuedBy is the admin who issued it, for `fugaro invite ls`. The service
 	// reads neither this nor Added.
 	IssuedBy string `json:"issued_by,omitempty"`
@@ -1091,8 +1098,8 @@ type CustomToken struct {
 
 // Minter mints the one-hour custom token a session's app exchanges for an ID
 // token. It is separate from the refresh store because what it holds is the
-// signer grant — the separate device-only signer account of O8 — and a store
-// that could mint would be a store that needs the grant.
+// way to the signer — the credentials service's session route — and a store
+// needs none.
 //
 // What it signs is a Firebase custom token and never an assertion: a token
 // signed by this account is a session for one device's uid, and the assertion

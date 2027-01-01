@@ -97,6 +97,13 @@ func TestInstallationStateExists(t *testing.T) {
 	if ok, err := InstallationStateExists(ctx, f.c, testStateBucket); err != nil || ok {
 		t.Fatalf("with a lookalike prefix: %v, %v", ok, err)
 	}
+	// Nor is the lock of an apply that died.
+	if err := b.WriteAll(ctx, "fugaro/installation/default.tflock", []byte("{}"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := InstallationStateExists(ctx, f.c, testStateBucket); err != nil || ok {
+		t.Fatalf("with a leftover lock alone: %v, %v", ok, err)
+	}
 	if err := b.WriteAll(ctx, "fugaro/installation/default.tfstate", []byte("{}"), nil); err != nil {
 		t.Fatal(err)
 	}

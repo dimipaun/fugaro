@@ -114,7 +114,8 @@ var nextStepShapes = []*regexp.Regexp{
 	nextStepDeferral,
 }
 
-var nextStepDeferral = regexp.MustCompile(`(?i)(?:\S+ ){0,4}\b(?:next|later) update\b(?: \S+){0,3}`)
+// "next `fugaro update`" is the directive shape's already; "later" is only here.
+var nextStepDeferral = regexp.MustCompile("(?i)(?:\\S+ ){0,4}\\b(?:(?:next|later) `?(?:%s )?|later `?fugaro )update\\b`?(?: \\S+){0,3}")
 
 // nextStepSite is one message that phrases one of them: the file it is in and
 // the phrasing read out of it.
@@ -154,10 +155,20 @@ func nextStepSites(t *testing.T) []nextStepSite {
 			t.Fatalf("parsing %s: %v", path, err)
 		}
 		var found []string
+		// A concatenation is read whole: its own prefixes would only repeat a
+		// phrase cut short.
+		prefix := map[ast.Expr]bool{}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if e, ok := n.(*ast.BinaryExpr); ok && e.Op == token.ADD {
-				if m := nextStepDeferral.FindString(nextStepConcat(e)); m != "" {
-					found = append(found, nextStepPhrase(m))
+				prefix[e.X] = true
+				if prefix[e] {
+					return true
+				}
+				text := nextStepConcat(e)
+				for _, re := range nextStepShapes {
+					for _, m := range re.FindAllString(text, -1) {
+						found = append(found, nextStepPhrase(m))
+					}
 				}
 				return true
 			}
@@ -195,8 +206,9 @@ func nextStepSites(t *testing.T) []nextStepSite {
 	return out
 }
 
-// nextStepConcat is a concatenation's text with selfCommand() read as nothing, so "a later " + selfCommand() + " update" is "a later update",
-// and any other operand as %s.
+// nextStepConcat is a concatenation's text with selfCommand() read as fugaro,
+// so "run " + selfCommand() + " update" is "run fugaro update", and any other
+// operand as %s.
 func nextStepConcat(e ast.Expr) string {
 	var text func(ast.Expr) string
 	text = func(e ast.Expr) string {
@@ -211,12 +223,12 @@ func nextStepConcat(e ast.Expr) string {
 			}
 		case *ast.CallExpr:
 			if id, ok := e.Fun.(*ast.Ident); ok && id.Name == "selfCommand" {
-				return ""
+				return "fugaro"
 			}
 		}
 		return "%s"
 	}
-	return strings.ReplaceAll(text(e), "  ", " ")
+	return text(e)
 }
 
 // nextStepPhrase is a match as the golden records it: one line, with the
@@ -262,14 +274,23 @@ func TestNoMessageHandsOverAFollowedUpCommand(t *testing.T) {
 	}
 }
 
-// A deferral spelled around selfCommand() reads as one text.
-func TestTheLintReadsAConcatenatedDeferral(t *testing.T) {
-	e, err := parser.ParseExpr(`"not read (" + why + "); a later " + selfCommand() + " update retries"`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if text := nextStepConcat(e); !nextStepDeferral.MatchString(text) {
-		t.Errorf("%q is not caught", text)
+// A message spelled around selfCommand() or a variable reads as one text.
+func TestTheLintReadsAConcatenation(t *testing.T) {
+	for _, expr := range []string{
+		`"not read (" + why + "); a later " + selfCommand() + " update retries"`,
+		`"not read; a later " + program + " update retries"`,
+		"\"not read: run `\" + selfCommand() + \" update`\"",
+		`"not built; start it with " + selfCommand() + " image build " + name`,
+		`selfCommand() + " update publishes it"`,
+	} {
+		e, err := parser.ParseExpr(expr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := nextStepConcat(e)
+		if !slices.ContainsFunc(nextStepShapes, func(re *regexp.Regexp) bool { return re.MatchString(text) }) {
+			t.Errorf("%q is not caught", text)
+		}
 	}
 }
 
@@ -299,6 +320,7 @@ func TestThePatternCatchesTheShapesTheAuditNames(t *testing.T) {
 		{"it was not written; the next update tries again: timeout", true, "a step deferred without naming the command"},
 		{"its copy could not be read, so it stays; a later update retries", true, "the same deferral in its other wording"},
 		{"the records stay until the next update: timeout", true, "the same deferral at the end of a clause"},
+		{"in flight: a later `fugaro update` applies the root", true, "the same deferral with the command quoted"},
 		{"another update is running", false, "an update that is no later turn"},
 		{"the stages `fugaro update` runs are the stage list", false, "a description of what the command does"},
 		{"the image map is published by `fugaro update`", false, "the command as the agent of a passive sentence about the state"},

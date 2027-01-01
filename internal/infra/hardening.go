@@ -94,11 +94,12 @@ var projectActAsRoles = []string{"roles/iam.admin", "roles/iam.editor", "roles/i
 var projectKeyRoles = []string{"roles/storage.hmacKeyAdmin", "roles/storage.editor"}
 
 // moduleAccountIDs are the service accounts Fugaro's own modules create. None
-// starts a run but the orchestrator's, whose grant installationWriteGrant reads.
+// starts a run but the orchestrator's and the signed-in operators', whose grants
+// installationWriteGrant reads.
 var moduleAccountIDs = []string{BuildIdentityAccountID, tf.CatalogCheckAccountID, CoordinatorAccountID, CredentialsAccountID,
 	tf.DeployerAccountID, tf.DeviceSignerAccountID, HistoryAccountID, IntakeAccountID, tf.LicenceAccountID, MCPServerAccountID,
 	tf.MobileAccountID, OrchestratorAccountID, PreloadAccountID, tf.ProfileJobAccountID, ReaperAccountID, tf.ReportsAccountID,
-	SchedulerServiceAccountID, SignerAccountID, VerifierAccountID, VoiceAccountID, tf.WorkspaceServiceAccountID, tf.WorkspaceIAMAccountID}
+	SchedulerServiceAccountID, SignerAccountID, VerifierAccountID, VoiceAccountID, tf.PersonOperatorAccountID, tf.PersonViewerAccountID, tf.WorkspaceServiceAccountID, tf.WorkspaceIAMAccountID}
 
 // neverLaunches reports whether member can be on no list of launchers: an
 // account of Fugaro's own, a job or build account of an earlier release, both of
@@ -167,6 +168,7 @@ func installationWriteGrant(bd *storage.PolicyBindings, member, bucket, project 
 		{user, tf.ReportsAccountID, gcp.ReportsWriteConditionTitle(tf.ReportsAccountID), gcp.ReportsWriteCondition(bucket)},
 		{user, tf.LicenceAccountID, gcp.LicenceWriteConditionTitle(tf.LicenceAccountID), gcp.LicenceWriteCondition(bucket)},
 		{user, OrchestratorAccountID, gcp.LauncherBucketConditionTitle, gcp.LauncherBucketCondition(bucket)},
+		{user, tf.PersonOperatorAccountID, gcp.LauncherBucketConditionTitle, gcp.LauncherBucketCondition(bucket)},
 	} {
 		if bd.Role == g.role && member == "serviceAccount:"+serviceAccountEmail(g.account, project) {
 			return true, bd.Condition.Title == g.title && bd.Condition.Expression == g.expression && bd.Condition.Description == ""
@@ -339,7 +341,7 @@ func RunsBucketFindings(p *storage.Policy, bucket, project, firebaseProject stri
 				}
 			case ours && !exact:
 				// Read before the launchers' conditions, which only the
-				// orchestrator's account may hold. An earlier release may have
+				// orchestrator's and the signed-in operators' accounts may hold. An earlier release may have
 				// written it, so the update comes before the removal.
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + role + " on gs://" + bucket + " under a condition (titled " + strconv.Quote(pluginwire.PrintableUnticked(bd.Condition.Title)) + ") that is not the one this Fugaro writes",
@@ -645,6 +647,37 @@ func HardeningAllowDelete(p *tf.Plan, launchers, operators []string) []string {
 			continue
 		}
 		out = append(out, rc.Address)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// PromotionAllowDelete is the allow-list of a launcher made an operator: the
+// deletes of their runs_reader and runs_launcher rows, where p leaves them
+// runs["<m>"], objectAdmin on the same bucket, which holds all both gave. No
+// command records a promotion as a removal, so the guard would refuse them.
+func PromotionAllowDelete(p *tf.Plan, operators []string) []string {
+	if p == nil {
+		return nil
+	}
+	admin := map[string]bool{}
+	for _, rc := range p.ResourceChanges {
+		m, ok := grantMember(rc.Address, "runs")
+		// no-op: a retry after the apply that made the grant stopped part way.
+		kept := slices.Equal(rc.Change.Actions, []string{"create"}) || slices.Equal(rc.Change.Actions, []string{"no-op"})
+		if ok && kept && rc.Change.After["role"] == "roles/storage.objectAdmin" && slices.Contains(operators, m) {
+			admin[m] = true
+		}
+	}
+	var out []string
+	for _, rc := range p.ResourceChanges {
+		m, ok := grantMember(rc.Address, "runs_reader")
+		if !ok {
+			m, ok = grantMember(rc.Address, "runs_launcher")
+		}
+		if ok && admin[m] && slices.Equal(rc.Change.Actions, []string{"delete"}) {
+			out = append(out, rc.Address)
+		}
 	}
 	slices.Sort(out)
 	return out

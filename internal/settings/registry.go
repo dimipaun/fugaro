@@ -1277,7 +1277,7 @@ var localRows = []Row{
 	// could would be a way around an account's own allow_data_to — and the
 	// generic path writes them, no family having been given one.
 	locLocal("default_claude_account", "none: the unsuffixed default", "settings set", docModels),
-	locLocal("stages.*.claude_account", "the project's default account", "settings set", docModels),
+	stageAccountRow("*"),
 	{
 		Key:      "claude_account_auto",
 		Layers:   []string{LayerLocal},
@@ -2020,7 +2020,7 @@ var cloudRows = []Row{
 	{Key: "kill.global.on", Layers: []string{LayerCaps}, Merge: Replace, Default: unset("false: no run is stopped"), Owner: "budget", Doc: docSetup},
 	// The phone-access switch is no cap: it is in the same database because the mobile
 	// service reads it on every call.
-	{Key: "mobile.enabled", Layers: []string{LayerCaps}, Merge: Replace, Default: unset("false: no phone can join or connect, and no public mobile service runs"), Owner: "settings set", Doc: docPhones},
+	{Key: "mobile.enabled", Layers: []string{LayerCaps}, Merge: Replace, Default: unset("false: no phone can join or connect"), Owner: "settings set", Doc: docPhones},
 }
 
 // policyRows are the published policy node's own keys (spec §2.1, §2.2): the
@@ -2109,14 +2109,22 @@ var policyRows = []Row{
 // The set is derived and not written out beside the pattern, so a stage added to
 // config.RunStages lands here, in the schema's key list and in the write path's
 // allowlist together: TestSettingsSchema fails when the schema has not moved
-// with it, and internal/cli's TestSettingsWritesEveryRunStageAccountKey fails
+// with it, and internal/cli's TestSettingsSetRefusesEveryStageAccount fails
 // when the allowlist has not.
 func stageAccountRows() []Row {
 	out := make([]Row, 0, len(config.RunStages))
 	for _, stage := range config.RunStages {
-		out = append(out, locLocal("stages."+stage+".claude_account", "the project's default account", "settings set", docModels))
+		out = append(out, stageAccountRow(stage))
 	}
 	return out
+}
+
+// stageAccountRow is one stage's retired account key: a file may still hold it
+// until `fugaro update` takes it out.
+func stageAccountRow(stage string) Row {
+	r := locLocal("stages."+stage+".claude_account", "the project's default account", "accounts", docModels)
+	r.RetiredWhy = "no run reads it: the routing table and the pools choose the account, and `fugaro update` removes the key, see docs/project-claude-accounts.md"
+	return r
 }
 
 // governanceStages are the stages the governance block bounds, in the block's

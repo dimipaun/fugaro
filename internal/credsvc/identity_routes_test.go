@@ -28,7 +28,7 @@ func TestIdentityRoutesAnswerNotServed(t *testing.T) {
 
 	for _, path := range []string{
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath,
-		identitywire.DevicePath, identitywire.ProbePath,
+		identitywire.DevicePath, identitywire.ProbePath, identitywire.SessionPath,
 	} {
 		t.Run(path, func(t *testing.T) {
 			resp, body := s.postRaw(t, http.MethodPost, path)
@@ -84,7 +84,7 @@ func TestUnknownPathAnswerIsPinned(t *testing.T) {
 
 	for _, path := range []string{
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath,
-		identitywire.DevicePath, identitywire.ProbePath,
+		identitywire.DevicePath, identitywire.ProbePath, identitywire.SessionPath,
 	} {
 		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 			resp, body := s.postRaw(t, method, path)

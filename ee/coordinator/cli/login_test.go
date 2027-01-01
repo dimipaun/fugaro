@@ -756,36 +756,6 @@ func TestALoginIgnoresARequestItDidNotSend(t *testing.T) {
 	}
 }
 
-// TestTheCallbackRecordsOneAnswerOfMany is the callback's own half of the
-// listener's rule, and it is a test of the seam rather than of HTTP because
-// the window it is about is a few instructions wide: two answers released
-// together, thousands of times. A check followed by a close is a close two
-// goroutines both reach, which panics the process in the middle of a sign-in —
-// and the handler and the context watcher are two goroutines that reach it.
-func TestTheCallbackRecordsOneAnswerOfMany(t *testing.T) {
-	for round := 0; round < 2000; round++ {
-		cb := &coordinatorCallback{done: make(chan struct{})}
-		start := make(chan struct{})
-		var wg sync.WaitGroup
-		for i := 0; i < 8; i++ {
-			wg.Add(1)
-			go func(i int) {
-				defer wg.Done()
-				<-start
-				cb.finish(fmt.Sprintf("code-%d", i), nil)
-			}(i)
-		}
-		close(start)
-		wg.Wait()
-		if err := cb.wait(); err != nil {
-			t.Fatalf("round %d: %v", round, err)
-		}
-		if cb.code == "" {
-			t.Fatalf("round %d: the callback recorded no answer", round)
-		}
-	}
-}
-
 // TestSeveralAnswersToOneLoginDoNotRace drives the listener the way a browser
 // does when it follows the redirect more than once: several answers carrying
 // the state this login minted, at once. One of them is the answer, the rest

@@ -78,6 +78,7 @@ func TestUpdateLeavesAnUnreadableHold(t *testing.T) {
 func TestUpdateTakesOverADeadUpdatesHold(t *testing.T) {
 	f := holdFixture(t)
 	e, _ := updateHoldEngine(t)
+	e.r.lease = &infra.UpdateLease{}
 	e.holdNewRuns(context.Background()) // killed before its lift
 	budgetNow = func() time.Time { return holdAt.Add(10 * time.Minute) }
 	lift := e.holdNewRuns(context.Background())
@@ -87,6 +88,32 @@ func TestUpdateTakesOverADeadUpdatesHold(t *testing.T) {
 	lift()
 	if holdIsOn(f) {
 		t.Error("the hold outlived the update that took it over")
+	}
+}
+
+// Without the update lease, the update that set the hold may still be running.
+func TestUpdateWithNoLeaseLeavesAnotherUpdatesHold(t *testing.T) {
+	f := holdFixture(t)
+	first, _ := updateHoldEngine(t)
+	liftFirst := first.holdNewRuns(context.Background())
+	budgetNow = func() time.Time { return holdAt.Add(10 * time.Minute) }
+	second, _ := updateHoldEngine(t)
+	second.holdNewRuns(context.Background())()
+	if n := holdNodeAt(f, budget.PathHoldGlobal); !holdIsOn(f) || nodeNumber(n["at"]) != nodeNumber(holdAt.UnixMilli()) {
+		t.Errorf("the first update's hold is %v", n)
+	}
+	liftFirst()
+	if holdIsOn(f) {
+		t.Error("the first update could not lift its own hold")
+	}
+}
+
+// An update would take a person's hold with its own reason for a dead update's.
+func TestProjectHoldRefusesAnUpdatesReason(t *testing.T) {
+	f := holdFixture(t)
+	_, _, err := execute(t, "project", "hold", "--reason", updateHoldReason)
+	if err == nil || !strings.Contains(ErrorText(err), "give another --reason") || f.db.Value(budget.PathHold) != nil {
+		t.Errorf("the hold is %v: %v", f.db.Value(budget.PathHold), err)
 	}
 }
 

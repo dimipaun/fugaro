@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -432,6 +433,10 @@ func (r *run) prepareResume(ctx context.Context) error {
 	r.inheritRulings(prevRec, pausedID)
 	r.readPrevAccount(ctx, paused)
 	r.rec.ReadonlyRestored = runstore.NewConflictPaths(prevRec.ReadonlyRestored)
+	if d := prevRec.Deferred; d != nil {
+		r.deferred = slices.Clone(d.Findings)
+		r.rec.Deferred = runstore.NewDeferred(r.deferred)
+	}
 	if !gitprov.SameCommit(r.follow.startSHA, rec.Checkpoint) {
 		return fmt.Errorf("resuming run %s: %w: it paused at %s and %s is at %s, so this checkout is not the work in progress it pushed",
 			pausedID, runstore.ErrInvalidPause, rec.Checkpoint, r.spec.Branch, r.follow.startSHA)

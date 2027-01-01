@@ -82,7 +82,87 @@ func rulesTree(t *testing.T) map[string]any {
 	if len(doc) != 1 || doc["rules"] == nil {
 		t.Fatalf("top level must be exactly {\"rules\": ...}, got %v", keys(doc))
 	}
-	return doc["rules"]
+	return withoutPublicService(t, doc["rules"])
+}
+
+// withoutPublicService is the document everyone but the public service is under,
+// which is what this file's tests are about. What it takes out is pinned by
+// TestPublicServiceGrantsAreExactlyThese.
+func withoutPublicService(t *testing.T, tree map[string]any) map[string]any {
+	t.Helper()
+	config := tree["config"].(map[string]any)
+	admin := config["admin"].(map[string]any)
+	if admin[".read"] != false || admin[".write"] != false {
+		t.Fatalf("/config/admin grants %v and %v, want false", admin[".read"], admin[".write"])
+	}
+	walk(admin, nil, func(path []string, attrs map[string]any) {
+		for _, a := range []string{".read", ".write"} {
+			rule, _ := attrs[a].(string)
+			if rest, ok := strings.CutPrefix(rule, publicServiceClaim); attrs[a] != nil && attrs[a] != false && (!ok || rest != "" && !strings.HasPrefix(rest, " && ") || orsAtTop(rest)) {
+				t.Errorf("/config/admin/%s %s = %v admits more than the public service", strings.Join(path, "/"), a, attrs[a])
+			}
+		}
+	})
+	config["admin"] = map[string]any{".read": false, ".write": false,
+		"devices": map[string]any{"$uid": map[string]any{".read": false, ".write": false}}}
+	shared := config["policy"].(map[string]any)["shared"].(map[string]any)
+	shared[".read"] = strings.TrimSuffix(shared[".read"].(string), " || "+publicServiceClaim)
+	return tree
+}
+
+// orsAtTop reports a || outside every bracket: one there widens the whole rule.
+func orsAtTop(rule string) bool {
+	depth := 0
+	for i := range rule {
+		switch {
+		case rule[i] == '(':
+			depth++
+		case rule[i] == ')':
+			depth--
+		case depth == 0 && strings.HasPrefix(rule[i:], "||"):
+			return true
+		}
+	}
+	return false
+}
+
+// The public service faces the internet, so a grant added here is one a break-in
+// there gets: the roster, the switches, the caps and the policy carry no write.
+func TestPublicServiceGrantsAreExactlyThese(t *testing.T) {
+	raw, err := Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	walk(doc["rules"], nil, func(path []string, attrs map[string]any) {
+		for _, a := range []string{".read", ".write"} {
+			if rule, _ := attrs[a].(string); strings.Contains(rule, PublicServiceUID) {
+				got[a] = append(got[a], strings.Join(path, "/"))
+			}
+		}
+	})
+	const admin = "config/admin/"
+	both := []string{
+		admin + "computer_closed/$address", admin + "computer_members/$address", admin + "computer_refresh/$uid",
+		admin + "computers/$uid", admin + "devices/$uid", admin + "members/$address",
+		admin + "mobile/claims/$namespace/$hash", admin + "mobile/keyset-seq", admin + "mobile/refresh/$uid",
+		admin + "mobile/restore_closed/$address",
+	}
+	for a, want := range map[string][]string{
+		".write": append([]string{admin + "invites/$address/admin", admin + "invites/$address/self"}, both...),
+		".read": append([]string{admin + "access", admin + "invites", admin + "mailbox_key", admin + "mobile/deployment",
+			admin + "mobile/enabled", "config/policy/shared"}, both...),
+	} {
+		slices.Sort(got[a])
+		slices.Sort(want)
+		if !slices.Equal(got[a], want) {
+			t.Errorf("the public service's %s grants are\n  %q, want\n  %q", a, got[a], want)
+		}
+	}
 }
 
 func keys[V any](m map[string]V) []string {
@@ -1092,7 +1172,7 @@ func TestDeviceNodeCarriesNoShapeRule(t *testing.T) {
 	}
 	var found bool
 	var beneath, occurrences []string
-	walk(doc["rules"], nil, func(path []string, attrs map[string]any) {
+	walk(withoutPublicService(t, doc["rules"]), nil, func(path []string, attrs map[string]any) {
 		p := strings.Join(path, "/")
 		n, covers := reach(p)
 		switch {
@@ -3283,6 +3363,7 @@ func isNewCredsPath(p string) bool {
 //     phone's read of `/agents`, a grant to `USER` alone (version.go says why it
 //     sits on the family). Generation 14 narrows that claim by the phone-access
 //     switch (#7357): an older binary under an equal marker would undo it.
+//     Generation 15 gives the public service an identity, for the same reason.
 //   - projectpolicy.PolicyRulesVersion gates the policy nodes, which neither
 //     change touches. It stays 1.
 //   - rules.CredsRulesVersion is the credentials family's own generation, at 1,
@@ -3301,8 +3382,8 @@ func isNewCredsPath(p string) bool {
 // Hand mutation this fails on: bumping any of the four (or lowering one of the
 // family versions), which is what a reviewer must see argued for.
 func TestRulesVersionUnchanged(t *testing.T) {
-	if projectpolicy.RulesVersion != 14 {
-		t.Errorf("projectpolicy.RulesVersion = %d, want 14: the generation that admits a phone only while phone access is on (version.go's generation-14 block says why)", projectpolicy.RulesVersion)
+	if projectpolicy.RulesVersion != 15 {
+		t.Errorf("projectpolicy.RulesVersion = %d, want 15: the generation that gives the public service its own identity (version.go's generation-15 block says why)", projectpolicy.RulesVersion)
 	}
 	if projectpolicy.PolicyRulesVersion != 1 {
 		t.Errorf("projectpolicy.PolicyRulesVersion = %d, want 1: this change does not touch the policy nodes", projectpolicy.PolicyRulesVersion)

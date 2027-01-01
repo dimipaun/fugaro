@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -35,6 +36,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/issues"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
 // issueGH is the person's own `gh`, as the three questions submitting asks it
@@ -84,7 +86,9 @@ func newIssueSubmitCmd() *cobra.Command {
 			"Filing needs GitHub's own `gh` with an account on github.com. Where it\n" +
 			"is missing, or has no account there, the install command or `gh auth\n" +
 			"login` is printed with the new-issue link holding the same title and\n" +
-			"body; nothing is filed and the command exits non-zero.",
+			"body; nothing is filed and the command exits non-zero.\n\n" +
+			"The post hides the selected project's names. On a machine that knows\n" +
+			"projects, a run that selects none is refused, the preview too.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ref := ""
@@ -118,8 +122,8 @@ func runIssueSubmit(cmd *cobra.Command, ref string, ask bool) error {
 	// this project's own (F8b). This is `list`, `show` and `mine`'s own
 	// resolution — mineProject, the one openIssueShared reads too — so the
 	// records this command files are the project those commands answered for. A
-	// run with no project, or one that cannot reach the store, resolves neither
-	// and files what this machine has (issueFile).
+	// run on a machine with no projects, or one that cannot reach the store,
+	// resolves neither and files what this machine has (issueFile).
 	//
 	// It is deliberately read here rather than taken from the store: a coding
 	// agent's session resolves no store at all (F10) and still has to scrub, and
@@ -130,6 +134,18 @@ func runIssueSubmit(cmd *cobra.Command, ref string, ask bool) error {
 	// (issueForeign).
 	lc, err := mineProject(ctx)
 	if err != nil {
+		// Only a run that names no project goes on without one: any other error
+		// is a project whose names could not be read, so not scrubbed either.
+		var sel *localcfg.SelectError
+		if !errors.Is(err, errNoMineProject) && (!errors.As(err, &sel) || sel.Joined) {
+			return userErr("nothing was filed: %w", err)
+		}
+		// The post could carry the names of a project this machine knows.
+		if known, err := localcfg.KnownProjects(os.Getenv); err != nil {
+			return userErr("nothing was filed: %w", err)
+		} else if len(known) > 0 {
+			return issueNoProjectRefusal(ctx)
+		}
 		lc = nil
 	}
 	installation := ""
@@ -185,6 +201,29 @@ func runIssueSubmit(cmd *cobra.Command, ref string, ask bool) error {
 		return err
 	}
 	return nil
+}
+
+// issueNoProjectRefusal is why no project this machine knows is selected, with
+// the step that selects one.
+func issueNoProjectRefusal(ctx context.Context) error {
+	here, err := localcfg.Projects(os.Getenv)
+	if err != nil {
+		return userErr("nothing was filed: %w", err)
+	}
+	if len(here) == 0 {
+		return userErr("nothing was filed: no project is set up here, only joined; run `fugaro setup --config-only --gcp-project <id>`")
+	}
+	co, err := checkoutProject(ctx, "")
+	if err != nil {
+		return userErr("nothing was filed: %w", err)
+	}
+	if co != nil && co.Project == "" {
+		return userErr("nothing was filed: no project is selected: this checkout's fugaro.yaml has no `project:` line; add it")
+	}
+	if env := os.Getenv("FUGARO_PROJECT"); co == nil && env != "" {
+		return userErr("nothing was filed: FUGARO_PROJECT names %s, which has no config here; the projects are: %s", pluginwire.Printable(env), strings.Join(here, ", "))
+	}
+	return userErr("nothing was filed: no project is selected to hide the names of; run `export FUGARO_PROJECT=<name>` outside another project's checkout")
 }
 
 // issueTarget is one issue a run is about to file, as the two records this

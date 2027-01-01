@@ -30,12 +30,15 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/oauth2"
+
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -1189,4 +1192,31 @@ func TestFirstEnrolmentSettlesInOneRun(t *testing.T) {
 	if got := r.nodeText(t); got != node {
 		t.Errorf("the second run rewrote the node:\n--- before\n%s\n--- after\n%s", node, got)
 	}
+}
+
+func TestReposAddOnASessionAloneWritesNothing(t *testing.T) {
+	r := enrolRig(t)
+	t.Setenv(personADCPathEnv, "")
+	t.Setenv("CLOUDSDK_CONFIG", t.TempDir())
+	googlecred.Reset() // an earlier test may have registered the project
+	t.Cleanup(googlecred.Reset)
+	googlecred.Register("proj-1234", func() googlecred.Provider { return adminSession{} })
+	beforeCfg, beforeNode := readFileString(t, r.cfg), r.nodeText(t)
+	for _, args := range [][]string{{enrolRepo}, {enrolRepo, "acme/other"}} {
+		out, _, err := r.enrol(t, args...)
+		if err == nil || !strings.Contains(err.Error(), "nothing was enrolled") || !strings.Contains(err.Error(), "gcloud") {
+			t.Errorf("repos add %v: %v\n%s", args, err, out)
+		}
+	}
+	if readFileString(t, r.cfg) != beforeCfg || r.nodeText(t) != beforeNode {
+		t.Error("the refused enrolment was written in part")
+	}
+}
+
+// adminSession is an admin signed in with `fugaro login` alone.
+type adminSession struct{ googlecred.Provider }
+
+func (adminSession) Person() (string, string) { return "test@example.com", "1" }
+func (adminSession) TokenSource(context.Context) oauth2.TokenSource {
+	return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "a-token"})
 }

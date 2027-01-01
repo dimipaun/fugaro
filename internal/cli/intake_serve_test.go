@@ -6,12 +6,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"strings"
 	"testing"
 	"time"
 
 	roleaccess "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/intake"
 )
 
@@ -112,7 +114,7 @@ func refuseIntakeWiring(t *testing.T) {
 	t.Cleanup(func() { intakeTest = nil })
 }
 
-// TestIntakeServeConfigBuildsFromAFullEnvironment: the five names build a
+// TestIntakeServeConfigBuildsFromAFullEnvironment: the required names build a
 // configuration the intake accepts, and each piece reaches where it is meant
 // to. The admin list is the one check that is more than non-nil: it is read
 // out of the bucket FUGARO_RUNS_BUCKET names, so a builder that opened the
@@ -161,6 +163,28 @@ func TestIntakeServeConfigBuildsFromAFullEnvironment(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Email != want[0].Email || got[0].Sub != want[0].Sub {
 		t.Fatalf("the admin list read as %+v, want %+v", got, want)
+	}
+}
+
+func TestIntakeServeAsksTheCredentialsServiceAboutAComputer(t *testing.T) {
+	fakeIntake(t, t.TempDir())
+	const service = "https://fugaro-credentials-abcde-uc.a.run.app"
+	for _, url := range []string{"", service} {
+		env := maps.Clone(intakeServeEnv)
+		env[envCredentialsServiceURL] = url
+		cfg, err := intakeServiceConfig(context.Background(), envFrom(env), io.Discard)
+		if err != nil {
+			t.Fatalf("%q: %v", url, err)
+		}
+		if got := cfg.Callers.(credsvc.RemoteCallers); got.URL != url || got.Local == nil || got.Token == nil {
+			t.Errorf("%q: the callers are %+v", url, got)
+		}
+	}
+	refuseIntakeWiring(t)
+	env := maps.Clone(intakeServeEnv)
+	env[envCredentialsServiceURL] = "http://elsewhere.example.com/x"
+	if _, err := intakeServiceConfig(context.Background(), envFrom(env), io.Discard); err == nil || !strings.Contains(err.Error(), envCredentialsServiceURL) {
+		t.Errorf("a malformed address was taken: %v", err)
 	}
 }
 

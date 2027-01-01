@@ -51,6 +51,10 @@ var authenticatedUser = func(ctx context.Context, lc *localcfg.Config) (string, 
 	if lc.Endpoints.NoAuth {
 		return "", errors.New("endpoints: no_auth is set, so there are no credentials to ask")
 	}
+	if s := sessionOf(lc); s != nil {
+		email, _ := s.Person()
+		return email, nil
+	}
 	if kind, _ := adcInfo(); kind == "service_account" {
 		return "", errServiceAccount
 	}

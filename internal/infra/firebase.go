@@ -285,14 +285,18 @@ type FirebaseSpec struct {
 	// no row at all, and is left out of the tfvars, which is exactly what
 	// this root planned before the variable existed.
 	IssuerAccount string `json:"issuer_account,omitempty"`
-	// MobileAccount is the public mobile service's account, which this root
-	// grants signJwt on the device-only signer it creates with that grant
-	// (O1, O8). Like IssuerAccount it is the installation root's own output,
-	// never a derived name; empty plans neither the signer nor the grant.
+	// MobileAccount is the public mobile service's account, set only to keep the
+	// signJwt an earlier release gave it. Empty plans neither that grant nor its
+	// signer.
 	MobileAccount string `json:"mobile_account,omitempty"`
-	// MobileSignerHeld keeps the device signer an unfinished apply left in the
-	// state, while there is no account to grant.
+	// MobileSignerHeld keeps the device signer where the state holds it without the
+	// grant.
 	MobileSignerHeld bool `json:"mobile_signer_held,omitempty"`
+	// PersonOperatorAccount and PersonViewerAccount are the shared accounts
+	// signed-in people act as: the installation root's outputs, never derived
+	// names, so no grant names an account that does not exist yet.
+	PersonOperatorAccount string `json:"person_operator_account,omitempty"`
+	PersonViewerAccount   string `json:"person_viewer_account,omitempty"`
 	// WorkspaceServiceAccount is the workspace service account the member's
 	// own workspace_pin names, and the ONLY principal this root grants a
 	// read of this project's database to (docs/workspaces/spec.md §5, W7):
@@ -364,6 +368,9 @@ type FirebaseInputs struct {
 	// names its member as a literal plan string (issuerMinterGrant is what
 	// holds it to that account of a run whose plans name it at all).
 	IssuerAccount string
+	// PersonOperatorAccount and PersonViewerAccount are the installation root's
+	// outputs of those names, empty until it has created the accounts.
+	PersonOperatorAccount, PersonViewerAccount string
 }
 
 // Firebase is the Firebase root's spec for the installation spec, which
@@ -414,6 +421,8 @@ func Firebase(inst InstallationSpec, in FirebaseInputs) (FirebaseSpec, error) {
 		BudgetAdmins:            sortedUnique(in.BudgetAdmins),
 		HistoryAccount:          history,
 		CoordinatorAccount:      coordinator,
+		PersonOperatorAccount:   in.PersonOperatorAccount,
+		PersonViewerAccount:     in.PersonViewerAccount,
 	}
 	// The workspace's account is the member's own pin and needs no rule of
 	// this root's to exist (it is not created here, and it is not on the

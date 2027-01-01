@@ -277,7 +277,7 @@ func TestMobileAddressMatchesWhateverItsCase(t *testing.T) {
 	}
 	nonce := f.publishInvite()
 	wantCode(t, f.pairWith(nonce), mobilesession.CodeNotAMember)
-	if node, _ := json.Marshal(f.db.Value(invitePath(t, mobilesession.InviteSlotAdmin))); strings.Contains(string(node), mobileInviteUsedBy) {
+	if node, _ := json.Marshal(f.db.Value(invitePath(t, mobilesession.InviteSlotAdmin))); strings.Contains(string(node), "used_by") {
 		t.Error("a refused pairing used the invitation up")
 	}
 }

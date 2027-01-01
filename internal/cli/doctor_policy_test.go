@@ -986,6 +986,19 @@ func TestDoctorPolicyChecks(t *testing.T) {
 		}
 	})
 
+	t.Run("a marker at the phone-access switch's generation names only the public service", func(t *testing.T) {
+		_, db := doctorPolicyRig(t, doctorPolicy(nil), "")
+		db.Set(projectpolicy.PathRulesMarker(), rulesPhoneSwitchGeneration)
+		db.SetRules([]byte(`{"rules":{".read":false,".write":false}}`))
+		c, ok := doctorChecksByID(t)["policy-rules-skew"]
+		if !ok || c.Severity != "warning" {
+			t.Fatalf("policy-rules-skew = %+v (present %v), want a warning", c, ok)
+		}
+		if !strings.Contains(c.Problem, "the public sign-in service") || strings.Contains(c.Problem, "phone access") || !strings.Contains(c.Fix, "adds the public sign-in service's own identity") {
+			t.Errorf("the finding does not name the public service alone: %q, %q", c.Problem, c.Fix)
+		}
+	})
+
 	t.Run("a marker at the live runs' generation names only the phone-access switch", func(t *testing.T) {
 		_, db := doctorPolicyRig(t, doctorPolicy(nil), "")
 		db.Set(projectpolicy.PathRulesMarker(), rulesLiveRunsGeneration)
@@ -1879,10 +1892,6 @@ func TestDoctorFixesSayHowToGetPastAForeignFirebaseProject(t *testing.T) {
 		name  string
 		build func(t *testing.T) map[string]doctorCheck
 	}{
-		{"no budget backend", func(t *testing.T) map[string]doctorCheck {
-			newDoctorRig(t)
-			return doctorChecksByID(t)
-		}},
 		{"a rules marker that is not a number", func(t *testing.T) map[string]doctorCheck {
 			_, db := doctorPolicyRig(t, doctorPolicy(cascadeOn), "")
 			db.Set(projectpolicy.PathRulesMarker(), "four")
@@ -1920,9 +1929,13 @@ func TestDoctorFixesSayHowToGetPastAForeignFirebaseProject(t *testing.T) {
 		{"proj-1234", "fugaro update --firebase-project proj-1234"},
 		{"", "fugaro update --firebase-project <gcp-project-id>"},
 	} {
-		tail := adoptOwnFirebaseProject(&localcfg.Config{GCPProject: tc.gcp})
+		tail := adoptOwnFirebaseProject(&localcfg.Config{GCPProject: tc.gcp, Budget: &localcfg.Budget{RTDBURL: "https://other-fp-default-rtdb.firebaseio.com"}})
 		if !strings.Contains(tail, tc.want) {
 			t.Errorf("adoptOwnFirebaseProject(%q) does not print %q: %q", tc.gcp, tc.want, tail)
 		}
+	}
+	// With no database URL the command is not refused, whatever project is named.
+	if tail := adoptOwnFirebaseProject(&localcfg.Config{GCPProject: "proj-1234", Budget: &localcfg.Budget{FirebaseProject: "other-fp"}}); tail != "" {
+		t.Errorf("the fix names a refusal that does not come: %q", tail)
 	}
 }

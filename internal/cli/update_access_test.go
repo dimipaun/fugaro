@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,11 +19,13 @@ import (
 	"time"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
@@ -507,7 +510,7 @@ func TestAFirstNamedPersonRevokedMidRunStaysRevoked(t *testing.T) {
 		t.Fatalf("the node holds %v, want the person named", got)
 	}
 	db.Set(accesslib.PathNode, nil)
-	if _, admins, ok, err := e.deriveAccessAgain(t.Context()); err != nil || !ok || !slices.Equal(admins, []string{group}) {
+	if _, admins, _, ok, err := e.deriveAccessAgain(t.Context()); err != nil || !ok || !slices.Equal(admins, []string{group}) {
 		t.Errorf("the next entry applies %v (%v, %v), want the group alone", admins, ok, err)
 	}
 }
@@ -523,7 +526,7 @@ func TestARunWithNoRosterKeepsItsLists(t *testing.T) {
 	}
 	e.accessDB = cl
 	db.Set(accesslib.PathMigrated, true)
-	if _, _, ok, err := e.deriveAccessAgain(t.Context()); ok || err != nil {
+	if _, _, _, ok, err := e.deriveAccessAgain(t.Context()); ok || err != nil {
 		t.Errorf("the run took an empty roster for its lists: %v, %v", ok, err)
 	}
 }
@@ -906,7 +909,7 @@ func TestUnreadOutputsCarryThisMachinesGroups(t *testing.T) {
 	out := &syncBuf{}
 	e.r.w = out
 	e.readInstalled(t.Context())
-	e.deriveAccess(accesslib.Node{})
+	e.deriveAccess(t.Context(), accesslib.Node{})
 	if got := e.accessLists(t.Context())[1].source; got != "from the local config" {
 		t.Errorf("with no roster the admins come %q", got)
 	}
@@ -1080,7 +1083,7 @@ func TestAFailedApplySaysToNameTheListsAgain(t *testing.T) {
 	r.script["apply@installation"] = map[string]any{"exit": 1, "stderr": "Error: quota exceeded"}
 	r.save(t)
 	fakeTerminal(t)
-	out, errOut, err := executeStdin(t, askYes, "update", "--admin", root, "--admin", "group:new@example.com")
+	out, errOut, err := executeStdin(t, askYes, "update", "--admin", root, "--admin", "user:new@example.com")
 	all := accessOut(out, errOut, err)
 	if err == nil || !strings.Contains(all, "quota exceeded") {
 		t.Fatalf("the apply did not fail:\n%s", all)
@@ -1345,7 +1348,7 @@ func TestANamedListLandsOnceARun(t *testing.T) {
 			}
 			e := &initEngine{accessDB: cl, accessRoster: &accesslib.Node{}, lc: &localcfg.Config{},
 				r: &initRun{w: &strings.Builder{}, o: &initOptions{admins: []string{a.User, b.User}, adminsChanged: true}}}
-			if _, admins, _, err := e.deriveAccessAgain(t.Context()); err != nil || !slices.Equal(admins, []string{a.User, b.User}) {
+			if _, admins, _, _, err := e.deriveAccessAgain(t.Context()); err != nil || !slices.Equal(admins, []string{a.User, b.User}) {
 				t.Fatalf("the first entry applies %v, %v", admins, err)
 			}
 			if err := e.landFlagLists(t.Context()); err != nil {
@@ -1360,7 +1363,7 @@ func TestANamedListLandsOnceARun(t *testing.T) {
 			} else {
 				db.Set(accesslib.PathNode, accessNodeDoc(now...))
 			}
-			_, admins, ok, err := e.deriveAccessAgain(t.Context())
+			_, admins, _, ok, err := e.deriveAccessAgain(t.Context())
 			if err != nil || !ok || len(admins) != len(now) {
 				t.Errorf("the second entry applies %v (%v, %v), want what the node says: %v", admins, ok, err, now)
 			}
@@ -2300,10 +2303,9 @@ func TestAGrantTheInstallationNeverHeldNamesItself(t *testing.T) {
 // role stays listed and silent, which is the control.
 //
 // The plan the fixture holds is the grant itself, one create: a real promotion's
-// plan also deletes the member's two `launchers_only` grants (iam.tf:274), and
-// tf.Guard asks about a delete on its own account — HardeningAllowDelete allows
-// the pair only in the other direction, a demotion. What is pinned here is the
-// cover and the banner, which is where the announcement is decided.
+// plan also deletes the member's two `launchers_only` grants
+// (TestUpdateAppliesAPromotion). What is pinned here is the cover and the
+// banner, which is where the announcement is decided.
 func TestAPromotionInTheNodeNamesItself(t *testing.T) {
 	const ops = "user:ops@example.com"
 	// The node holds the member at the role the ticket is about, and the outputs do not.
@@ -2641,4 +2643,396 @@ func TestAnUnreadableRunHoldsTheFlagsPerRole(t *testing.T) {
 			t.Errorf("the run did not apply:\n%s", all)
 		}
 	})
+}
+
+const viewEye = "user:Eye@Example.com"
+
+// viewerRig is signInRig with a roster of viewEye at role (none when empty) and the
+// admin, where installed are the viewers the outputs hold; nil is no such output.
+func viewerRig(t *testing.T, role accesslib.Role, installed []string) (*initRig, *gcpfake.RTDB) {
+	t.Helper()
+	r, db := signInRig(t)
+	grants := []accesslib.Grant{projectGrant(signInAdmin, accesslib.RoleAdmin), projectGrant("user:Old@example.com", accesslib.RoleOperator)}
+	if role != "" {
+		grants = append(grants, projectGrant("user:Eye@example.com", role))
+	}
+	db.Set(accesslib.PathNode, accessNodeDoc(grants...))
+	outs := map[string]any{"launchers": []string{signInOld, signInAdmin}, "operators": []string{signInAdmin}}
+	if installed != nil {
+		outs["viewers"] = installed
+	}
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, outs)}
+	r.save(t)
+	return r, db
+}
+
+// plannedViewers is the viewers of the update's plan.
+func plannedViewers(t *testing.T, r *initRig) []string {
+	t.Helper()
+	if v := r.tfvars(t)["viewers"]; v != nil {
+		return members(v)
+	}
+	return nil
+}
+
+// A project-wide viewer gets personal access only where nobody can sign in, and keeps
+// it after: a plan that removes a person's grant nobody recorded stops the update.
+func TestUpdateDerivesTheViewers(t *testing.T) {
+	canonical := "user:Eye@example.com"
+	for name, tc := range map[string]struct {
+		role      accesslib.Role
+		scope     string
+		installed []string
+		signIn    bool
+		viewers   []string
+		launches  bool
+	}{
+		"people sign in":                     {role: accesslib.RoleViewer, installed: []string{}, signIn: true},
+		"nobody can sign in":                 {role: accesslib.RoleViewer, installed: []string{}, viewers: []string{canonical}},
+		"an installation with no output":     {role: accesslib.RoleViewer, viewers: []string{canonical}},
+		"granted, and people sign in now":    {role: accesslib.RoleViewer, installed: []string{viewEye}, signIn: true, viewers: []string{viewEye}},
+		"granted, and made an operator":      {role: accesslib.RoleOperator, installed: []string{viewEye}, signIn: true, viewers: []string{viewEye}, launches: true},
+		"granted, and made an admin":         {role: accesslib.RoleAdmin, installed: []string{viewEye}, viewers: []string{viewEye}, launches: true},
+		"granted, and off the roster":        {installed: []string{viewEye}},
+		"a viewer of some repositories":      {scope: "github/acme/api", role: accesslib.RoleViewer, installed: []string{}},
+		"an admin of every repository":       {scope: "all-repos", role: accesslib.RoleAdmin, installed: []string{}},
+		"an operator who never was a viewer": {role: accesslib.RoleOperator, installed: []string{}, launches: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, db := viewerRig(t, tc.role, tc.installed)
+			if tc.scope != "" {
+				db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(signInAdmin, accesslib.RoleAdmin), userStored(t, "user:Eye@example.com", tc.role, tc.scope)))
+			}
+			if tc.signIn {
+				openSignIn(r, db)
+			}
+			launchers, _, out := signInUpdate(t, r)
+			if got := plannedViewers(t, r); !slices.Equal(got, tc.viewers) {
+				t.Errorf("the plan's viewers are %v, want %v:\n%s", got, tc.viewers, out)
+			}
+			if got := slices.ContainsFunc(launchers, func(m string) bool { return strings.EqualFold(m, viewEye) }); got != tc.launches {
+				t.Errorf("the plan's launchers are %v:\n%s", launchers, out)
+			}
+		})
+	}
+}
+
+// A promotion that spells the person another way keeps their rows, whose key is the
+// installed spelling.
+func TestAPromotedViewerKeepsTheInstalledSpelling(t *testing.T) {
+	e := &initEngine{r: &initRun{o: &initOptions{operators: []string{"user:Eye@EXAMPLE.com"}, operatorsChanged: true}}, lc: &localcfg.Config{}}
+	e.accessInstalled = &infra.InstallationOutputs{Launchers: []string{}, Operators: []string{}, Viewers: []string{viewEye}}
+	e.deriveAccess(t.Context(), accesslib.Node{Grants: []accesslib.Grant{projectGrant("user:Eye@example.com", accesslib.RoleOperator)}})
+	if !slices.Equal(e.spec.Viewers, []string{viewEye}) {
+		t.Errorf("the viewers are %v, want %s", e.spec.Viewers, viewEye)
+	}
+}
+
+// The commands that apply the installation without reading the roster plan no viewer
+// away: a plan that did would be refused until somebody revoked a role they still have.
+func TestApplyWithNoRosterKeepsTheViewers(t *testing.T) {
+	outs := func(r *initRig) {
+		r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"viewers": []string{viewEye}})}
+		r.script["output@installation"] = r.script["output"]
+		r.save(t)
+	}
+	check := func(t *testing.T, r *initRig, out string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := plannedViewers(t, r); !slices.Equal(got, []string{viewEye}) {
+			t.Errorf("the plan's viewers are %v, want the installation's:\n%s", got, out)
+		}
+	}
+	t.Run("apply", func(t *testing.T) {
+		r := updateManagedRig(t)
+		updating(t, r)
+		outs(r)
+		owed(t, initflow.Installation, apply.Change{Kind: apply.Setting, Key: "layer.defaults.agent.model"})
+		out, errOut, err := executeStdin(t, "", "apply")
+		check(t, r, out+errOut, err)
+	})
+	t.Run("project repos add", func(t *testing.T) {
+		r := enrolRig(t)
+		outs(r.initRig)
+		out, errOut, err := r.enrol(t, enrolRepo)
+		check(t, r.initRig, out+errOut, err)
+	})
+}
+
+// A roster out of reach takes no viewer's access away.
+func TestAnOutageKeepsTheViewers(t *testing.T) {
+	r, db := viewerRig(t, accesslib.RoleViewer, []string{viewEye})
+	db.Close()
+	e := rigEngine(t, r, &initOptions{door: updateDoor.name})
+	if err := e.syncAccess(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(e.spec.Viewers, []string{viewEye}) {
+		t.Errorf("the viewers are %v, want the installation's", e.spec.Viewers)
+	}
+}
+
+// The review names the viewers the installation holds, and the gate accepts them.
+func TestReviewAnnouncesTheViewers(t *testing.T) {
+	e := &initEngine{r: &initRun{o: &initOptions{}, accessHeldRead: true}, lc: &localcfg.Config{}}
+	e.spec.Viewers = []string{viewEye, signInNew}
+	e.holdLists(infra.InstallationOutputs{Viewers: []string{viewEye}})
+	if added := e.announceHeld(); !slices.Equal(added, []string{signInNew}) {
+		t.Errorf("added = %v, want the new viewer alone", added)
+	}
+	lists := e.accessLists(t.Context())
+	i := slices.IndexFunc(lists, func(a access) bool { return a.what == "viewers" })
+	if i < 0 || !slices.Equal(lists[i].members, []string{viewEye}) {
+		t.Errorf("the review lists %+v", lists)
+	}
+	e.spec.Viewers = nil
+	if slices.ContainsFunc(e.accessLists(t.Context()), func(a access) bool { return a.what == "viewers" }) {
+		t.Error("the review names viewers where there are none")
+	}
+}
+
+const signInOld, signInAdmin, signInNew = "user:Old@Example.com", "user:root@example.com", "user:new@example.com"
+
+// signInRig is an installation that grants one operator and one admin, spelled as it
+// spells them, and whose roster names a new operator too.
+func signInRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
+	t.Helper()
+	noAgentSession(t)
+	fakeTerminal(t)
+	r, db := accessRig(t, []string{signInOld, signInAdmin}, []string{signInAdmin}, []string{signInOld, signInAdmin}, []string{signInAdmin})
+	db.Set(accesslib.PathNode, accessNodeDoc(projectGrant("user:Old@example.com", accesslib.RoleOperator),
+		projectGrant(signInAdmin, accesslib.RoleAdmin), projectGrant(signInNew, accesslib.RoleOperator)))
+	return r, db
+}
+
+// signInUpdate is one update, and the launchers and admins its plan grants.
+func signInUpdate(t *testing.T, r *initRig) (launchers, admins []string, out string) {
+	t.Helper()
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatal(accessOut(out, errOut, err))
+	}
+	v := r.tfvars(t)
+	return members(v["launchers"]), members(v["operators"]), out + errOut
+}
+
+// openSignIn is a public service an update completed for computers.
+func openSignIn(r *initRig, db *gcpfake.RTDB) {
+	db.Set(mobileDeploymentPath, map[string]any{"serving": true, "config": "project: aurora", "services": []any{credentialsServiceURL}})
+	r.run.SetServicePolicy(tf.MobileServiceName, gcpfake.Binding{Role: "roles/run.invoker", Members: []string{"allUsers"}})
+}
+
+// Where people sign in through the public service, a new operator is granted nothing,
+// is named once, and is not said to lose a role. A second update plans the same.
+func TestUpdateGrantsNothingToANewOperator(t *testing.T) {
+	r, db := signInRig(t)
+	openSignIn(r, db)
+	for range 2 {
+		launchers, admins, out := signInUpdate(t, r)
+		if !slices.Equal(launchers, []string{signInOld, signInAdmin}) || !slices.Equal(admins, []string{signInAdmin}) {
+			t.Errorf("the plan grants %v and %v", launchers, admins)
+		}
+		if !strings.Contains(out, "no cloud access for "+signInNew) || strings.Contains(out, "lose that role") {
+			t.Errorf("the run says the wrong thing:\n%s", out)
+		}
+	}
+}
+
+// People the installation already grants keep it, and a role change or a removal still
+// takes effect.
+func TestUpdateKeepsPersonalGrantsOfPeopleWhoHaveThem(t *testing.T) {
+	old := func(role accesslib.Role) accesslib.Grant { return projectGrant("user:Old@example.com", role) }
+	root := projectGrant(signInAdmin, accesslib.RoleAdmin)
+	for name, tc := range map[string]struct {
+		roster            []accesslib.Grant
+		launchers, admins []string
+	}{
+		"unchanged":           {[]accesslib.Grant{old(accesslib.RoleOperator), root}, []string{signInOld, signInAdmin}, []string{signInAdmin}},
+		"removed":             {[]accesslib.Grant{root}, []string{signInAdmin}, []string{signInAdmin}},
+		"now an admin":        {[]accesslib.Grant{old(accesslib.RoleAdmin), root}, []string{signInOld, signInAdmin}, []string{signInOld, signInAdmin}},
+		"a new admin":         {[]accesslib.Grant{old(accesslib.RoleOperator), root, projectGrant(signInNew, accesslib.RoleAdmin)}, []string{signInOld, signInNew, signInAdmin}, []string{signInNew, signInAdmin}},
+		"an admin, now lower": {[]accesslib.Grant{old(accesslib.RoleAdmin), projectGrant(signInAdmin, accesslib.RoleOperator)}, []string{signInOld, signInAdmin}, []string{signInOld}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, db := signInRig(t)
+			openSignIn(r, db)
+			db.Set(accesslib.PathNode, accessNodeDoc(tc.roster...))
+			launchers, admins, out := signInUpdate(t, r)
+			slices.Sort(launchers)
+			slices.Sort(admins)
+			slices.Sort(tc.launchers)
+			slices.Sort(tc.admins)
+			if !slices.Equal(launchers, tc.launchers) || !slices.Equal(admins, tc.admins) {
+				t.Errorf("the plan grants %v and %v, want %v and %v:\n%s", launchers, admins, tc.launchers, tc.admins, out)
+			}
+		})
+	}
+}
+
+// Where a policy took the public binding away, or no update completed the service for
+// computers, nobody can sign in, so a new operator is granted access as before. An answer that cannot be read is said for what it is.
+func TestUpdatePolicyRefusalKeepsPersonalGrants(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set  func(*initRig, *gcpfake.RTDB)
+		says bool
+	}{
+		"refused":        {func(r *initRig, _ *gcpfake.RTDB) { r.run.SetServicePolicy(tf.MobileServiceName) }, false},
+		"not deployed":   {func(_ *initRig, db *gcpfake.RTDB) { db.Set(mobileDeploymentPath, nil) }, false},
+		"not serving":    {func(_ *initRig, db *gcpfake.RTDB) { db.Set(mobileDeploymentPath+"/serving", false) }, false},
+		"no config":      {func(_ *initRig, db *gcpfake.RTDB) { db.Set(mobileDeploymentPath+"/config", nil) }, false},
+		"no services":    {func(_ *initRig, db *gcpfake.RTDB) { db.Set(mobileDeploymentPath+"/services", nil) }, false},
+		"an unread node": {func(_ *initRig, db *gcpfake.RTDB) { db.Set(mobileDeploymentPath+"/config", 5) }, true},
+		"unreadable":     {func(r *initRig, _ *gcpfake.RTDB) { r.run.FailPolicyOf = map[string]int{tf.MobileServiceName: 403} }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, db := signInRig(t)
+			openSignIn(r, db)
+			tc.set(r, db)
+			launchers, _, out := signInUpdate(t, r)
+			if !slices.Contains(launchers, signInNew) || !slices.Contains(launchers, signInOld) {
+				t.Errorf("the plan grants %v, want everybody:\n%s", launchers, out)
+			}
+			if got := strings.Contains(out, accessSignInUnread); got != tc.says {
+				t.Errorf("the run says the wrong thing:\n%s", out)
+			}
+		})
+	}
+}
+
+// TestUpdateAdminAddsPeopleOnly: --admin takes a group or a service account the
+// installation already has as an admin, and no new one, whatever this machine's own list
+// says. A refused run applies nothing and writes no role.
+func TestUpdateAdminAddsPeopleOnly(t *testing.T) { adminAddsPeopleOnly(t, "update") }
+
+// TestSetupAdminAddsPeopleOnly: setup over an installation that is there holds --admin
+// to the same rule.
+func TestSetupAdminAddsPeopleOnly(t *testing.T) { adminAddsPeopleOnly(t, "setup") }
+
+func adminAddsPeopleOnly(t *testing.T, door string) {
+	t.Helper()
+	const root, person = "user:root@example.com", "user:new@example.com"
+	const held, heldSA = "group:eng@example.com", "serviceAccount:ci@proj-1234.iam.gserviceaccount.com"
+	const group, sa, operator = "group:new@example.com", "serviceAccount:new@proj-1234.iam.gserviceaccount.com", "group:ops@example.com"
+	for name, tc := range map[string]struct {
+		named   []string
+		unread  bool
+		refused string
+	}{
+		"a new group":                     {named: []string{root, group}, refused: fmt.Sprintf(accessAdminNotAPerson, "group new@example.com")},
+		"a new service account":           {named: []string{root, sa}, refused: fmt.Sprintf(accessAdminNotAPerson, "serviceAccount new@proj-1234.iam.gserviceaccount.com")},
+		"an operator group":               {named: []string{root, operator}, refused: fmt.Sprintf(accessAdminNotAPerson, "group ops@example.com")},
+		"a new group beside a held one":   {named: []string{root, held, group}, refused: fmt.Sprintf(accessAdminNotAPerson, "group new@example.com")},
+		"a group, the state unread":       {named: []string{root, held}, unread: true, refused: "the installation's admins are unreadable (terraform"},
+		"a held group and account":        {named: []string{root, held, heldSA}},
+		"a new person beside a held list": {named: []string{root, held, heldSA, person}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			admins := []string{root, held, heldSA}
+			r, db := accessRig(t, []string{root, operator}, append(slices.Clone(admins), group, sa), append(slices.Clone(admins), operator), admins)
+			db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(root, accesslib.RoleAdmin)))
+			happyInstallation(t, r)
+			r.installationState(t)
+			if tc.unread {
+				r.script["output"] = map[string]any{"exit": 1, "stderr": "no outputs"}
+				r.save(t)
+			}
+			fakeTerminal(t)
+			args := []string{door}
+			for _, m := range tc.named {
+				args = append(args, "--admin", m)
+			}
+			out, errOut, err := executeStdin(t, askYes, args...)
+			all := accessOut(out, errOut, err)
+			if tc.refused == "" {
+				var applied []string
+				for _, m := range r.tfvars(t)["operators"].([]any) {
+					applied = append(applied, m.(string))
+				}
+				if err != nil || !slices.Equal(applied, sortedMembers(tc.named)) {
+					t.Errorf("err %v, applied the admins %v, want %v:\n%s", err, applied, sortedMembers(tc.named), all)
+				}
+				return
+			}
+			if ExitCode(err) != ExitUserError || !strings.Contains(ErrorText(err), tc.refused) {
+				t.Fatalf("exit %d, want %q:\n%s", ExitCode(err), tc.refused, all)
+			}
+			if got := grantLines(accessGrants(t, db)); len(r.ran(t, "apply")) != 0 || !slices.Equal(got, []string{root + " (admin)"}) {
+				t.Errorf("the refused run applied %d times and left the roles %v", len(r.ran(t, "apply")), got)
+			}
+		})
+	}
+}
+
+// TestSetupAdminTakesAGroupWhereNothingWasApplied: a setup refuses a new group only
+// where the state holds an installation with its admins.
+func TestSetupAdminTakesAGroupWhereNothingWasApplied(t *testing.T) {
+	const root, group = "user:root@example.com", "group:new@example.com"
+	for name, tc := range map[string]struct {
+		set     func(t *testing.T, r *initRig, e *initEngine)
+		refused bool
+	}{
+		"an installation that is there":     {func(*testing.T, *initRig, *initEngine) {}, true},
+		"a stale mark on a managed one":     {func(_ *testing.T, _ *initRig, e *initEngine) { e.lc.SetupPending = "installation" }, true},
+		"--create-project on a managed one": {func(_ *testing.T, _ *initRig, e *initEngine) { e.r.o.createProject = true }, true},
+		"--create-project on an unmarked one": {func(t *testing.T, r *initRig, e *initEngine) {
+			r.unmarkedInstallation(t)
+			e.r.o.createProject = true
+		}, true},
+		"no local config": {func(_ *testing.T, _ *initRig, e *initEngine) { e.old = nil }, false},
+		"a first apply that never finished": {func(t *testing.T, r *initRig, e *initEngine) {
+			r.unmarkedInstallation(t)
+			e.lc.SetupPending = "installation"
+		}, false},
+		"no state bucket": {func(_ *testing.T, r *initRig, _ *initEngine) { r.gcs.RemoveBucket(initStateBucket) }, false},
+		"a state that manages nothing": {func(t *testing.T, r *initRig, _ *initEngine) {
+			r.script["show -json"] = map[string]any{"stdout": `{"format_version":"1.0"}`}
+			r.save(t)
+		}, false},
+		"no outputs": {func(t *testing.T, r *initRig, _ *initEngine) {
+			r.script["output"] = map[string]any{"stdout": `{}`}
+			r.save(t)
+		}, false},
+		"no admins output": {func(t *testing.T, r *initRig, _ *initEngine) {
+			r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"operators": nil})}
+			r.save(t)
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := accessRig(t, []string{root}, []string{root}, []string{root}, []string{root})
+			r.installationState(t)
+			e := rigEngine(t, r, &initOptions{door: setupDoor.name, admins: []string{root, group}, adminsChanged: true})
+			e.old = []byte("name: " + initProjectName + "\n")
+			tc.set(t, r, e)
+			if err := e.refuseNewAdminsNotPeople(t.Context()); (err != nil) != tc.refused {
+				t.Errorf("err = %v, want a refusal: %v", err, tc.refused)
+			}
+		})
+	}
+}
+
+// TestSetupWithNoLocalConfigRecordsNoNewAdminGroup: the run that writes a new machine's
+// config from an installation that is there refuses a new group before it writes one.
+func TestSetupWithNoLocalConfigRecordsNoNewAdminGroup(t *testing.T) {
+	const held, group = "group:eng@example.com", "group:new@example.com"
+	for named, refused := range map[string]bool{held: false, group: true} {
+		r := newInitRig(t)
+		r.installationState(t)
+		r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"operators": []string{held}})}
+		r.script["show -json"] = map[string]any{"stdout": userStateJSON}
+		r.save(t)
+		e := newMachineEngine(t, r, &initOptions{door: setupDoor.name, yes: true, admins: []string{named}, adminsChanged: true})
+		e.lc.Terraform.Admins = []string{named}
+		e.r.w = io.Discard
+		res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}, e.options())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, statErr := os.Stat(e.path)
+		if (res.Failed != nil) != refused || (statErr != nil) != refused {
+			t.Errorf("%s: failed %+v, config: %v, want a refusal: %v", named, res.Failed, statErr, refused)
+		}
+	}
 }

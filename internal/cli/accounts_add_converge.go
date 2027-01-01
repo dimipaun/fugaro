@@ -359,6 +359,17 @@ func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun,
 		return nil, false, err
 	}
 	defer unlock()
+	names, err := chainSteps(accountsRmChanges())
+	if err != nil {
+		return nil, false, err
+	}
+	if old, err = r.settleAccess(ctx, lc, path, old, names); err != nil {
+		// add and switch have not recorded their steps, and the stop names apply.
+		if _, serr := chainSave(lc, accountsRmChanges(), names); serr != nil {
+			return nil, false, serr
+		}
+		return nil, false, notLive(err)
+	}
 	// installSpec and not installOptions: this door composes the same spec
 	// `fugaro update` does and plans the same jobs, so a config that can no
 	// longer compose the job of a default profile this installation holds must
@@ -485,8 +496,15 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 		row("check", "accounts ls", pluginwire.Printable(check.Repo)+" may use: "+strings.Join(check.Accounts, ", "))
 	}
 	if held {
-		// Deferred: another step may be left too, and the update is the last line.
-		defer fmt.Fprintln(w, strings.Replace(accountsUpdateLeftLine, "fugaro update", "fugaro update"+projectArg(cmd), 1))
+		left := strings.Replace(accountsUpdateLeftLine, "fugaro update", "fugaro update"+projectArg(cmd), 1)
+		if bundleErr != nil {
+			// The update never replaces an entry the bundle holds, so the line
+			// that stores the token is the one that has to come last.
+			fmt.Fprintln(w, left)
+		} else {
+			// Deferred: another step may be left too, and the update is the last line.
+			defer fmt.Fprintln(w, left)
+		}
 	}
 	// The last line is what the owner does next, and for an account it is a run.
 	// It is not for a key credential: such a name is served by no Claude account
@@ -514,7 +532,7 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 	// say why (a skip says its real cause).
 	if bundleErr != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", oneLine(inProject(cmd, bundleErr).Error()))
-		fmt.Fprintf(w, "%s\n", accountsAddBundleServingLine(name, projectArg(cmd)))
+		fmt.Fprint(w, accountsAddBundleServingLine(name, projectArg(cmd)))
 		return
 	}
 	if held {

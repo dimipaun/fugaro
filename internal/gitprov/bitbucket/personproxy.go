@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/googlecred"
 )
 
 // personProxyPrefix is where the credentials service proxies Bitbucket
@@ -14,13 +16,9 @@ import (
 // package); the request's own path, "/2.0/...", follows it.
 const personProxyPrefix = "/v1/bitbucket/proxy"
 
-// personProxyMark and personProxyIdentity are credsvc.HeaderPersonProxy and
-// credsvc.HeaderPersonIdentity: the first marks the call as a person's read,
-// the second carries the ID token past a front end that replaces Authorization.
-const (
-	personProxyMark     = "X-Fugaro-Person-Proxy"
-	personProxyIdentity = "X-Fugaro-Person-Identity"
-)
+// personProxyMark is credsvc.HeaderPersonProxy: it marks the call as a person's
+// read.
+const personProxyMark = "X-Fugaro-Person-Proxy"
 
 // PersonProxy opens a provider for workspace/slug whose requests go to the
 // credentials service's Bitbucket proxy, carrying the caller's own ID token and
@@ -83,7 +81,9 @@ func (t personTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	u.RawPath = t.service.EscapedPath() + r.URL.EscapedPath()
 	r.URL, r.Host = &u, ""
 	if id, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-		r.Header.Set(personProxyIdentity, id)
+		if err := googlecred.Authorize(r, id); err != nil {
+			return nil, err
+		}
 	}
 	r.Header.Set(personProxyMark, "1")
 	if t.base == nil {

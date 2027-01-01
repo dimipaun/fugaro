@@ -56,6 +56,11 @@ type Run struct {
 	// read, which is what doctor's launch-route-jobs check degrades on. Set it
 	// before the fake serves.
 	FailPolicyOf map[string]int
+	// FailServiceOf makes services get of the services it names answer that status.
+	FailServiceOf map[string]int
+	// StalledServiceOf makes the newest revision of the services it names one that
+	// never became ready, while the revisions before it serve.
+	StalledServiceOf map[string]bool
 	// FailGetOf makes jobs get of the jobs it names answer that HTTP status.
 	// Set it before the fake serves.
 	FailGetOf map[string]int
@@ -120,6 +125,9 @@ type Run struct {
 	// serviceImages are the images the serving revisions of a service run, by
 	// short name (SetServiceImages).
 	serviceImages map[string][]string
+	// servicePolicies is what services:getIamPolicy answers, by short name
+	// (SetServicePolicy); a service with none is a 404.
+	servicePolicies map[string][]Binding
 }
 
 // projectJobTriple is the (profile, provider, account) a shared project
@@ -237,7 +245,7 @@ type runExec struct {
 // NewRun starts a Cloud Run fake that lives until the test ends.
 func NewRun(t *testing.T) *Run {
 	t.Helper()
-	f := &Run{jobs: map[string]*runJob{}, execs: map[execKey]*runExec{}, pending: map[string]*runOp{}, policies: map[string][]Binding{}, policyEtags: map[string]int{}, policySets: map[string][]Binding{}, serviceURIs: map[string]string{}, serviceImages: map[string][]string{}}
+	f := &Run{jobs: map[string]*runJob{}, execs: map[execKey]*runExec{}, pending: map[string]*runOp{}, policies: map[string][]Binding{}, policyEtags: map[string]int{}, policySets: map[string][]Binding{}, serviceURIs: map[string]string{}, serviceImages: map[string][]string{}, servicePolicies: map[string][]Binding{}}
 	f.Server = newServer(t, f.handle)
 	return f
 }
@@ -251,6 +259,14 @@ func (f *Run) AddServiceURI(name, uri string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.serviceURIs[name] = uri
+}
+
+// SetServicePolicy is the policy services:getIamPolicy answers for a service.
+// FailPolicyOf fails it by the same name.
+func (f *Run) SetServicePolicy(name string, bindings ...Binding) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.servicePolicies[name] = bindings
 }
 
 // SetServiceImages makes the service exist and serve one revision per image: a
@@ -759,6 +775,10 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		// deployed none.
 		rest := p[strings.LastIndex(p, "/services/")+len("/services/"):]
 		name, rev, isRev := strings.Cut(rest, "/revisions/")
+		if code := f.FailServiceOf[name]; code != 0 {
+			writeError(w, code, http.StatusText(code), "injected failure")
+			return
+		}
 		images := f.serviceImages[name]
 		if isRev {
 			i, err := strconv.Atoi(strings.TrimPrefix(rev, "rev-"))
@@ -784,7 +804,10 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 					traffic = append(traffic, map[string]any{"type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION", "percent": 100 / len(images), "revision": base + strconv.Itoa(i)})
 				}
 			}
-			body["latestReadyRevision"] = base + "0"
+			body["latestReadyRevision"], body["latestCreatedRevision"] = base+"0", base+"0"
+			if f.StalledServiceOf[name] {
+				body["latestCreatedRevision"] = base + "stalled"
+			}
 			body["template"] = map[string]any{"containers": []any{map[string]any{"image": images[0]}}}
 			body["traffic"] = traffic
 		}
@@ -830,6 +853,16 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		f.deleteJob(w, p)
 	case r.Method == http.MethodPost && strings.HasSuffix(p, ":setIamPolicy"):
 		f.setJobIamPolicy(w, strings.TrimSuffix(p, ":setIamPolicy"), body)
+	case r.Method == http.MethodGet && strings.Contains(p, "/services/") && strings.HasSuffix(p, ":getIamPolicy"):
+		name := strings.TrimSuffix(p[strings.LastIndex(p, "/services/")+len("/services/"):], ":getIamPolicy")
+		bindings, ok := f.servicePolicies[name]
+		if code := f.FailPolicyOf[name]; code != 0 {
+			writeError(w, code, http.StatusText(code), "injected failure")
+		} else if !ok {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "service not found")
+		} else {
+			servePolicyEtag(w, r.URL.Query(), bindings, "BwX1")
+		}
 	case r.Method == http.MethodGet && strings.HasSuffix(p, ":getIamPolicy"):
 		f.getJobIamPolicy(w, r, strings.TrimSuffix(p, ":getIamPolicy"))
 	case r.Method == http.MethodGet && isJobPath(p):

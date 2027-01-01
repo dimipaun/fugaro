@@ -11,7 +11,7 @@ package credsvc
 // credential class — a refresh token, a signature over it by the device's own
 // key, and the device node that key belongs to. What they need is therefore not
 // the service's own configuration but three seams the public service is built
-// with (the refresh family store, the device-only minter of O8, and the roster)
+// with (the refresh family store, the minter, and the roster)
 // plus the published policy, and they are handed those in one struct rather
 // than reaching into the server: the public service mounts exactly these routes
 // (P5, I1), the private one mounts none of them, and a type that could read the
@@ -186,9 +186,14 @@ func (d RTDBDevices) SetRole(ctx context.Context, uid string, role access.Role) 
 	if err := checkMobileUID(uid); err != nil {
 		return err
 	}
+	return setNodeRole(ctx, d.DB, mobileDevicePath(uid), role)
+}
+
+// setNodeRole is SetRole on the node at path.
+func setNodeRole(ctx context.Context, db MobileRefreshDB, path string, role access.Role) error {
 	for attempt := 1; ; attempt++ {
 		var node map[string]any
-		etag, found, err := d.DB.GetETag(ctx, mobileDevicePath(uid), &node)
+		etag, found, err := db.GetETag(ctx, path, &node)
 		if err != nil {
 			return err
 		}
@@ -196,7 +201,7 @@ func (d RTDBDevices) SetRole(ctx context.Context, uid string, role access.Role) 
 			return errMobileDeviceGone
 		}
 		node["role"] = string(role)
-		err = d.DB.PutIfMatch(ctx, mobileDevicePath(uid), etag, node)
+		err = db.PutIfMatch(ctx, path, etag, node)
 		if !errors.Is(err, rtdb.ErrPrecondition) || attempt == mobileRoleAttempts {
 			return err
 		}
@@ -278,9 +283,7 @@ type MobileSessionConfig struct {
 	Project string
 	// Refresh is the refresh family store (RTDBRefreshStore in a deployment).
 	Refresh MobileRefresh
-	// Mint is the device-only signer's minter (O8): DeviceMinter in a
-	// deployment, and never the account this installation's runs are signed
-	// with.
+	// Mint is SessionSigner in a deployment: this service holds no signing right.
 	Mint mobilesession.Minter
 	// Devices is the device node store.
 	Devices MobileDeviceStore
@@ -648,7 +651,7 @@ func (m *MobileSession) rewriteRole(ctx context.Context, w http.ResponseWriter, 
 	return true
 }
 
-// mint asks the device-only signer for this uid's one-hour custom token (O8).
+// mint asks the signer for this uid's one-hour custom token (O8).
 func (m *MobileSession) mint(ctx context.Context, w http.ResponseWriter, uid string, role access.Role) (mobilesession.CustomToken, bool) {
 	custom, err := m.cfg.Mint.Mint(ctx, mobilesession.MintRequest{UID: uid, Role: role})
 	if err != nil {
@@ -686,13 +689,7 @@ func (m *MobileSession) auditOK(ctx context.Context, w http.ResponseWriter, dev 
 // stop. A failure that is the database's own is an outage instead, nothing is
 // deleted, and the phone retries.
 func (m *MobileSession) rotateRefused(ctx context.Context, w http.ResponseWriter, uid string, err error) {
-	switch {
-	case errors.Is(err, errMobileRefreshReplayed),
-		errors.Is(err, errMobileRefreshLapsed),
-		errors.Is(err, errMobileRefreshRevoked),
-		errors.Is(err, errMobileRefreshStale),
-		errors.Is(err, errMobileRefreshUnknown):
-	default:
+	if !refreshFamilyOver(err) {
 		m.unavailable(w, "the refresh token could not be rotated", err)
 		return
 	}

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -55,8 +56,11 @@ type projectPublishOptions struct {
 	// so, for an update that pinned it (R25).
 	AtGeneration int64
 	// ConvergeRead names the keys a converge read from the cloud in this run;
-	// a conflict under one resolves to ours (R5).
+	// a conflict under one resolves to ours (R5). One of rosterKeys is ours always.
 	ConvergeRead map[string]bool
+	// RosterUnread is a converge that could not read the roster: it holds the
+	// installation's lists, which may be older than the published ones, so those stay.
+	RosterUnread bool
 	// DryRun judges the publish and writes nothing, here or there.
 	DryRun bool
 	// Warn and Out receive what the publish set aside and the lines it prints.
@@ -127,6 +131,10 @@ func publishProjectConfig(ctx context.Context, lc *localcfg.Config, o projectPub
 	}
 	defer b.Close()
 	ctx = publishContext(ctx, lc)
+	if o.RosterUnread {
+		// The record takes the published lists; the run still applies the installation's.
+		defer func(t localcfg.Terraform) { lc.Terraform.Operators, lc.Terraform.Admins = t.Operators, t.Admins }(lc.Terraform)
+	}
 	pin := configPinFrom(ctx)
 	if pin != nil && o.AtGeneration == 0 {
 		o.AtGeneration = pin.projectGen
@@ -241,6 +249,17 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		res.Skipped = true
 		return res, gen, false, nil
 	}
+	if exists {
+		if theirs, err = withRosterLists(ours, theirs, o.ConvergeRead); err != nil {
+			return res, gen, false, userErr("nothing was published: %v", err)
+		}
+	}
+	stated := ours // what lc holds, before the published access lists go in
+	if exists && o.RosterUnread {
+		if ours, err = withRosterLists(theirs, ours, allRosterKeys); err != nil {
+			return res, gen, false, userErr("nothing was published: %v", err)
+		}
+	}
 	// A lost base is harmless only where this machine has nothing of its own to
 	// send; otherwise nothing says whose value is newer.
 	if lost {
@@ -251,6 +270,12 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	}
 	if baseGen > 0 && !lost {
 		theirs = guardMovedKeys(ctx, b, baseGen, base, ours, theirs, warn)
+		// apply settles this before its first step; a write since is settled here.
+		if resolve.All == configmerge.SideOurs {
+			if ours, err = withPublishedAccess(base, ours, theirs, resolve, false, cmp.Or[io.Writer](o.Out, io.Discard)); err != nil {
+				return res, gen, false, userErr("nothing was published: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+			}
+		}
 	}
 	var merged []byte
 	if !exists {
@@ -299,7 +324,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	}
 	if same {
 		res.Generation = gen
-		return res, gen, false, recordProjectConfig(lc, ours, merged, gen, o.Out)
+		return res, gen, false, recordProjectConfig(lc, stated, merged, gen, o.Out)
 	}
 	if o.AtGeneration != 0 && exists && gen != o.AtGeneration {
 		res.Moved = true
@@ -325,7 +350,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		return res, gen, false, remote(fmt.Errorf("nothing was published: writing %s: %w", infra.ProjectConfigObject, err))
 	}
 	res.Written, res.Generation = true, newGen
-	if err := recordProjectConfig(lc, ours, merged, newGen, o.Out); err != nil {
+	if err := recordProjectConfig(lc, stated, merged, newGen, o.Out); err != nil {
 		return res, gen, false, fmt.Errorf("the project config was published, and this step failed after it: %w", err)
 	}
 	return res, gen, false, nil
@@ -406,10 +431,50 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 	if err != nil {
 		return nil, err
 	}
-	if n := projectKeyNodes(merged)[images]; n != nil && n.Kind == yaml.MappingNode && len(n.Content) == 0 {
-		merged, _, err = withoutTopLevel(merged, func(k string) bool { return k == images })
+	return withoutEmptyImages(merged)
+}
+
+// withoutEmptyImages cuts a workflow_images that holds no entry.
+func withoutEmptyImages(doc []byte) ([]byte, error) {
+	const images = "workflow_images"
+	if n := projectKeyNodes(doc)[images]; n == nil || n.Tag != "!!null" && (n.Kind != yaml.MappingNode || len(n.Content) > 0) {
+		return doc, nil
 	}
-	return merged, err
+	doc, _, err := withoutTopLevel(doc, func(k string) bool { return k == images })
+	return doc, err
+}
+
+// printKept lists where a pulled document still differs from the published one:
+// the next publish meets no conflict there, so nothing later says it. A
+// list shows each item it adds or drops, which one capped line could hide.
+func printKept(out io.Writer, theirs, merged []byte) error {
+	theirs, err := withoutEmptyImages(theirs)
+	if err != nil {
+		return userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
+	}
+	_, theirs = matchCacheSpellings(theirs, merged, theirs)
+	changes, err := configmerge.Diff(theirs, merged)
+	if err != nil {
+		return userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
+	}
+	if len(changes) > 0 {
+		fmt.Fprintln(out, "kept from this machine; the next publish sends:")
+	}
+	for _, c := range changes {
+		line := func(format, v string) {
+			fmt.Fprintln(out, cappedLine("  "+pluginwire.Printable(c.ShownKey()+": "+fmt.Sprintf(format, v))))
+		}
+		for _, v := range c.Gained {
+			line("adds %s", v)
+		}
+		for _, v := range c.Lost {
+			line("removes %s", v)
+		}
+		if len(c.Gained)+len(c.Lost) == 0 {
+			line(string(c.Kind)+" %s", diffValues(c))
+		}
+	}
+	return nil
 }
 
 // oneModelForm settles each craft the merge left with both a model from one side
@@ -536,9 +601,6 @@ func mergeProjectKeys(base, ours, theirs []byte, resolve configmerge.Resolution,
 				fmt.Fprintln(out, cappedLine(pluginwire.Printable(fmt.Sprintf("kept the published %s; this machine's %s was %s", c.ShownKey(), c.Ours, fate))))
 			case side == configmerge.SideTheirs:
 				fmt.Fprintf(out, "kept the published %s\n", cappedLine(pluginwire.Printable(c.ShownKey())))
-			case pull:
-				// The next publish replaces the published value with it.
-				fmt.Fprintf(out, "kept this machine's %s, not the published one\n", cappedLine(pluginwire.Printable(c.ShownKey())))
 			}
 		}
 		return merged, nil
@@ -1122,8 +1184,34 @@ func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w 
 	}
 	if gen > 0 {
 		lc.ProjectConfigGeneration = strconv.FormatInt(gen, 10)
+		// The merged keys move with the generation: a later publish of lc would
+		// else read its old values as new edits, and write them over the merge.
+		if moved := movedProjectKeys(ours, merged); len(moved) > 0 {
+			fresh, err := localcfg.Load(path)
+			if err != nil {
+				return userErr("reading back the published project config in %s: %v", path, err)
+			}
+			lc.TakeProjectKeys(fresh, moved)
+		}
 	}
 	return nil
+}
+
+// movedProjectKeys is the project's top-level keys whose values differ.
+func movedProjectKeys(old, doc []byte) []string {
+	a, b := projectKeyTexts(old), projectKeyTexts(doc)
+	var keys []string
+	for k := range a {
+		if _, ok := b[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	for k, v := range b {
+		if was, ok := a[k]; !ok || was != v {
+			keys = append(keys, k)
+		}
+	}
+	return keys
 }
 
 // keepNeverWritten puts back into project the derived keys the file already
@@ -1272,16 +1360,7 @@ func rerenderedWith(data, pair []byte) []byte {
 // projectKeysMoved is whether a write changes a project key's value, not just
 // the bytes it is spelled in.
 func projectKeysMoved(old, doc []byte) bool {
-	a, b := projectKeyTexts(old), projectKeyTexts(doc)
-	if len(a) != len(b) {
-		return true
-	}
-	for k, v := range a {
-		if b[k] != v {
-			return true
-		}
-	}
-	return false
+	return len(movedProjectKeys(old, doc)) > 0
 }
 
 // setTopLevelKey sets one top-level key to node. A scalar is set in place when

@@ -463,7 +463,7 @@ Terraform file rather than any interface any other task builds against.
   child of it** (D922's answer) — with **`.read: false` and `.write: false`**, named in the file so
   that the next person who adds a grant can see it is there, plus the constant the parity test reads
   it through. It deliberately does **not** copy `coordinator/`'s `.read: "USER"`
-  (`internal/budget/rules/rules.json.tmpl:10-13`, the claim at `internal/budget/rules/rules.go:529`):
+  (`internal/budget/rules/rules.json.tmpl:10-13`, the claim at `internal/budget/rules/rules.go:532`):
   the node is refused to every client, and the one account that could write it — the coordinator's
   own — reaches it through `roles/firebasedatabase.admin`
   (`deploy/terraform/gcp/modules/firebase/iam.tf:138`) and not through a rule. **That last sentence

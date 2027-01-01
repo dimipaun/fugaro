@@ -241,7 +241,8 @@ wildcards are refused (reconciliation F42 — the operator and admin roles carry
 the token signer's own role, so a domain: member would grant a whole domain the
 right to mint an operator's identity, and a grant cannot be matched against a
 caller the CLI cannot read). fugaro setup --operator/--admin remains the door
-for a whole list, group members included.
+for a whole list; a new group or service account joins an existing installation
+by --operator only.
 
 add and rm read the installation's own outputs first and refuse when they
 disagree with this machine's config: a list written here replaces the
@@ -420,12 +421,24 @@ func sameUserMemberFold(a, b string) bool {
 // would be a lie, and a change has nowhere to go.
 func userLocalConfig(sel localcfg.Selection, lc *localcfg.Config) error {
 	if sel.Path == "" {
-		return userErr("fugaro user reads %s, and this machine has none: project %s was selected from the shared config (it carries no terraform block); run fugaro setup on this machine first", userListSource, safetext.Field(sel.Name))
+		return noLocalConfigErr(sel.Name, lc)
 	}
 	if lc == nil {
 		return userErr("no project config was read")
 	}
 	return nil
+}
+
+// noLocalConfigErr refuses a command that needs the local config of project
+// name, which is installed and known here only by lc, its shared config. An update
+// finds the GCP project of a joined one alone.
+func noLocalConfigErr(name string, lc *localcfg.Config) error {
+	flags := ""
+	if joined, _, err := localcfg.ReadJoined(os.Getenv); lc != nil && (err != nil || joined[name] != lc.GCPProject) {
+		flags = " --gcp-project " + safetext.Field(lc.GCPProject) + " --region " + safetext.Field(lc.Region)
+	}
+	name = safetext.Field(name)
+	return userErr("%s has no local config on this machine: as an admin, run fugaro update --project %s%s to write it", name, name, flags)
 }
 
 // userEdit is add and rm's body: one member, one list, one direction.
@@ -613,8 +626,11 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 // phrase is this role with its article, because the sentences this command
 // prints name it: "a operator" is not one of them.
 func (r userRole) phrase() string {
-	if r == userAdminRole {
+	switch r {
+	case userAdminRole:
 		return "an admin"
+	case userRole(accesslib.RoleViewer):
+		return "a viewer"
 	}
 	return "an operator"
 }

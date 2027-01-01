@@ -157,6 +157,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		}
 		e.warnLeftOut(operators, admins)
 		e.spec.Launchers, e.spec.Operators = sortedMembers(operators), sortedMembers(admins)
+		e.spec.Viewers = e.installedViewers()
 		// The credentials service's roster is read from the config's two lists.
 		e.lc.Terraform.Operators, e.lc.Terraform.Admins = slices.Clone(e.spec.Launchers), slices.Clone(e.spec.Operators)
 		return nil
@@ -234,7 +235,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		}
 	}
 	e.readInstalled(ctx)
-	e.deriveAccess(node)
+	e.deriveAccess(ctx, node)
 	e.heldAccess()
 	return nil
 }
@@ -301,17 +302,10 @@ func (e *initEngine) readInstalled(ctx context.Context) {
 	if e.accessInstalled != nil || e.firstRun() {
 		return
 	}
-	var spec infra.InstallationSpec
-	err := e.environment()
+	outs, err := e.installedOutputs(ctx)
 	if err == nil {
-		spec, err = infra.Installation(e.lc, infra.InstallOptions{StateBucket: e.r.o.stateBucket})
-	}
-	if err == nil {
-		var outs infra.InstallationOutputs
-		if outs, err = e.r.installationOutputs(ctx, e.lc, e.bin, spec.StateBucket); err == nil {
-			e.accessInstalled = &outs
-			return
-		}
+		e.accessInstalled = &outs
+		return
 	}
 	cause, _, _ := strings.Cut(err.Error(), "\n")
 	msg := fmt.Sprintf(accessUnread, report.Short(safetext.Field(cause)))
@@ -324,6 +318,89 @@ func (e *initEngine) readInstalled(ctx context.Context) {
 	}
 	e.r.warn(msg)
 }
+
+func (e *initEngine) installedOutputs(ctx context.Context) (infra.InstallationOutputs, error) {
+	if err := e.environment(); err != nil {
+		return infra.InstallationOutputs{}, err
+	}
+	spec, err := infra.Installation(e.lc, infra.InstallOptions{StateBucket: e.r.o.stateBucket})
+	if err != nil {
+		return infra.InstallationOutputs{}, err
+	}
+	return e.r.installationOutputs(ctx, e.lc, e.bin, spec.StateBucket)
+}
+
+// refuseNewAdminsNotPeople refuses --admin with a group, a domain or a service account
+// that is no admin of the installation yet (#7671), on `fugaro update` and on a `fugaro
+// setup` over an installation that is there. Only the applied state says who is one:
+// this machine's config may name anybody, and the grants node holds people alone.
+func (e *initEngine) refuseNewAdminsNotPeople(ctx context.Context) error {
+	switch door := e.r.o.doorName(); {
+	case len(legacyMembers(e.r.o.admins)) == 0, door != updateDoor.name && door != setupDoor.name, door == setupDoor.name && e.firstSetup(ctx):
+		return nil
+	}
+	return e.refuseAddedAdmins(ctx)
+}
+
+// refuseAddedAdmins is that refusal where the installation is known to be there.
+func (e *initEngine) refuseAddedAdmins(ctx context.Context) error {
+	named := legacyMembers(e.r.o.admins)
+	if len(named) == 0 {
+		return nil
+	}
+	outs, err := e.installedOutputs(ctx)
+	if err == nil && outs.Operators == nil { // an output this installation does not have
+		err = nothingAppliedError{errors.New("its outputs list none")}
+	}
+	if e.r.o.doorName() == setupDoor.name && errors.As(err, new(nothingAppliedError)) {
+		return nil
+	}
+	if err != nil {
+		cause, _, _ := strings.Cut(err.Error(), "\n")
+		return userErr(accessAdminsUnread, report.Short(safetext.Field(cause)), spelledApart(named))
+	}
+	added := slices.DeleteFunc(named, func(m string) bool {
+		return slices.ContainsFunc(outs.Operators, func(held string) bool { return strings.EqualFold(held, m) })
+	})
+	if len(added) > 0 {
+		return userErr(accessAdminNotAPerson, spelledApart(added))
+	}
+	return nil
+}
+
+// firstSetup is whether this setup creates the installation, or resumes one whose first
+// apply never finished: only after that apply is a project marked managed. With no local
+// config it is newMachineConfig that finds out, before it writes one.
+func (e *initEngine) firstSetup(ctx context.Context) bool {
+	if e.old == nil {
+		return true
+	}
+	if g := readUpdateGate(e, e.r); e.lc.SetupPending != "" && g.readErr == nil && !g.managed {
+		return true
+	}
+	if e.c == nil {
+		return false
+	}
+	// A read that fails is reported by the read of the outputs after it.
+	there, err := e.r.installationExists(ctx, e.c, e.spec)
+	return err == nil && !there
+}
+
+// spelledApart lists members as "group eng@example.com": an error's redaction reads
+// "group:eng@example.com" as a login and drops all but the domain.
+func spelledApart(members []string) string {
+	out := make([]string, len(members))
+	for i, m := range members {
+		out[i] = strings.Replace(m, ":", " ", 1)
+	}
+	return safetext.FieldListLine(out)
+}
+
+// accessAdminNotAPerson is a new admin that is not one person.
+const accessAdminNotAPerson = "--admin adds people only, and %s is not an admin yet: name a person, user:<email>"
+
+// accessAdminsUnread is the same flag where nothing says who is an admin already.
+const accessAdminsUnread = "the installation's admins are unreadable (%s): rerun, or leave %s out of --admin"
 
 // heldAccess records the members the installation's own outputs (readInstalled)
 // hold AT EACH OF THE TWO ROLES, so that the review screen announces this run's
@@ -415,6 +492,7 @@ func (e *initEngine) holdLists(outs infra.InstallationOutputs) {
 	// installation root derives again for its own apply, off a node it reads
 	// itself, and takes the announcement again with those lists (announceHeld).
 	e.r.accessHeldOperators, e.r.accessHeldAdmins = operators, admins
+	e.r.accessHeldViewers = slices.Concat(operators, outs.Viewers)
 }
 
 // announceHeld is the announcement the review screen and its cover are made of
@@ -442,8 +520,9 @@ func (e *initEngine) announceHeld() []string {
 	added := sortedMembers(slices.Concat(
 		addedTo(e.spec.Launchers, e.r.accessHeldOperators),
 		addedTo(e.spec.Operators, e.r.accessHeldAdmins),
+		addedTo(e.spec.Viewers, e.r.accessHeldViewers),
 	))
-	held := sortedMembers(slices.Concat(e.r.accessHeldOperators, e.r.accessHeldAdmins))
+	held := sortedMembers(slices.Concat(e.r.accessHeldViewers, e.r.accessHeldAdmins))
 	e.r.accessHeld = withoutMembers(held, added)
 	return added
 }
@@ -1140,10 +1219,17 @@ func grantKeys(grants []accesslib.Grant) []string {
 // follow the installation, so a member written into the file by hand — the one
 // door RS3 leaves writing those keys, `fugaro user add`, which RS5 moves onto
 // the node — would otherwise lose the role in this run's plan with nothing said.
-func (e *initEngine) deriveAccess(node accesslib.Node) {
+//
+// An operator or a viewer the installation holds no grant for gets none where
+// `fugaro login` serves them (signInServes). An installed viewer stays one at any
+// role: an update refuses to remove a person's grant that nobody recorded.
+func (e *initEngine) deriveAccess(ctx context.Context, node accesslib.Node) {
+	e.r.readFromCloud(rosterKeys...) // the roster, not the merge, settles the published lists
 	ranOperators, ranAdmins := e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin)
 	operators, admins := e.carriedMembers()
-	spellings := installedSpellings(ranOperators, ranAdmins)
+	installedViewers := e.installedViewers()
+	spellings := installedSpellings(ranOperators, ranAdmins, installedViewers)
+	var signIn, viewers []string
 	for _, g := range node.Grants {
 		if g.Scope.Kind != accesslib.ScopeProject || !g.Role.Valid() {
 			continue
@@ -1159,19 +1245,65 @@ func (e *initEngine) deriveAccess(node accesslib.Node) {
 		if spelled, ok := spellings[g.User]; ok {
 			user = spelled
 		}
+		if i := slices.IndexFunc(installedViewers, func(m string) bool { return canonicalMember(m) == canonicalMember(g.User) }); i >= 0 {
+			viewers = append(viewers, installedViewers[i])
+		} else if g.Role == accesslib.RoleViewer && !(e.newToInstallation(user) && e.signInServes(ctx)) {
+			viewers = append(viewers, user)
+		}
 		switch {
 		case g.Role == accesslib.RoleAdmin:
 			admins = append(admins, user)
 			operators = append(operators, user)
+		case g.Role == accesslib.RoleOperator && e.newToInstallation(user) && e.signInServes(ctx):
+			signIn = append(signIn, user)
 		case g.Role == accesslib.RoleOperator:
 			operators = append(operators, user)
 		}
 	}
 	e.spec.Launchers = sortedMembers(operators)
 	e.spec.Operators = sortedMembers(admins)
-	e.warnLeftOut(e.spec.Launchers, e.spec.Operators)
+	e.spec.Viewers = sortedMembers(viewers)
+	e.warnLeftOut(slices.Concat(e.spec.Launchers, signIn), e.spec.Operators)
+	if len(signIn) > 0 && !e.signInTold {
+		e.signInTold = true
+		e.r.note(fmt.Sprintf(accessSignsIn, safetext.FieldListLine(sortedMembers(signIn))))
+	}
 	e.lc.Terraform.Operators = slices.Clone(e.spec.Launchers)
 	e.lc.Terraform.Admins = slices.Clone(e.spec.Operators)
+}
+
+// newToInstallation reports a person the installation's own outputs hold no grant
+// for. Outputs that could not be read tell nobody apart, so nobody is new.
+func (e *initEngine) newToInstallation(member string) bool {
+	if e.accessInstalled == nil || e.accessInstalled.Launchers == nil {
+		return false
+	}
+	return !slices.ContainsFunc(slices.Concat(e.accessInstalled.Launchers, e.accessInstalled.Operators, e.accessInstalled.Viewers), func(m string) bool {
+		return strings.EqualFold(m, member)
+	})
+}
+
+// installedViewers is the viewers the installation's outputs hold.
+func (e *initEngine) installedViewers() []string {
+	if e.accessInstalled == nil {
+		return nil
+	}
+	return e.accessInstalled.Viewers
+}
+
+// signInServes reports whether people can sign in through the public service, so
+// that a new one needs no cloud access. It is asked once a run, or a service this run
+// deploys would take back a grant its earlier apply made. No answer is no yes: the
+// grant is made, and the reason said.
+func (e *initEngine) signInServes(ctx context.Context) bool {
+	if e.signIn == nil {
+		works, err := signInWorks(ctx, e.lc)
+		if err != nil {
+			e.r.warn(oneLineCLI(accessSignInUnread + err.Error()))
+		}
+		e.signIn = &works
+	}
+	return *e.signIn
 }
 
 // carriedMembers is the `group:`, `domain:` and `serviceAccount:` members of the
@@ -1298,13 +1430,13 @@ func projectMembers(node accesslib.Node, role accesslib.Role) []string {
 // (landSeed and foldFlagLists, both called from the root's own apply path), and
 // a read that wrote the node here could overwrite a grant another machine made
 // while this run planned.
-func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins []string, ok bool, err error) {
+func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins, viewers []string, ok bool, err error) {
 	if e.accessDB == nil {
-		return nil, nil, false, nil
+		return nil, nil, nil, false, nil
 	}
 	node, err := accesslib.Read(ctx, e.accessDB)
 	if err != nil {
-		return nil, nil, false, remote(err)
+		return nil, nil, nil, false, remote(err)
 	}
 	e.recordedAdmins = projectMembers(node, accesslib.RoleAdmin)
 	if !node.Found {
@@ -1312,10 +1444,10 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 		// of an earlier read would grant again what was revoked since.
 		migrated, err := accesslib.Migrated(ctx, e.accessDB)
 		if err != nil {
-			return nil, nil, false, remote(err)
+			return nil, nil, nil, false, remote(err)
 		}
 		if !migrated && !e.accessMark || e.accessRoster == nil {
-			return nil, nil, false, nil
+			return nil, nil, nil, false, nil
 		}
 	}
 	read := node
@@ -1330,17 +1462,17 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 		// named as one this run drops, which is the opposite of what the run
 		// does, and the apply would not carry it at all.
 		if node, err = e.foldedNode(node); err != nil {
-			return nil, nil, false, err
+			return nil, nil, nil, false, err
 		}
 	}
-	e.deriveAccess(node)
+	e.deriveAccess(ctx, node)
 	if e.r.accessHeldRead || e.r.accessHeldUnreadable {
 		// The announcement is taken again with the lists (announceHeld): a member
 		// this read finds raised in the node is the same grant nobody here made,
 		// and the plan below is the one that would carry the raised role's IAM.
 		e.announceHeld()
 	}
-	return e.spec.Launchers, e.spec.Operators, true, nil
+	return e.spec.Launchers, e.spec.Operators, e.spec.Viewers, true, nil
 }
 
 // accessDropped is the warning a converge prints when a machine's own list
@@ -1350,6 +1482,13 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 // the other door on those keys — fugaro user add and rm — writes this machine's
 // file alone, and a change written there is exactly what this sentence is about.
 const accessDropped = "the roster lacks %s as %s, so they lose that role; if they should keep it, name the whole list (--operator/--admin)"
+
+// accessSignsIn is an operator who gets no cloud access of their own.
+const accessSignsIn = "no cloud access for %s: they use fugaro login, and fugaro invite sends the link"
+
+// accessSignInUnread is a run that gave a new person cloud access for want of an
+// answer.
+const accessSignInUnread = "new people get cloud access: whether fugaro login works could not be read: "
 
 // accessListsRecorded is the one line that says a named list was written, which
 // the installation stage's "unchanged" does not.

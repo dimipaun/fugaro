@@ -169,7 +169,7 @@ func TestJoinThenWatchFromAnyDirectory(t *testing.T) {
 	if names, err := localcfg.Projects(os.Getenv); err != nil || len(names) != 0 {
 		t.Errorf("a local config was written: %v, %v", names, err)
 	}
-	if joined, err := localcfg.Joined(os.Getenv); err != nil || !maps.Equal(joined, map[string]string{"aurora": "proj-1234"}) {
+	if joined, _, err := localcfg.ReadJoined(os.Getenv); err != nil || !maps.Equal(joined, map[string]string{"aurora": "proj-1234"}) {
 		t.Errorf("joined = %v, %v", joined, err)
 	}
 	wantDefault(t, "aurora")
@@ -229,6 +229,51 @@ func TestJoinAgainFinishesAHalfDoneJoin(t *testing.T) {
 	wantDefault(t, "aurora")
 }
 
+// Another project's unreadable join stops neither a join nor a leave.
+func TestJoinAndLeaveBesideAnUnreadableJoin(t *testing.T) {
+	joinRig(t)
+	bad := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "state", "joined-projects", "zeta")
+	if err := os.MkdirAll(filepath.Dir(bad), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bad, []byte("Not An ID"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	joinAurora(t)
+	wantDefault(t, "aurora")
+	leaveAurora(t)
+	if _, _, err := execute(t, "project", "leave", "zeta"); err == nil || !strings.Contains(err.Error(), bad) {
+		t.Errorf("leaving the unreadable one: %v, want %s named", err, bad)
+	}
+}
+
+// A refused join leaves the default alone, and a project with its own config is
+// still the default beside a join of it that cannot be read.
+func TestJoinDefaultBesideABadJoin(t *testing.T) {
+	joinRig(t)
+	writeProject(t, "beta", "beta-proj")
+	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "state", "joined-projects")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("Not An ID"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("aurora")
+	if _, _, err := execute(t, "project", "join", "proj-1234"); err == nil || !strings.Contains(err.Error(), filepath.Join(dir, "aurora")) {
+		t.Errorf("joining over an unreadable join: %v, want its file named", err)
+	}
+	wantDefault(t, "")
+	if err := os.Remove(filepath.Join(dir, "aurora")); err != nil {
+		t.Fatal(err)
+	}
+	write("beta")
+	joinAurora(t)
+	wantDefault(t, "beta")
+}
+
 func TestJoinRefusedInAnAgentSession(t *testing.T) {
 	joinRig(t)
 	t.Setenv("CLAUDECODE", "1")
@@ -240,7 +285,7 @@ func TestJoinNeedsAGoogleLogin(t *testing.T) {
 	joinRig(t)
 	t.Setenv(personADCPathEnv, "")
 	stubGoogleToken(t, errNoGoogleLogin)
-	joinRefusal(t, "gcloud auth application-default login")
+	joinRefusal(t, "gcloud auth application-default login", "ask an admin for a sign-in link")
 	wantNothingJoined(t)
 }
 
@@ -248,7 +293,7 @@ func TestJoinWithNoAccess(t *testing.T) {
 	joinRig(t)
 	forbidden := statusGCS(t, http.StatusForbidden)
 	sharedBucketOpener = func(ctx context.Context, _ string) (*blobx.Bucket, error) { return forbidden(ctx) }
-	joinRefusal(t, "proj-1234", "ask an admin to run `fugaro update`")
+	joinRefusal(t, "proj-1234", "ask an admin for a sign-in link, or to run `fugaro update`")
 	wantNothingJoined(t)
 }
 
@@ -276,7 +321,7 @@ func TestJoinReadsTheBucketNotTheCache(t *testing.T) {
 	}
 	joinForbiddenDocument(t)
 	joinRefusal(t, "ask an admin")
-	if joined, err := localcfg.Joined(os.Getenv); err != nil || len(joined) != 0 {
+	if joined, _, err := localcfg.ReadJoined(os.Getenv); err != nil || len(joined) != 0 {
 		t.Errorf("joined = %v, %v", joined, err)
 	}
 }
@@ -362,7 +407,7 @@ func TestJoinStandsWhenTheSetupFails(t *testing.T) {
 		if !strings.HasPrefix(out, "joined aurora") {
 			t.Errorf("out = %q", out)
 		}
-		if joined, err := localcfg.Joined(os.Getenv); err != nil || joined["aurora"] != "proj-1234" {
+		if joined, _, err := localcfg.ReadJoined(os.Getenv); err != nil || joined["aurora"] != "proj-1234" {
 			t.Errorf("joined = %v, %v", joined, err)
 		}
 		return err
@@ -476,14 +521,52 @@ func TestJoinWhereThereIsNoUserSession(t *testing.T) {
 	}
 }
 
-// An installed unit that needs a new text fails as it did.
-func TestUpdateRerenderWithNoUserSessionFails(t *testing.T) {
+// An installed unit that needs a new text gets it, and loads at a later login.
+func TestUpdateRerenderWithNoUserSessionWarns(t *testing.T) {
 	m := joinRigAs(t, accesslib.RoleOperator)
 	joinAurora(t)
+	loads := len(m.unit.reloads)
 	unitFileAt(t, strings.Replace(currentUnit(t).Text, "orchestrator", "orchestrator ", 1), time.Now())
-	m.unit.absent, m.unit.reloadErr = "this login has no systemd user session", errors.New("no bus")
-	if _, _, err := execute(t, "update"); err == nil || !strings.Contains(err.Error(), "no bus") {
-		t.Errorf("err = %v, want the failed reload", err)
+	m.unit.absent, m.unit.reloadErr = "this login has no desktop session", errors.New("no bus")
+	out, errOut, err := execute(t, "update")
+	if all := out + errOut; err != nil || !strings.Contains(all, "written but not loaded: this login has no desktop session; log in there, or run `") || strings.Contains(all, "reloaded") {
+		t.Errorf("err = %v:\n%s", err, all)
+	}
+	m.wantUnit(t, currentUnit(t).Text, loads)
+}
+
+// A masked unit is its person's choice: the update says so and goes on.
+func TestUpdateLeavesAMaskedUnitAlone(t *testing.T) {
+	m := joinRigAs(t, accesslib.RoleOperator)
+	joinAurora(t)
+	loads, path := len(m.unit.reloads), currentUnit(t).Path
+	if err := errors.Join(os.RemoveAll(path), os.MkdirAll(filepath.Dir(path), 0o700), os.Symlink(os.DevNull, path)); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, err := execute(t, "update")
+	if err != nil || !strings.Contains(out+errOut, "the login unit is masked") {
+		t.Errorf("err = %v:\n%s%s", err, out, errOut)
+	}
+	if c := doctorOrchestratorUnit(t.Context()); c.OK || !strings.Contains(c.Fix, "systemctl --user unmask") {
+		t.Errorf("doctor: %+v", c)
+	}
+	if to, err := os.Readlink(path); err != nil || to != os.DevNull || len(m.unit.reloads) != loads {
+		t.Errorf("the mask is %q (%v), %d loads, want %d", to, err, len(m.unit.reloads), loads)
+	}
+}
+
+func TestUpdateStartsAStoppedUnitOnAJoinedMachine(t *testing.T) {
+	m := joinRigAs(t, accesslib.RoleOperator)
+	joinAurora(t)
+	loads := len(m.unit.reloads)
+	m.unit.status = func() (service.Status, error) {
+		return service.Status{Loaded: true, Stopped: len(m.unit.reloads) == loads}, nil
+	}
+	for range 2 {
+		if out, errOut, err := execute(t, "update"); err != nil {
+			t.Fatalf("%v\n%s%s", err, out, errOut)
+		}
+		m.wantUnit(t, currentUnit(t).Text, loads+1)
 	}
 }
 

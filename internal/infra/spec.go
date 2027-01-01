@@ -236,8 +236,11 @@ type InstallationOutputs struct {
 	RoleIDs                 RoleIDs  `json:"role_ids"`
 	Launchers               []string `json:"launchers"`
 	Operators               []string `json:"operators"`
-	LogView                 string   `json:"log_view"`
-	RegistryCleanupDryRun   *bool    `json:"registry_cleanup_dry_run"`
+	// Viewers is nil in the outputs of an installation applied before the
+	// root named them.
+	Viewers               []string `json:"viewers"`
+	LogView               string   `json:"log_view"`
+	RegistryCleanupDryRun *bool    `json:"registry_cleanup_dry_run"`
 	// HistoryServiceAccount and HistoryJob are null without a budget
 	// backend: the sweeper's account (which the Firebase root grants its
 	// roles) and its Cloud Run job.
@@ -277,6 +280,10 @@ type InstallationOutputs struct {
 	// MobileServiceAccount is the public mobile service's account, "" while the
 	// service is off: the Firebase root's mobile_account.
 	MobileServiceAccount string `json:"mobile_service_account"`
+	// PersonOperatorAccount and PersonViewerAccount are the shared accounts
+	// signed-in people act as, "" until the installation root has created them.
+	PersonOperatorAccount string `json:"person_operator_account"`
+	PersonViewerAccount   string `json:"person_viewer_account"`
 	// MobileServiceConfig is what that service was last given, null for never:
 	// one machine writes it and every machine's update reads it.
 	MobileServiceConfig json.RawMessage `json:"mobile_service_config"`
@@ -797,9 +804,9 @@ type RepoSpec struct {
 	// Terraform input names this list, so nothing about the plan reads it.
 	CopiedModelSecrets []string `json:"-"`
 
-	// DefaultAccountUnused says no run of this project's configuration holds
-	// the unsuffixed default Claude account (localcfg's
-	// RunsOnDefaultClaudeAccount): every account a launch picks is a named one,
+	// DefaultAccountUnused says no run of this project's configuration needs
+	// the unsuffixed default Claude account's token (localcfg's
+	// NeedsDefaultClaudeToken): every account a launch picks is a named one,
 	// so the bare claude-oauth-token is a token nothing mounts and its absence
 	// is not a repository's missing secret. Readiness drops the mount of that
 	// name from every job and SecretCommands prints no step for it, because a
@@ -1903,7 +1910,7 @@ func Repo(in Inputs) (RepoSpec, error) {
 		// answer: the budget block it names, whatever the repositories merged
 		// over it.
 		BudgetConfigured:     lc.Budget != nil,
-		DefaultAccountUnused: !lc.RunsOnDefaultClaudeAccount(),
+		DefaultAccountUnused: !lc.NeedsDefaultClaudeToken(),
 		ReachesVertex:        c.reachesVertex(),
 
 		GitHubAppID: c.appID,

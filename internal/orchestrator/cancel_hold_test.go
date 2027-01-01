@@ -85,7 +85,7 @@ func TestCancelStopsNothingThatIsRunningOrAlreadyOver(t *testing.T) {
 		says  string
 	}{
 		{"a running item", orchestrator.PhaseRunning, "fugaro cancel"},
-		{"an item in review", orchestrator.PhaseReview, "fugaro cancel"},
+		{"an item in review", orchestrator.PhaseReview, "close its pull request"},
 		{"a done item", orchestrator.PhaseDone, "already done"},
 		{"a cancelled item", orchestrator.PhaseCancelled, "already cancelled"},
 	} {

@@ -269,8 +269,8 @@ func TestIdentityWireHasNoCallerChosenIdentity(t *testing.T) {
 // BR17's, and its own test is what holds that.
 func TestIdentityWireRoutesAdmitTheRosterClasses(t *testing.T) {
 	routes := identitywire.Routes()
-	if len(routes) != 7 {
-		t.Fatalf("the contract declares %d routes, want R2's five paths, the registration and the launch", len(routes))
+	if len(routes) != 8 {
+		t.Fatalf("the contract declares %d routes, want R2's five paths, the session, the registration and the launch", len(routes))
 	}
 	want := map[string][]identitywire.CallerClass{
 		identitywire.TicketPath:  {identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator},
@@ -278,6 +278,7 @@ func TestIdentityWireRoutesAdmitTheRosterClasses(t *testing.T) {
 		identitywire.PairingPath: {identitywire.ClassPerson},
 		identitywire.DevicePath:  {identitywire.ClassPerson},
 		identitywire.ProbePath:   {identitywire.ClassPerson},
+		identitywire.SessionPath: {identitywire.ClassPublicService},
 		identitywire.JobPath:     {identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator},
 		identitywire.LaunchPath:  {identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator},
 	}
@@ -296,7 +297,7 @@ func TestIdentityWireRoutesAdmitTheRosterClasses(t *testing.T) {
 		}
 		for _, class := range rt.Admits {
 			switch class {
-			case identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator, identitywire.ClassJobAccount:
+			case identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator, identitywire.ClassJobAccount, identitywire.ClassPublicService:
 			default:
 				t.Errorf("%s admits the class %q, which is no class of this contract", rt.Path, class)
 			}
@@ -381,6 +382,29 @@ func TestIdentityWireRoutesAdmitTheRosterClasses(t *testing.T) {
 	} {
 		if got := tc.ref.Valid(); got != tc.want {
 			t.Errorf("AttemptID(%q).Valid() is %v, want %v", tc.ref, got, tc.want)
+		}
+	}
+}
+
+func TestSessionRequestNamesADeviceOrTheService(t *testing.T) {
+	for body, ok := range map[string]bool{
+		`{"kind":"device","uid":"m~x","role":"viewer"}`: true,
+		`{"kind":"device","uid":"m~x"}`:                 true,
+		`{"kind":"service"}`:                            true,
+		`{"kind":"device"}`:                             false,
+		`{"kind":"service","uid":"m~x"}`:                false,
+		`{"kind":"service","role":"admin"}`:             false,
+		`{"kind":"run","uid":"a/b"}`:                    false,
+		`{}`:                                            false,
+		`{"kind":"service","claims":{"fr":"r"}}`:        false,
+	} {
+		var req identitywire.SessionRequest
+		err := identitywire.DecodeStrict([]byte(body), &req)
+		if err == nil {
+			err = req.Validate()
+		}
+		if (err == nil) != ok {
+			t.Errorf("%s: %v", body, err)
 		}
 	}
 }

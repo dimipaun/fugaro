@@ -262,10 +262,12 @@ resource "google_cloud_run_v2_service" "intake" {
   deletion_protection = false
 
   template {
-    labels = {
+    # As the credentials service's (credentials.tf): only a template that differs
+    # makes Cloud Run try a revision that never started again.
+    labels = merge({
       fugaro      = "managed"
       fugaro_role = "intake"
-    }
+    }, var.intake.attempt == null ? {} : { fugaro_attempt = tostring(var.intake.attempt) })
     service_account = google_service_account.intake[0].email
     timeout         = "300s"
 
@@ -324,6 +326,14 @@ resource "google_cloud_run_v2_service" "intake" {
         name  = "FUGARO_RUNS_BUCKET"
         value = var.runs_bucket
       }
+      # Where the intake asks who a signed-in computer's caller is.
+      dynamic "env" {
+        for_each = local.credentials_service_on ? [coalesce(var.credentials_service.url, local.credentials_service_url_unassigned)] : []
+        content {
+          name  = "FUGARO_CREDENTIALS_SERVICE_URL"
+          value = env.value
+        }
+      }
       # The launcher class (D1938, F25) AND the intake's second list (WC3,
       # R5): the installation's launchers and the workspace roster's people as
       # one class, which is what the invoker grant above is made from too
@@ -361,7 +371,7 @@ resource "google_cloud_run_v2_service" "intake" {
 # is per service and there is nothing narrower). On the service name from the
 # variable rather than the resource, so the grant is readable in a plan.
 resource "google_cloud_run_v2_service_iam_member" "intake_invoker" {
-  for_each = local.intake_on ? local.intake_invoker_members : toset([])
+  for_each = local.intake_on ? setunion(local.intake_invoker_members, local.person_operator_members) : toset([])
 
   project  = var.project
   location = var.region
@@ -369,5 +379,5 @@ resource "google_cloud_run_v2_service_iam_member" "intake_invoker" {
   role     = "roles/run.invoker"
   member   = each.value
 
-  depends_on = [google_cloud_run_v2_service.intake]
+  depends_on = [google_cloud_run_v2_service.intake, google_service_account.person_operator]
 }

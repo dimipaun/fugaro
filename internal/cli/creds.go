@@ -35,6 +35,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -744,7 +745,7 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 		return err
 	}
 	// The value goes to Secret Manager with no mint to refuse it (#6691).
-	if err := checkTokenProjects(); err != nil {
+	if err := checkTokenTrust(ctx, lc.GCPProject); err != nil {
 		return err
 	}
 	// A key credential's own derived name is a bundle key of this command's
@@ -1509,40 +1510,65 @@ func servingCredentialsRelease(ctx context.Context, lc *localcfg.Config) (rel, i
 // any of the installation's services (the intake's own image is read through
 // it too). Its deployed and why answers are that function's.
 func servingImages(ctx context.Context, lc *localcfg.Config, service string) (images []string, deployed bool, why string) {
+	svc, s, revs, deployed, why := servingService(ctx, lc, service)
+	if why != "" || !deployed {
+		return nil, deployed, why
+	}
+	if len(revs) == 0 {
+		return nil, true, "the service reports no revision serving traffic, so its release cannot be shown"
+	}
+	for _, rev := range revs {
+		shown := "the revision of " + serviceInWords(service) + " (" + safetext.Field(revisionShort(rev)) + ")"
+		r, err := svc.Projects.Locations.Services.Revisions.Get(rev).Context(ctx).Do()
+		if err != nil {
+			return nil, true, shown + " could not be read (" + oneLineCLI(err.Error()) + ")"
+		}
+		if len(r.Containers) == 0 || r.Containers[0].Image == "" {
+			return nil, true, shown + " names no container image"
+		}
+		images = append(images, taggedAsTemplate(r.Containers[0].Image, s))
+	}
+	return images, true, ""
+}
+
+// serviceInWords is a Cloud Run service of the installation as a message names it.
+func serviceInWords(service string) string {
+	switch service {
+	case tf.MobileServiceName:
+		return "the public service"
+	case infra.IntakeServiceName:
+		return "the secrets intake"
+	case infra.VoiceServiceName:
+		return "the voice service"
+	case infra.OrchestratorServiceName:
+		return "the resident orchestrator"
+	}
+	return "the service that serves this bundle"
+}
+
+// servingService is the named service and every revision of it that serves traffic.
+// Its deployed and why answers are servingCredentialsRelease's.
+func servingService(ctx context.Context, lc *localcfg.Config, service string) (svc *runapi.Service, s *runapi.GoogleCloudRunV2Service, revs []string, deployed bool, why string) {
 	opts, err := gcp.RetryReads(ctx, lc.Endpoints.NoAuth, doctorAPIOpts(lc, "")...)
 	if err != nil {
-		return nil, false, "the Cloud Run client could not be built (" + oneLineCLI(err.Error()) + ")"
+		return nil, nil, nil, false, "the Cloud Run client could not be built (" + oneLineCLI(err.Error()) + ")"
 	}
-	svc, err := runapi.NewService(ctx, append(opts, option.WithEndpoint(lc.Endpoints.Run))...)
+	svc, err = runapi.NewService(ctx, append(opts, option.WithEndpoint(lc.Endpoints.Run))...)
 	if err != nil {
-		return nil, false, "the Cloud Run client could not be built (" + oneLineCLI(err.Error()) + ")"
+		return nil, nil, nil, false, "the Cloud Run client could not be built (" + oneLineCLI(err.Error()) + ")"
 	}
 	name := fmt.Sprintf("projects/%s/locations/%s/services/%s", lc.GCPProject, lc.Region, service)
-	s, err := svc.Projects.Locations.Services.Get(name).Context(ctx).Do()
+	s, err = svc.Projects.Locations.Services.Get(name).Context(ctx).Do()
 	if err != nil {
 		var ge *googleapi.Error
 		if errors.As(err, &ge) && ge.Code == http.StatusNotFound {
 			// No service deployed: the installation's own pin is judged
 			// instead, and "no service" is not "unknown".
-			return nil, false, ""
+			return nil, nil, nil, false, ""
 		}
-		return nil, false, "the read of the service that serves this bundle failed (" + oneLineCLI(err.Error()) + ")"
+		return nil, nil, nil, false, "the read of " + serviceInWords(service) + " failed (" + oneLineCLI(err.Error()) + ")"
 	}
-	revs := servingRevisions(s)
-	if len(revs) == 0 {
-		return nil, true, "the service reports no revision serving traffic, so the release that reads the bundle cannot be shown"
-	}
-	for _, rev := range revs {
-		r, err := svc.Projects.Locations.Services.Revisions.Get(rev).Context(ctx).Do()
-		if err != nil {
-			return nil, true, "the revision that serves this bundle (" + safetext.Field(revisionShort(rev)) + ") could not be read (" + oneLineCLI(err.Error()) + ")"
-		}
-		if len(r.Containers) == 0 || r.Containers[0].Image == "" {
-			return nil, true, "the revision that serves this bundle (" + safetext.Field(revisionShort(rev)) + ") names no container image"
-		}
-		images = append(images, taggedAsTemplate(r.Containers[0].Image, s))
-	}
-	return images, true, ""
+	return svc, s, servingRevisions(s), true, ""
 }
 
 // taggedAsTemplate answers the image of a serving revision with its release

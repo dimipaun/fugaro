@@ -37,7 +37,7 @@ fugaro update
 
 A coding agent's session cannot apply cloud changes, by design: never look for a flag or another command that would let this session apply those writes, and never unset the marker that says this session is one. A check `--offline` did not run comes back `skipped: true` with severity `info`, and is not one of these. Where `plugin-install` is not ok the user has no Fugaro skills yet, so the wizard's own step comes first; and a status report nobody asked for is the failure to avoid, so where everything `--offline` could check is ok, say nothing and carry on.
 
-From the repository root (`git rev-parse --show-toplevel`) run `fugaro doctor --json`. If it reports no installation, say the wizard's step comes first and stop. The user runs it once per project, in their own terminal window, not through the agent:
+From the repository root (`git rev-parse --show-toplevel`) run `fugaro doctor --json`. If it reports no installation, say so and stop. An operator or a viewer runs `fugaro login` with their admin's link; gcloud is for admins. An admin runs the wizard once per project, in their own terminal window, not through the agent:
 
 ```bash user-runs
 fugaro setup --project <name>
@@ -145,7 +145,7 @@ An account with no stored token is not usable: the operator's own pool takes `fu
 ## 9. Hand off
 
 1. Run `fugaro update --plan-only` (read-only; on a GitHub repository add `--github-app-id <id>` with the ID from step 5, topic 1) and show what update would apply. It may refuse without a terminal or an installation: a refusal is normal, and the user then runs it and reads you the plan.
-2. Offer a pull request; make one only when the user says so. It holds `fugaro.yaml`, `mise.toml` if you wrote or changed one, and the `agent.instructions` file if there is one. Nothing else goes in it: on GitHub a run can never change `.github/workflows/*` (the job's credential can't push workflow files), so that is theirs.
+2. Offer a pull request; make one only when the user says so. It holds `fugaro.yaml`, `mise.toml` if you wrote or changed one, and the `agent.instructions` file if there is one. Nothing else goes in it: on GitHub a run cannot push `.github/workflows/*`, so that is theirs.
 3. Summarize: the workflows with their commands and report globs, the catalog entry each job runs, and what you could not express or verify, the `project:` you wrote (the base branch must carry it before runs work), the decisions the user made, and the secrets still missing.
 4. Tell the user the next step: merge it, then run setup from the merged checkout. That adds this repository's job, first image build and schedule, and prompts for the secrets. The user runs it in their own terminal window, not through the agent:
 
@@ -157,7 +157,7 @@ After that, suggest a first small `fugaro run` and point to the `working` skill.
 
 ## 10. Schedule the reviews
 
-The periodic reviews are the user's cadence: Fugaro schedules nothing, so say the three ways once and write no workflow, crontab or routine without the user's word.
+Fugaro schedules no periodic review: say the three ways once and write no workflow, crontab or routine without the user's word.
 
 - **A cron job or a CI workflow of the repository**, running `fugaro runs digest --period day` (or `week`, `month`, `year`) on its own schedule.
 - **An agent routine**, running the same command and opening the pull request with the report.

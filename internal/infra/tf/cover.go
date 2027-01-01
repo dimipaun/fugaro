@@ -12,6 +12,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -197,11 +198,10 @@ const (
 	// amended by F31, O8), appended rather than inserted for the reports job's
 	// reason. MobileAccountID says why it is a kind of its own.
 	//
-	// It carries exactly two rows, and both are narrower than the bit: the
-	// unchanged database role fugaroCredentialsDatabase — on the FIREBASE
-	// project, under no condition (O1, whole instance, rules bypassed) — and
-	// iam.serviceAccounts.signJwt on the device-only signer of that project,
-	// which mobileMinterGrant holds to this run's own signer account. The
+	// It carries three rows, none on a project (mobileProjectGrant): the invoker of
+	// the credentials service, which signs for it (namedInvokerGrant), the token
+	// creator on the two shared person accounts, and the signJwt an earlier release
+	// gave it on the device signer, kept until `fugaro update` takes it. The
 	// account's remaining reach is its PUBLIC invoker binding, whose member is
 	// allUsers: that is deliberately not a kind here, for the hop's own reason
 	// (toVoice) — a plan that grants to everybody is a plan with a principal
@@ -231,6 +231,10 @@ const (
 	// grant — its whole reach is the credentials service's invoker bit, which
 	// is the one row that carries the bit.
 	toProfileJob
+	// The shared accounts signed-in people act as, one per role: each holds its
+	// role's rows and never the other's.
+	toPersonOperator
+	toPersonViewer
 )
 
 // customKey is how grantRules names a custom role of the installation (by its
@@ -256,8 +260,8 @@ var grantRules = map[string]map[string]who{
 		// binding at a time rather than by adding it to var.launchers, which is
 		// what the eleventh never-rule forbids and what would widen this row's
 		// meaning to "a list" instead of "a role".
-		customKey + "fugaroLauncher":       toPeople | toOrchestrator,
-		customKey + ViewerRole:             toPeople,
+		customKey + "fugaroLauncher":       toPeople | toOrchestrator | toPersonOperator,
+		customKey + ViewerRole:             toPeople | toPersonViewer,
 		customKey + "fugaroBuildSubmitter": toPeople | toAccounts,
 		customKey + "fugaroHistory":        toAccounts,
 		customKey + "fugaroReaper":         toAccounts,
@@ -295,13 +299,12 @@ var grantRules = map[string]map[string]who{
 		// or any other Cloud Asset role, is refused, because viewer carries
 		// cloudasset.assets.listResource and the read makes no ListAssets call.
 		customKey + CloudAssetRole: toPeople,
-		// The credentials service's own database role: the credentials account
-		// and, since mobile plan task P5, the public mobile service's account,
-		// each in a binding of its own in credentials.tf (O1: the role is
-		// unchanged — whole instance, rules bypassed — and the mobile binding is
-		// the one project-level binding the task adds). Granting it to a job
-		// account or to a person is not a grant the installation makes.
-		customKey + CredentialsDatabaseRole: toCredentials | toMobile,
+		// The credentials service's own database role, in a binding of its own in
+		// credentials.tf: whole instance, rules bypassed. The public mobile
+		// service's account held it before rules generation 15, and a plan that
+		// gives it back is refused. Granting it to a job account or to a person is
+		// not a grant the installation makes.
+		customKey + CredentialsDatabaseRole: toCredentials,
 		// The service's Vertex role (CS11, D3174): the installation project's
 		// own role, holding aiplatform.endpoints.predict and nothing else,
 		// bound to the service's own account in credentials.tf and to nothing
@@ -340,19 +343,19 @@ var grantRules = map[string]map[string]who{
 		// secretAccessor is precisely what DS2.2 exists to stop.
 		"roles/secretmanager.secretAccessor": toCredentials,
 		"roles/batch.agentReporter":          toAccounts,
-		"roles/batch.jobsEditor":             toPeople, // only under the Fugaro job-name condition (jobsCondition); never an account
+		"roles/batch.jobsEditor":             toPeople | toPersonOperator, // only under the Fugaro job-name condition (jobsCondition); never a job's account
 		"roles/datastore.user":               toAccounts,
-		"roles/datastore.viewer":             toPeople,
+		"roles/datastore.viewer":             toPeople | toPersonOperator | toPersonViewer,
 		"roles/firebaseauth.admin":           toAccounts,
 		"roles/firebasedatabase.admin":       toPeople | toAccounts | toCoordinator,
-		"roles/firebasedatabase.viewer":      toPeople,
+		"roles/firebasedatabase.viewer":      toPeople | toPersonOperator | toPersonViewer,
 		// logging.logWriter's toBuildIdentity is what a catalog build's own
 		// step logs need (B6): a build that names a user-specified service
 		// account is written to Cloud Logging as that account, and the role
 		// is project-wide because Cloud Logging offers the write no narrower
 		// — appending entries, and nothing else.
 		"roles/logging.logWriter":                 toAccounts | toBuildIdentity,
-		"roles/serviceusage.serviceUsageConsumer": toPeople | toAccounts,
+		"roles/serviceusage.serviceUsageConsumer": toPeople | toAccounts | toPersonOperator | toPersonViewer,
 	},
 	"google_service_account_iam_member": {
 		// toOrchestrator is the design's token-minter row (§4.3): "may mint is
@@ -387,7 +390,7 @@ var grantRules = map[string]map[string]who{
 		// as an account of the installation's own is this row's kind; the
 		// account the role is on is what the module's literal spelling pins,
 		// since this table sees only the member.
-		"roles/iam.serviceAccountUser": toPeople | toAccounts,
+		"roles/iam.serviceAccountUser": toPeople | toAccounts | toPersonOperator,
 		// The build identity's own OpenID token minting, on ITSELF: Cloud Build
 		// serves a build's ID token from its metadata server only to a
 		// user-specified account that holds iam.serviceAccounts.getOpenIdToken
@@ -400,7 +403,7 @@ var grantRules = map[string]map[string]who{
 		// grant that makes the managed apply possible and the only grant of
 		// this role anywhere (deployer.tf). Which account it is on is what
 		// deployerGrant checks, since this table sees only the member.
-		DeployerTokenCreatorRole: toPeople,
+		DeployerTokenCreatorRole: toPeople | toMobile,
 	},
 	"google_storage_bucket_iam_member": {
 		// objectAdmin is the operators' role on the runs bucket (iam.tf), and
@@ -474,7 +477,7 @@ var grantRules = map[string]map[string]who{
 		// bytes. Without the check the bit would let a plan hand this account a
 		// builds/ prefix reaching every repository's run records and check
 		// state, or the whole bucket.
-		"roles/storage.objectUser": toPeople | toAccounts | toCatalogCheck | toReports | toLicence | toOrchestrator | toBuildIdentity,
+		"roles/storage.objectUser": toPeople | toAccounts | toCatalogCheck | toReports | toLicence | toOrchestrator | toBuildIdentity | toPersonOperator,
 		// The intake's bit is on the reader row and not on the writer's: what
 		// the class reads is the derived admin list, one object of the runs
 		// bucket (intakeAdminListGrant checks the bucket AND the object), and
@@ -502,7 +505,7 @@ var grantRules = map[string]map[string]who{
 		// (gcp.CatalogReadCondition) and this account's title, which is what
 		// catalogReadGrant reads. A repository's build could not rewrite a
 		// definition before this bit existed, and the identity cannot either.
-		"roles/storage.objectViewer": toPeople | toAccounts | toCoordinator | toIntake | toReports | toLicence | toOrchestrator | toBuildIdentity | toCredentials,
+		"roles/storage.objectViewer": toPeople | toAccounts | toCoordinator | toIntake | toReports | toLicence | toOrchestrator | toBuildIdentity | toCredentials | toPersonOperator | toPersonViewer,
 		// objectCreator's toBuildIdentity is the downloads mirror a catalog
 		// build writes (R3, D4072): the build identity creates the copy of a
 		// pinned download it did not find at mirror/<alg>/<hex>, and reads it
@@ -533,7 +536,7 @@ var grantRules = map[string]map[string]who{
 		// repository's own registry through no grant, which is B6's "nothing
 		// wider".
 		customKey + "fugaroTagMover":    toAccounts | toBuildIdentity,
-		"roles/artifactregistry.reader": toPeople | toAccounts | toBuildIdentity,
+		"roles/artifactregistry.reader": toPeople | toAccounts | toBuildIdentity | toPersonOperator,
 		"roles/artifactregistry.writer": toPeople | toAccounts | toBuildIdentity,
 	},
 	"google_secret_manager_secret_iam_member": {
@@ -661,10 +664,10 @@ var grantRules = map[string]map[string]who{
 		// the account a run claims its identity with (RS1). It is the whole of
 		// that account's reach, and its own kind rather than toAccounts, so a
 		// plan that gave it a second role is refused.
-		"roles/run.invoker": toAccounts | toPeople | toCoordinator | toVerifier | toBuildIdentity | toOrchestrator | toProfileJob,
+		"roles/run.invoker": toAccounts | toPeople | toCoordinator | toVerifier | toBuildIdentity | toOrchestrator | toProfileJob | toIntake | toPersonOperator | toMobile,
 	},
 	"google_logging_log_view_iam_member": {
-		"roles/logging.viewAccessor": toPeople,
+		"roles/logging.viewAccessor": toPeople | toPersonOperator | toPersonViewer,
 	},
 	"google_kms_crypto_key_iam_member": {
 		// The consumer's signing key (mobile-identity-pairing plan task J6;
@@ -727,7 +730,8 @@ type Cover struct {
 	// Empty covers none.
 	StateBucket  string
 	StateMembers []string
-	// RecordedAdmins are the project's admins as the grants node holds them: an
+	// RecordedAdmins are the project's admins as the grants node holds them, and the
+	// people --admin names at a person's own terminal: an
 	// update may create their grant on StateBucket, and it stays a content
 	// finding (stateBucketStep), so it is named and never silently covered.
 	RecordedAdmins []string
@@ -1185,11 +1189,8 @@ const VoiceAccountID = "fugaro-voice"
 // reason and the same one twice over: as one of them every toAccounts row would
 // have accepted it, and this account runs the tree's other service anyone on
 // the internet may call — holding, unlike the hop, iam.serviceAccounts.signJwt
-// on a signer account, which mints an identity for any uid. It is a kind of its
-// own (toMobile), and its two grants are the row's own role and the signJwt
-// mobileMinterGrant narrows: the custom database role bound to it in
-// credentials.tf, and iam.serviceAccounts.signJwt on the Firebase project's
-// device-only signer.
+// on a signer account where an earlier release's grant is still there. It is a kind
+// of its own (toMobile), and it holds no role on any project (mobileProjectGrant).
 //
 // The ID is a LITERAL in the module (mobile_service.tf's account_id) — the
 // service's name and the account's are the same word there, so that a reader of
@@ -1198,21 +1199,16 @@ const VoiceAccountID = "fugaro-voice"
 // two literals to this constant and to MobileServiceName.
 const MobileAccountID = "fugaro-mobile"
 
-// DeviceSignerAccountID is the devices' own signer in the FIREBASE project
-// (mobile plan task P5; O1, O8), the second google_service_account
-// modules/firebase/iam.tf creates beside the runs' own signer (FugaroAccounts'
-// "fugaro-token-signer"). There are two because Firebase accepts a custom token
-// only from an account OF the Firebase project and an installation can span
-// two, and this one is the account the public mobile service holds signJwt on —
-// iam.serviceAccounts.signJwt and not roles/iam.serviceAccountTokenCreator,
-// whose holder could also mint access tokens as it (the role is the Firebase
-// root's fugaroTokenMinter, the same role the runs' signer is minted through).
-//
-// What the second account buys is a key that can be disabled alone and an audit
-// trail of its own, and NO narrowing of what may be signed: signJwt signs any
-// claim set for any uid, IAM cannot express "device claims only", and what
-// holds the service to device tokens is the route allowlist its mobile mode
-// mounts and the tests over it. SECURITY.md states the residual risk.
+// The two shared accounts signed-in people act as (person_accounts.tf).
+const (
+	PersonOperatorAccountID = computersession.OperatorAccountID
+	PersonViewerAccountID   = computersession.ViewerAccountID
+)
+
+// DeviceSignerAccountID is the signer an earlier release let the public mobile
+// service sign as, in the Firebase project. No installation gets it any more, and
+// `fugaro update` deletes it. The deployment node still names it for a revision of
+// that release.
 //
 // The literal is the module's own (firebase/iam.tf's account_id), pinned to
 // this constant by deploy/terraform's TestDeviceSignerIsOneSpelling, which also
@@ -1720,6 +1716,18 @@ func (c Cover) isOrchestratorMember(m string) bool {
 	return p != "" && m == "serviceAccount:"+OrchestratorAccountID+"@"+p+".iam.gserviceaccount.com"
 }
 
+// PersonAccount is a shared account's email in the installation's project.
+func PersonAccount(id, project string) string {
+	return id + "@" + project + ".iam.gserviceaccount.com"
+}
+
+// isPersonMember is whether m is the shared account id of this installation, as
+// an IAM member.
+func (c Cover) isPersonMember(m, id string) bool {
+	p := c.installationProject()
+	return p != "" && m == "serviceAccount:"+PersonAccount(id, p)
+}
+
 // isVoiceMember is whether m is the voice hop's own account as an IAM member,
 // in the installation's project: the account voice.tf creates and the service
 // runs as (VoiceAccountID). It classifies the account's two grants — the
@@ -1739,18 +1747,26 @@ func (c Cover) isVoiceMember(m string) bool {
 // bound on the Firebase root's device signer: the account itself is this
 // module's (var.project), and the project a binding names is not the principal.
 //
-// It classifies the account's two grants, and the two are held to different
-// rules on purpose. The database role is the row's own, checked here exactly as
-// far as the credentials account's own binding is (the row's role and kind,
-// with the source pinned by deploy/terraform's
-// TestCredentialsDatabaseRoleIsTheTwoDataPermissions, which holds both
-// bindings to the Firebase project). The signJwt is not: it is
-// mobileMinterGrant's, because what makes that grant the devices' is the
-// account it is on. The service's remaining reach is its PUBLIC invoker
+// The signJwt is mobileMinterGrant's, because what makes that grant the devices'
+// is the account it is on. The service's remaining reach is its PUBLIC invoker
 // binding, whose member is allUsers, which no kind here carries (toMobile).
 func (c Cover) isMobileMember(m string) bool {
 	p := c.installationProject()
 	return p != "" && m == "serviceAccount:"+MobileAccountID+"@"+p+".iam.gserviceaccount.com"
+}
+
+// mobileProjectGrant refuses a project role given to the public mobile service's
+// account, as integrity and not as a warning: the service faces the internet, and
+// the database role it once held bypasses the rules, so a break-in could write the
+// roster. Taking a role away is not its business.
+func (c Cover) mobileProjectGrant(rc ResourceChange) string {
+	if rc.Type != "google_project_iam_member" || !slices.ContainsFunc(rc.Change.Actions, func(a string) bool { return a == "create" || a == "update" }) {
+		return ""
+	}
+	if c.isMobileMember(str(rc.Change.After["member"])) || strings.HasSuffix(rc.Address, "google_project_iam_member.mobile_database[0]") {
+		return "a project role for the public mobile service, which reaches the database with its own token and under the rules"
+	}
+	return ""
 }
 
 // voiceStateReadGrant is mcpauthStateReadGrant's rule for the hop's own
@@ -1940,6 +1956,9 @@ func (c Cover) stateBucketStep(rc ResourceChange) string {
 	m := str(rc.Change.After["member"])
 	if c.StateBucket == "" || str(rc.Change.After["bucket"]) != c.StateBucket || slices.Contains(c.StateMembers, m) {
 		return ""
+	}
+	if slices.Equal(rc.Change.Actions, []string{"delete"}) {
+		return "takes the state bucket away from " + m + ", which the review did not announce"
 	}
 	return "a grant on the state bucket to " + m + ", which the review did not announce"
 }
@@ -2442,7 +2461,7 @@ var credentialsServiceEnv = []string{
 // installation record it may read (D3082).
 var (
 	intakeServiceArgs = []string{"intake", "serve"}
-	intakeServiceEnv  = []string{"FUGARO_GCP_PROJECT", "FUGARO_REGION", "FUGARO_INTAKE_URL", "FUGARO_RUNS_BUCKET", "FUGARO_LAUNCHER_ACCOUNTS"}
+	intakeServiceEnv  = []string{"FUGARO_GCP_PROJECT", "FUGARO_REGION", "FUGARO_INTAKE_URL", "FUGARO_RUNS_BUCKET", "FUGARO_CREDENTIALS_SERVICE_URL", "FUGARO_LAUNCHER_ACCOUNTS"}
 )
 
 // voiceServiceArgs and voiceServiceEnv are the argv and the environment
@@ -2508,6 +2527,9 @@ var (
 		// The project's owners, whom the roster names nowhere: rendered only
 		// where there are any, as on the private service.
 		"FUGARO_IMPLICIT_ADMINS",
+		// The Firebase web API key, which is no credential: every client of the
+		// project carries it.
+		"FUGARO_FIREBASE_API_KEY",
 	}
 )
 
@@ -3167,10 +3189,15 @@ func (c Cover) grant(rc ResourceChange, creates, createdSAIDs, heldSAIDs map[str
 	// ... and the public mobile service's same row, one account over and on the
 	// devices' signer rather than the runs': the bit opens the minter cell by
 	// member and by role, and this closes it again to the account of THIS run's
-	// Firebase project (mobileMinterGrant). Its other grant — the database role
-	// — is the project row's, covered by the row itself.
+	// Firebase project (mobileMinterGrant).
 	if why == "" && t == "google_service_account_iam_member" && c.isMobileMember(str(rc.Change.After["member"])) {
 		why = c.mobileMinterGrant(rc.Change)
+	}
+	if why == "" && t == "google_cloud_run_v2_service_iam_member" {
+		why = c.namedInvokerGrant(rc.Change)
+	}
+	if why == "" && t == "google_service_account_iam_member" && c.isPersonMember(str(rc.Change.After["member"]), PersonOperatorAccountID) {
+		why = c.personActAsGrant(rc.Change)
 	}
 	// ... and the credentials service's own row on that same signer (LM13):
 	// the design's one NEW grant, and the only one of the three whose member is
@@ -3479,18 +3506,19 @@ func (c Cover) checkGrant(typ string, ch Change, hasSA, createsRole, createsDepl
 			kind = toVoice
 		case c.isMobileMember(m):
 			// ... and the public mobile service's own account (mobile plan
-			// task P5): its own kind, whose two grants are the custom database
-			// role — the row's, checked here exactly as the private service's
-			// own binding is — and the signJwt on the Firebase project's
-			// device-only signer, which mobileMinterGrant narrows to that
-			// account. Every other grant it is given is refused and the update
+			// task P5): its own kind, whose grants are toMobile's three
+			// rows. Every other grant it is given is refused and the update
 			// that carries one asks its owner. Read here, before the review
 			// screen's list, for the deployer's reason, and with this account
 			// most of all: it runs the tree's other service anyone on the
-			// internet may call, and it mints an identity for any uid, so a
+			// internet may call, so a
 			// plan that listed its address would otherwise be able to grant it
 			// any toAccounts row's role on top of that.
 			kind = toMobile
+		case c.isPersonMember(m, PersonOperatorAccountID):
+			kind = toPersonOperator
+		case c.isPersonMember(m, PersonViewerAccountID):
+			kind = toPersonViewer
 		case c.isBuildIdentityMember(m):
 			// ... and the project's build identity (B5, D2301): its own kind,
 			// which the cells B6 added accept — the invoker bit on the
@@ -3570,6 +3598,9 @@ func (c Cover) checkGrant(typ string, ch Change, hasSA, createsRole, createsDepl
 		// its owner.
 		if kind == toOrchestrator {
 			return "a computed role to the resident orchestrator's account: section 4.3's table is the whole of what it may hold, every row of it is written as a literal in orchestrator.tf, and a role nobody can name is one no reader of this plan can hold to that table"
+		}
+		if kind == toPersonOperator {
+			return "a computed role to the signed-in operators' account: the modules write every role it holds as a literal"
 		}
 		if createsDeployerRole && typ == "google_project_iam_member" {
 			// The plan is creating one of the deployer's roles, so a computed
@@ -3861,6 +3892,9 @@ func (c Cover) onDeployer(ch Change, createsDeployer bool) string {
 // creates the account — the same `fugaro update` that turns the service on —
 // would be refused, which is the non-converging update CLAUDE.md's HARD RULE
 // is about.
+//
+// The public mobile service holds the role too, on the two accounts signed-in
+// people act as and on no other.
 func (c Cover) deployerTokenCreator(ch Change) string {
 	if str(ch.After["role"]) != DeployerTokenCreatorRole {
 		return ""
@@ -3874,6 +3908,12 @@ func (c Cover) deployerTokenCreator(ch Change) string {
 	}
 	m := saName.FindStringSubmatch(id)
 	dp := c.deployerProject()
+	if c.isMobileMember(str(ch.After["member"])) {
+		if m != nil && dp != "" && m[1] == dp && m[3] == dp && (m[2] == PersonOperatorAccountID || m[2] == PersonViewerAccountID) {
+			return ""
+		}
+		return fmt.Sprintf("grants %s on %s to the public mobile service: it lends tokens of %s and %s and of no other account", DeployerTokenCreatorRole, id, PersonOperatorAccountID, PersonViewerAccountID)
+	}
 	if m != nil && dp != "" && m[1] == dp && m[3] == dp && (m[2] == DeployerAccountID || m[2] == VerifierAccountID || m[2] == OrchestratorAccountID) {
 		return ""
 	}
@@ -3882,6 +3922,41 @@ func (c Cover) deployerTokenCreator(ch Change) string {
 		want = DeployerAccount(dp) + ", the verifier account " + VerifierAccountID + "@" + dp + ".iam.gserviceaccount.com or the resident orchestrator's account " + OrchestratorAccountID + "@" + dp + ".iam.gserviceaccount.com"
 	}
 	return fmt.Sprintf("grants %s on %s, which is not %s: the operators' impersonation is on those three accounts alone", DeployerTokenCreatorRole, id, want)
+}
+
+// namedInvokerGrant says why an invoker grant to the intake's account, the public
+// service's or the signed-in operators' is on a service it does not call. The names are
+// internal/infra's CredentialsServiceName and IntakeServiceName, which no
+// installation chooses.
+func (c Cover) namedInvokerGrant(ch Change) string {
+	m := str(ch.After["member"])
+	var services []string
+	switch {
+	case c.isIntakeMember(m), c.isMobileMember(m):
+		services = []string{"fugaro-credentials"}
+	case c.isPersonMember(m, PersonOperatorAccountID):
+		services = []string{"fugaro-credentials", "fugaro-intake"}
+	default:
+		return ""
+	}
+	if name := str(ch.After["name"]); unknown(ch, "name") || !slices.Contains(services, name) {
+		return fmt.Sprintf("grants %s the invoker of %q: it may call %s alone", m, name, strings.Join(services, " and "))
+	}
+	return ""
+}
+
+// personActAsGrant says why the signed-in operators' actAs is not the compute
+// module's: it is on a job account of this run, never on the preload account.
+func (c Cover) personActAsGrant(ch Change) string {
+	if unknown(ch, "service_account_id") {
+		return "actAs to the signed-in operators' account on an account that is not known"
+	}
+	id := str(ch.After["service_account_id"])
+	if m := saName.FindStringSubmatch(id); m != nil && !fixedAccountID(m[2]) && m[1] == m[3] && m[1] == c.installationProject() &&
+		c.fugaroAccount("serviceAccount:"+m[2]+"@"+m[3]+".iam.gserviceaccount.com") {
+		return ""
+	}
+	return fmt.Sprintf("grants the signed-in operators' account actAs on %s, which is not a job account of this run", id)
 }
 
 // orchestratorMinterGrant says why a token-minter grant to the resident
@@ -3949,7 +4024,8 @@ func (c Cover) buildIdentityOpenIDGrant(ch Change) string {
 	return fmt.Sprintf("grants roles/iam.serviceAccountOpenIdTokenCreator on %s to the build identity: it may mint an identity token as itself and as no other account", id)
 }
 
-// mobileMinterGrant is orchestratorMinterGrant's rule for the public mobile
+// mobileMinterGrant is orchestratorMinterGrant's rule for the grant an earlier
+// release gave the public mobile
 // service's own account (mobile plan task P5, O1, O8), and it is the function
 // that makes P5's acceptance sentence a property of a plan rather than of the
 // module's text: the account's signJwt is on the DEVICE-ONLY signer of the
@@ -4471,6 +4547,13 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 			}
 		}
 		return "grants objectUser on the bucket to a person under a condition that is not the launchers' runs/, tokens/, issues/ and briefs/ condition"
+	case role == "roles/storage.objectUser" && c.isPersonMember(str(ch.After["member"]), PersonOperatorAccountID):
+		for _, b := range c.Buckets {
+			if gcp.ValidBucketName(b) && (bucket == "" || bucket == b) && title == gcp.LauncherBucketConditionTitle && expr == gcp.LauncherBucketCondition(b) {
+				return ""
+			}
+		}
+		return "grants objectUser on the bucket to the signed-in operators' account under a condition that is not the launchers' runs/, tokens/, issues/ and briefs/ condition"
 	case role == "roles/storage.objectUser" && c.isOrchestratorMember(str(ch.After["member"])):
 		// The resident orchestrator's write (mobile plan task P5.1b) is the
 		// launchers' own, byte for byte: runs/, tokens/, issues/ and briefs/ of this
@@ -5040,6 +5123,9 @@ func (c Cover) attributes(rc ResourceChange, creates, createdSAIDs, heldSAIDs ma
 	if p := str(a["project"]); p != "" && !slices.Contains(c.Projects, p) {
 		return "in project " + p + ", which is not this run's"
 	}
+	if why := c.mobileProjectGrant(rc); why != "" {
+		return why
+	}
 	if rc.Type == "google_storage_bucket_object" || (strings.HasPrefix(rc.Type, "google_storage_bucket_") && strings.HasSuffix(rc.Type, "_iam_member")) {
 		switch b := str(a["bucket"]); {
 		case b != "":
@@ -5564,7 +5650,7 @@ func (c Cover) voiceAccount(a map[string]any, unk any, pre string, plans service
 // mobile_service.tf writes into the template and which the same rules hold.
 //
 // It is a check of its own for intakeAccount's reason, and its stakes are the
-// hop's and one more: this identity holds iam.serviceAccounts.signJwt on the
+// hop's and one more: this identity may hold an earlier release's signJwt on the
 // devices' signer, so a plan that ran the credentials service's container as
 // it would put the reach of minting an identity for any uid behind the private
 // service's own routes, and one that ran this container as the credentials
@@ -5632,7 +5718,7 @@ func (c Cover) accountFrom(a map[string]any, unk any, pre string, plan accountPl
 //     credential in the bundle — the read its own two roles deliberately do not
 //     hold (R3, F30).
 //
-// The environment is the five names the process reads (intakeServiceEnv), held
+// The environment is the six names the process reads (intakeServiceEnv), held
 // to literal values and no value_source for the credentials service's reason:
 // an environment is the one path a value could reach this process without a
 // Secret Manager read, and this process writes containers it never reads.
@@ -5801,7 +5887,7 @@ func (c Cover) voiceServiceChange(rc ResourceChange, a map[string]any, unk any, 
 //     every service of this image's does: the image's entrypoint is the binary.
 //   - the account, which is this service's own google_service_account.mobile[0]
 //     (mobileAccount) and never a sibling's, for mobileAccount's reason: it
-//     holds signJwt on the devices' signer, so running the credentials service
+//     may hold an earlier release's signJwt, so running the credentials service
 //     as it — or this container as the account that reads every model
 //     credential in the bundle — is a pairing nothing announced.
 //
@@ -6446,6 +6532,7 @@ var fugaroGrantAccountIDs = []string{
 	BuildIdentityAccountID, CatalogCheckAccountID, ReportsAccountID,
 	HistoryAccountID, LicenceAccountID, MCPServerAccountID, IntakeAccountID,
 	OrchestratorAccountID, VoiceAccountID, MobileAccountID,
+	PersonOperatorAccountID, PersonViewerAccountID,
 	DeviceSignerAccountID, DeployerAccountID,
 	WorkspaceServiceAccountID, WorkspaceIAMAccountID,
 	ProfileJobAccountID,

@@ -2495,7 +2495,7 @@ type policyMigrateStage struct {
 func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
 	if !s.docChecked {
 		s.docChecked = true
-		res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{DryRun: true})
+		res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{DryRun: true, ConvergeRead: s.e.r.convergeRead, RosterUnread: s.e.r.rosterUnread})
 		s.docPending = res.Pending || err == nil && s.plannedOnMerge && mergedEnginesDoc(s.e.lc, res.Merged) != nil
 		// An address this machine does not hold yet is the installation stage's to
 		// write first, so only one it holds says how the publish will end.
@@ -2509,7 +2509,8 @@ func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
 // publishDocument publishes the project document ahead of the node (R14),
 // and says in one line when a coding agent's session cannot (D4103).
 func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) {
-	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), s.e.lc, projectPublishOptions{Warn: s.e.r.warn, Out: s.e.r.w, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead})
+	before, _ := s.e.lc.Marshal()
+	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), s.e.lc, projectPublishOptions{Warn: s.e.r.warn, Out: s.e.r.w, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead, RosterUnread: s.e.r.rosterUnread})
 	if err != nil {
 		return false, err
 	}
@@ -2523,6 +2524,9 @@ func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) 
 		fmt.Fprintf(s.e.r.stageDetail(), "published the project config to %s/%s\n", s.e.lc.BucketURL(), infra.ProjectConfigObject)
 	}
 	s.docChecked = false
+	if after, _ := s.e.lc.Marshal(); projectKeysMoved(before, after) {
+		s.forget()
+	}
 	s.takeMergedEngines(res.Merged)
 	// A plan that read another answer from the dry run is made again.
 	if noMerge := res.Merged == nil && res.AgentMarker == ""; noMerge != s.noMerge {
@@ -2689,7 +2693,7 @@ func (s *policyMigrateStage) mergedBeforePublish(ctx context.Context) []byte {
 // publish will return none: a conflict or a failed read is not that answer.
 func (s *policyMigrateStage) dryPublish(ctx context.Context) (merged []byte, none bool) {
 	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), s.e.lc, projectPublishOptions{
-		DryRun: true, Out: io.Discard, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead})
+		DryRun: true, Out: io.Discard, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead, RosterUnread: s.e.r.rosterUnread})
 	if err != nil {
 		return nil, false
 	}
@@ -3417,7 +3421,7 @@ func (e *initEngine) createDefaultJobShapes(ctx context.Context) {
 		r.withheld(
 			withheldLine("no default job shape written: this config cannot compose ",
 				jobShapeNames(created),
-				fmt.Sprintf("; a later %s writes it once fixed", selfCommand()+" update")),
+				"; the log says why"),
 			fmt.Sprintf("no default job shape was written (%s): %s",
 				defaultJobShapeNames(created), oneLineCLI(err.Error())))
 		return
@@ -3527,7 +3531,7 @@ func (e *initEngine) writeDefaultCatalogEntryAt(ctx context.Context, again bool)
 	p, _, err := r.policyMemo().read(ctx, e.lc)
 	if err != nil && !olderPolicyNode(err) {
 		e.withholdDefaultCatalogEntry(
-			fmt.Sprintf("no default catalog entry written: the project's policy could not be read; a later %s retries", selfCommand()+" update"),
+			"no default catalog entry written: the project's policy could not be read; the log says why",
 			fmt.Sprintf("the project's published policy could not be read (%s)", oneLineCLI(policyReadErr(err).Error())))
 		return
 	}
@@ -3564,8 +3568,8 @@ func (e *initEngine) writeDefaultCatalogEntryAt(ctx context.Context, again bool)
 	if slices.ContainsFunc(catalogEntries(cat), func(x config.Entry) bool { return x.Name == entry.Name }) {
 		e.withholdDefaultCatalogEntry(
 			fmt.Sprintf("no default catalog entry written: the catalog already has an entry named %s; mark the entry you want as the default", entry.Name),
-			fmt.Sprintf("this project's catalog already has an entry named %s, and an entry of the operator's is never written over: mark the entry you want as the default in the project config, or rename that one, and a later %s writes this entry",
-				entry.Name, selfCommand()+" update"))
+			fmt.Sprintf("this project's catalog already has an entry named %s, and an entry of the operator's is never written over: mark the entry you want as the default in the project config, or rename that one",
+				entry.Name))
 		return
 	}
 	if line, why := e.defaultCatalogEntryRefusal(ctx, cat, entry, p); why != "" {

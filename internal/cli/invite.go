@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
@@ -67,10 +68,11 @@ func newInviteCmd() *cobra.Command {
 	o := &inviteOptions{}
 	cmd := &cobra.Command{
 		Use:   "invite EMAIL",
-		Short: "Invite a person to the project from their phone",
-		Long: `Add a person to the project and print a link to send them. They open it on their
-phone, sign in as that address and accept. The link pairs one phone and lasts 7
-days. It is printed once: Fugaro keeps only a hash of it and sends no mail.
+		Short: "Invite a person to the project",
+		Long: `Add a person to the project and print a link to send them. It signs in one
+computer, with ` + "`fugaro login`" + `, and pairs one phone where phone access is on. It
+works for that address only, for 7 days. It is printed once: Fugaro keeps only a
+hash of it and sends no mail.
 
 --role is required for a person who is not on the project yet. A person who is
 keeps their role unless --role names another. The change is the one
@@ -96,8 +98,8 @@ func newInviteLsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List the open invitations",
-		Long: `List the invitations an admin issued that nobody has used and that have not
-expired: the address, their role now, the expiry and who issued it. A link is
+		Long: `List the invitations an admin issued that still admit a phone or a computer and
+have not expired: the address, their role now, the expiry and who issued it. A link is
 never shown again: invite the person again for a new one.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runInviteLs(cmd, o) },
@@ -111,10 +113,11 @@ func newInviteCancelCmd() *cobra.Command {
 	o := &inviteOptions{}
 	cmd := &cobra.Command{
 		Use:   "cancel EMAIL",
-		Short: "Void a person's unused invitation",
-		Long: `Void the invitation an admin issued to a person. It also takes their role at
-project scope away if the invitation is what added them and no phone of theirs
-has ever paired. To remove a person who has paired, run ` + "`fugaro user revoke`" + `.
+		Short: "Void a person's invitation",
+		Long: `Void the invitation an admin issued to a person, or what is left of it once their
+phone or their computer has used it. It also takes their role at
+project scope away if the invitation is what added them and no phone or computer
+of theirs has ever joined. To remove a person who has, run ` + "`fugaro user revoke`" + `.
 
 An agent session is refused: a person runs it at their own terminal.`,
 		Args: cobra.ExactArgs(1),
@@ -171,14 +174,43 @@ func inviteMobileOn(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) e
 	if !s.on() {
 		return errMobileOff(lc)
 	}
+	return inviteServed(ctx, lc, db, s)
+}
+
+// inviteServed refuses while the service is not running or has no policy to judge by.
+func inviteServed(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, s mobileSwitch) error {
 	if !s.serving {
 		return errMobileNotRunning(lc)
 	}
 	_, published, _, err := readPolicyNode(ctx, db, lc)
 	if err == nil && !published {
-		err = userErr("%s has no published policy, so no phone can join: run `fugaro project policy publish`", safetext.Field(lc.Name))
+		err = userErr("%s has no published policy, so nobody can join: run `fugaro project policy publish`", safetext.Field(lc.Name))
 	}
 	return err
+}
+
+// inviteAdmitsBoth is inviteAdmits' answer where phones are on.
+const inviteAdmitsBoth = "one computer and one phone"
+
+// inviteAdmits refuses while the link would admit neither a phone nor a computer, and
+// says which it admits.
+func inviteAdmits(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) (admits string, err error) {
+	s, err := readMobileSwitch(ctx, db)
+	if err != nil {
+		return "", dbErr(lc, err, false)
+	}
+	switch {
+	case s.on() && s.signIn:
+		admits = inviteAdmitsBoth
+	case s.on():
+		// A service no update has published for computers yet.
+		admits = "one phone"
+	case s.signIn:
+		admits = "one computer (phone access is off)"
+	default:
+		return "", errMobileNotRunning(lc)
+	}
+	return admits, inviteServed(ctx, lc, db, s)
 }
 
 func errMobileNotRunning(lc *localcfg.Config) error {
@@ -186,14 +218,14 @@ func errMobileNotRunning(lc *localcfg.Config) error {
 }
 
 func errMobileOff(lc *localcfg.Config) error {
-	return userErr("phone access is off for %s: run `fugaro settings set %s true`, then `fugaro update`", safetext.Field(lc.Name), mobileEnabledKey)
+	return userErr("phone access is off for %s: run `fugaro settings set %s true`", safetext.Field(lc.Name), mobileEnabledKey)
 }
 
 // inviteCaller is who is running this and the roster they are judged against.
 // A caller neither the roster nor this machine's budget admins place is let
 // through, as `user grant` does: their database write is the answer.
 func inviteCaller(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) (caller string, grants []accesslib.Grant, err error) {
-	caller, err = userCallerLookup(ctx)
+	caller, err = callerOf(ctx, lc, userCallerLookup)
 	if err != nil {
 		return "", nil, userErr("nothing was written: the credential does not say who you are: %v. Run gcloud auth application-default login", err)
 	}
@@ -229,80 +261,100 @@ func inviteRosterPerson(grants []accesslib.Grant, email string) (spelled string,
 }
 
 func runInvite(cmd *cobra.Command, o *inviteOptions, typed string) error {
-	ctx := cmd.Context()
 	if err := inviteAgentRefusal(cmd, o, "invite", typed); err != nil {
 		return err
 	}
-	email, err := inviteAddress(typed)
+	made, admits, err := makeInvite(cmd, o, typed)
 	if err != nil {
 		return err
+	}
+	out := cmd.OutOrStdout()
+	if o.asJSON {
+		return json.NewEncoder(out).Encode(made)
+	}
+	fmt.Fprintf(out, "invited %s as %s, until %s\n", made.Email, made.Role, made.ExpiresAt.Format(time.RFC3339))
+	if made.Replaced {
+		fmt.Fprintln(out, inviteReplacedText)
+	}
+	_, err = fmt.Fprintf(out, "send them this link, shown only now; it signs in %s as %s:\n%s\n", admits, made.Email, made.Link)
+	return err
+}
+
+// makeInvite writes an invitation and answers it with what its link admits. Its
+// caller has refused an agent's session, and is the only one to print the link.
+func makeInvite(cmd *cobra.Command, o *inviteOptions, typed string) (made inviteDocument, admits string, err error) {
+	ctx := cmd.Context()
+	email, err := inviteAddress(typed)
+	if err != nil {
+		return made, "", err
 	}
 	var want accesslib.Role
 	if cmd.Flags().Changed("role") {
 		if want, err = userPairRole(o.role); err != nil {
-			return err
+			return made, "", err
 		}
 	}
 	sel, lc, db, err := inviteOpen(cmd, o)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 
 	// Everything the link needs comes before the first write, so a project that
 	// cannot be paired with adds nobody.
-	if err := inviteMobileOn(ctx, lc, db); err != nil {
-		return err
+	admits, err = inviteAdmits(ctx, lc, db)
+	if err != nil {
+		return made, "", err
 	}
 	endpoint, err := pairMobileEndpoint(lc)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	consumerKey, err := pairConsumerKey(ctx, lc, db)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	caller, grants, err := inviteCaller(ctx, lc, db)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	email, role, known, err := inviteRosterPerson(grants, email)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	key, err := pairAddressNodeKey(email)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	nonce, err := pairInviteNonce()
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	link, err := mobilesession.InviteLink{
 		ProjectID: lc.Name, Endpoint: endpoint, Email: email, Nonce: nonce,
 		ConsumerKeyFingerprint: pairConsumerKeyFingerprint(consumerKey),
 	}.URL()
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	if want == accesslib.RoleNone && role == accesslib.RoleNone {
-		return userErr("nothing was written: %s has no role at project scope: add --role viewer, operator or admin", email)
+		return made, "", userErr("nothing was written: %s has no role at project scope: add --role viewer, operator or admin", email)
 	}
 	added, changed := false, want != accesslib.RoleNone && want != role
 	if changed {
 		// The two questions `user grant` asks before it writes: whether this
 		// machine can tell an unmigrated roster, and whether a workspace owns it.
 		if err := userLocalConfig(sel, lc); err != nil {
-			return err
+			return made, "", err
 		}
 		if err := installationMemberRefusal(ctx, lc, "written", installationMemberDoor("grant")); err != nil {
-			return err
+			return made, "", err
 		}
 		notes := cmd.OutOrStdout()
 		if o.asJSON {
 			notes = cmd.ErrOrStderr()
 		}
-		if err := userPairWrite(ctx, notes, lc, db, "user:"+email, want, accesslib.Scope{Kind: accesslib.ScopeProject}, true, selectionArg(cmd, o.cloudOptions)); err != nil {
-			return err
+		if err := userPairWrite(ctx, notes, lc, db, "user:"+email, want, accesslib.Scope{Kind: accesslib.ScopeProject}, true, selectionArg(cmd, o.cloudOptions), true); err != nil {
+			return made, "", err
 		}
 		added = !known
 		role = want
@@ -317,28 +369,19 @@ func runInvite(cmd *cobra.Command, o *inviteOptions, typed string) error {
 	if err != nil {
 		again := fmt.Sprintf("`%s invite %s`", selfCommand(), shellword.Quote(email))
 		if !changed {
-			return remote(fmt.Errorf("no invitation was written for %s: %w; run %s again", email, err, again))
+			return made, "", remote(fmt.Errorf("no invitation was written for %s: %w; run %s again", email, err, again))
 		}
 		undo := ""
 		if added {
 			undo = fmt.Sprintf(", or %s to undo it", inviteRevokeLine("user:"+email, role))
 		}
-		return remote(fmt.Errorf("%s is on the project as %s but has no invitation: %w; run %s again%s", email, role, err, again, undo))
+		return made, "", remote(fmt.Errorf("%s is on the project as %s but has no invitation: %w; run %s again%s", email, role, err, again, undo))
 	}
 
-	if o.asJSON {
-		return json.NewEncoder(cmd.OutOrStdout()).Encode(inviteDocument{
-			Version: 1, Project: lc.Name, Email: email, Role: role, Link: link,
-			ExpiresAt: expires, Replaced: replaced, Added: added,
-		})
-	}
-	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "invited %s as %s, until %s\n", email, role, expires.Format(time.RFC3339))
-	if replaced {
-		fmt.Fprintln(out, inviteReplacedText)
-	}
-	_, err = fmt.Fprintf(out, "send them this link, shown only now; it pairs one phone signed in as %s:\n%s\n", email, link)
-	return err
+	return inviteDocument{
+		Version: 1, Project: lc.Name, Email: email, Role: role, Link: link,
+		ExpiresAt: expires, Replaced: replaced, Added: added,
+	}, admits, nil
 }
 
 const inviteReplacedText = "their earlier invitation no longer works"
@@ -363,9 +406,9 @@ func inviteIssue(ctx context.Context, db *rtdb.Client, key string, invite mobile
 			return false, err
 		}
 		next := invite
-		// A used invitation is the proof that a phone has paired, and it goes with
+		// A used invitation is the proof that the person has joined, and it goes with
 		// this write, so what it would have undone goes too.
-		next.Added = invite.Added || held.Added && held.UsedBy == ""
+		next.Added = invite.Added || held.Added && !inviteUsed(held)
 		err = db.PutIfMatch(ctx, path, etag, next)
 		if errors.Is(err, rtdb.ErrPrecondition) {
 			continue
@@ -391,8 +434,15 @@ func inviteDecode(raw json.RawMessage) mobilesession.Invite {
 	return held
 }
 
+// inviteUsed is an invitation a phone or a computer of the person has used.
+func inviteUsed(i mobilesession.Invite) bool { return i.UsedBy != "" || i.ComputerUsedBy != "" }
+
+// inviteSpent is an invitation that admits nothing more: it takes one phone and one
+// computer.
+func inviteSpent(i mobilesession.Invite) bool { return i.UsedBy != "" && i.ComputerUsedBy != "" }
+
 func inviteIsOpen(i mobilesession.Invite, now time.Time) bool {
-	return i.V == mobilesession.InviteVersion && i.UsedBy == "" && now.Before(i.ExpiresAt)
+	return i.V == mobilesession.InviteVersion && !inviteSpent(i) && now.Before(i.ExpiresAt)
 }
 
 func runInviteLs(cmd *cobra.Command, o *inviteOptions) error {
@@ -482,8 +532,8 @@ func runInviteCancel(cmd *cobra.Command, o *inviteOptions, typed string) error {
 		return nil
 	}
 
-	// The link is void before anybody asks whether a phone has paired, so no
-	// phone can pair with it after the answer.
+	// The link is void before anybody asks whether the person has joined, so nothing
+	// can join with it after the answer.
 	node, err := accesslib.Read(ctx, db)
 	if err != nil {
 		return inviteStays(email, role, dbErr(lc, err, false))
@@ -495,18 +545,20 @@ func runInviteCancel(cmd *cobra.Command, o *inviteOptions, typed string) error {
 	if role == accesslib.RoleNone {
 		return nil
 	}
-	paired, err := inviteEverPaired(ctx, lc, db, key, email)
-	if err != nil {
-		return inviteStays(email, role, err)
+	joined := inviteUsed(held)
+	if !joined {
+		if joined, err = inviteEverPaired(ctx, lc, db, key, email); err != nil {
+			return inviteStays(email, role, err)
+		}
 	}
-	if paired {
-		_, err := fmt.Fprintf(out, "%s may have paired a phone, so they stay on the project%s\n", email, inviteRemove(email, role))
+	if joined {
+		_, err := fmt.Fprintf(out, "%s may have joined already, so they stay on the project%s\n", email, inviteRemove(email, role))
 		return err
 	}
 	if err := installationMemberRefusal(ctx, lc, "removed", installationMemberDoor("revoke")); err != nil {
 		return inviteStays(email, accesslib.RoleNone, err)
 	}
-	if err := userPairWrite(ctx, out, lc, db, "user:"+email, role, accesslib.Scope{Kind: accesslib.ScopeProject}, false, ""); err != nil {
+	if err := userPairWrite(ctx, out, lc, db, "user:"+email, role, accesslib.Scope{Kind: accesslib.ScopeProject}, false, "", false); err != nil {
 		remove := inviteRemove(email, role)
 		if strings.HasSuffix(err.Error(), userMobileRevokeAgain) {
 			// They are off the roster, so a revoke would find nothing to take away.
@@ -542,8 +594,8 @@ func inviteVoid(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, key, 
 			return held, dbErr(lc, err, false)
 		case held.V == 0:
 			return held, userErr("nothing was cancelled: %s has no invitation; `%s invite ls` lists the open ones", email, selfCommand())
-		case held.UsedBy != "":
-			return held, userErr("nothing was cancelled: a phone of %s has already used it%s", email, inviteRemove(email, role))
+		case inviteSpent(held):
+			return held, userErr("nothing was cancelled: a phone and a computer of %s have already used it%s", email, inviteRemove(email, role))
 		}
 		err = db.PutIfMatch(ctx, path, etag, nil)
 		if errors.Is(err, rtdb.ErrPrecondition) {
@@ -557,10 +609,11 @@ func inviteVoid(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, key, 
 	return mobilesession.Invite{}, userErr("nothing was cancelled: the invitation of %s kept changing; run this again", email)
 }
 
-// inviteEverPaired reports whether a phone of this person has paired, from their
-// devices, the mark on their own code and the sign-in on their member record; the
-// admin's slot was judged when it was voided. The record outlives a phone that was
-// disconnected and a code that was replaced. A pairing that failed can leave it too,
+// inviteEverPaired reports whether a phone or a computer of this person has joined,
+// from their devices and computers, the mark on their own code, the sign-in on their
+// member records and an admin's disconnect; the admin's slot was judged when it was
+// voided. A record outlives a phone that was disconnected and a code that was
+// replaced. A pairing that failed can leave it too,
 // and that person stays. Anything unreadable counts as paired, because the answer
 // decides whether the person is removed.
 func inviteEverPaired(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, key, email string) (bool, error) {
@@ -569,7 +622,7 @@ func inviteEverPaired(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 	if err != nil {
 		return false, dbErr(lc, err, false)
 	}
-	if own := inviteDecode(self); found && (own.V == 0 || own.UsedBy != "") {
+	if own := inviteDecode(self); found && (own.V == 0 || inviteUsed(own)) {
 		return true, nil
 	}
 	var record struct{ Provider, Sub string }
@@ -579,10 +632,27 @@ func inviteEverPaired(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 	if record.Provider != "" || record.Sub != "" {
 		return true, nil
 	}
+	for _, pathOf := range []func(string) (string, error){computersession.MemberPath, computersession.ClosedPath, mobilesession.RestoreClosedPath} {
+		path, err := pathOf(email)
+		if err != nil {
+			return false, err
+		}
+		var node json.RawMessage
+		if found, err := db.Get(ctx, path, &node); err != nil {
+			return false, dbErr(lc, err, false)
+		} else if found {
+			return true, nil
+		}
+	}
 	rows, err := pairListDevices(ctx, lc, db)
 	if err != nil {
 		return false, err
 	}
+	computers, err := pairListComputers(ctx, lc, db)
+	if err != nil {
+		return false, err
+	}
+	rows = append(rows, computers...)
 	return slices.ContainsFunc(rows, func(r pairDeviceRow) bool {
 		address, err := mobileauth.NormalizeEmail(r.Email)
 		return err != nil || accesslib.SameAddress(address, email)

@@ -212,7 +212,7 @@ granted by hand stays.
 `
 	}
 	return `
-Revoking operator or admin at project scope, or a person's last pair, also takes
+Revoking a role at project scope, or a person's last pair, also takes
 their IAM roles on the installation's project at once, which needs a project
 Owner. Only roles Fugaro grants are taken: one granted by hand, such as
 roles/owner, stays and is named, and a role held through a group stays.
@@ -308,7 +308,7 @@ func userPair(cmd *cobra.Command, o *userGrantOptions, arg string, grant bool) e
 	if err := requireOwnBudgetDB(ctx, lc, db, "nothing was "+pairPast(grant)); err != nil {
 		return err
 	}
-	return userPairWrite(ctx, cmd.OutOrStdout(), lc, db, member, role, scope, grant, selectionArg(cmd, o.cloudOptions))
+	return userPairWrite(ctx, cmd.OutOrStdout(), lc, db, member, role, scope, grant, selectionArg(cmd, o.cloudOptions), false)
 }
 
 // holderCommand is the command a person has to run instead of the agent: the
@@ -410,8 +410,10 @@ func scopeNames() string {
 
 // userPairWrite reads the node, judges the change against that read, and writes
 // conditionally on its ETag, re-judging from a fresh read on a mismatch (F23).
-func userPairWrite(ctx context.Context, out io.Writer, lc *localcfg.Config, db *rtdb.Client, member string, role accesslib.Role, scope accesslib.Scope, grant bool, words string) error {
-	caller, err := userCallerLookup(ctx)
+// words are the --project or --config the next commands carry, and invited says the
+// caller prints the person's link itself.
+func userPairWrite(ctx context.Context, out io.Writer, lc *localcfg.Config, db *rtdb.Client, member string, role accesslib.Role, scope accesslib.Scope, grant bool, words string, invited bool) error {
+	caller, err := callerOf(ctx, lc, userCallerLookup)
 	if err != nil {
 		return userErr("this command decides what you may change from the credential it is using, and it could not read who that credential belongs to: %v. The caller is the credential and never the local config's `user:` key or git config user.email (finding F21): sign in with gcloud auth application-default login and run this again", err)
 	}
@@ -483,7 +485,7 @@ func userPairWrite(ctx context.Context, out io.Writer, lc *localcfg.Config, db *
 			// The change's own line first, then the mobile act: the write has
 			// landed, and a removal that could not complete is a second fact
 			// about a revoke that happened rather than a reason to print nothing.
-			if err := userPairDone(out, lc, member, role, scope, grant, words); err != nil {
+			if err := userPairDone(ctx, out, lc, next, member, role, scope, grant, words, invited); err != nil {
 				return err
 			}
 			if grant {
@@ -507,14 +509,13 @@ func userPairWrite(ctx context.Context, out io.Writer, lc *localcfg.Config, db *
 
 // userPairTakesIAM reports whether this change takes a role away from the
 // member, which is the change whose reachable IAM the command revokes itself
-// (DG5, D3454): a revoke of a role that carries IAM, which is operator or admin
-// at project scope (deriveAccess), or of the member's last grant, or a grant that
+// (DG5, D3454): a revoke of a role at project scope, the ones an update
+// derives IAM from (deriveAccess), or of the member's last grant, or a grant that
 // LOWERS the role they hold at project scope. A grant that raises a role, fills a
 // scope they held nothing at, or lowers a repository role takes no IAM away.
 func userPairTakesIAM(held, next []accesslib.Grant, member string, role accesslib.Role, scope accesslib.Scope, grant bool) bool {
 	if !grant {
-		carriesIAM := scope.Kind == accesslib.ScopeProject && role.AtLeast(accesslib.RoleOperator)
-		return carriesIAM || len(userGrantsOf(next, member)) == 0
+		return scope.Kind == accesslib.ScopeProject || len(userGrantsOf(next, member)) == 0
 	}
 	old, replacing := userGrantAt(held, member, scope)
 	return replacing && scope.Kind == accesslib.ScopeProject && !role.AtLeast(old.Role)
@@ -863,18 +864,27 @@ func userPairNoSuchPair(grants []accesslib.Grant, member string, role accesslib.
 // writes: the scope as ParseScope stores it, so a person who typed a ".git"
 // suffix or an upper-case owner sees the spelling the resolver reads back
 // (F17.4).
-func userPairDone(out io.Writer, lc *localcfg.Config, member string, role accesslib.Role, scope accesslib.Scope, grant bool, words string) error {
+func userPairDone(ctx context.Context, out io.Writer, lc *localcfg.Config, next []accesslib.Grant, member string, role accesslib.Role, scope accesslib.Scope, grant bool, words string, invited bool) error {
 	if !grant {
 		fmt.Fprintf(out, "%s no longer holds %s at %s in project %s's grants node. The installation's IAM lists are derived from the node: run fugaro update (an implicit admin's task) for the change to reach them\n",
 			safetext.Field(member), role, safetext.Field(scope.String()), safetext.Field(lc.Name))
 		return nil
 	}
-	if scope.Kind == accesslib.ScopeProject && role.AtLeast(accesslib.RoleOperator) {
+	if scope.Kind == accesslib.ScopeProject && role != accesslib.RoleAdmin {
+		// No answer is no yes: the lines below name the update that grants access.
+		if works, err := signInWorks(ctx, lc); err == nil && works {
+			printSignInNext(out, member, string(role), lc.Name, words, invited)
+			return nil
+		}
+	}
+	if scope.Kind == accesslib.ScopeProject {
 		printOnboardingNext(out, member, string(role), lc.Name, words)
 		return nil
 	}
-	fmt.Fprintf(out, "%s now holds %s at %q in project %s's grants node. The installation's IAM lists are derived from the node: run fugaro update (an implicit admin's task) for the change to reach them\n",
-		safetext.Field(member), role, scope.String(), safetext.Field(lc.Name))
+	fmt.Fprintf(out, "%s now holds %s at %q in project %s.\n", safetext.Field(member), role, scope.String(), safetext.Field(lc.Name))
+	if len(projectRoles(userGrantsOf(next, member))) == 0 {
+		fmt.Fprintln(out, "This role gives no cloud access: only a project-wide role does.")
+	}
 	return nil
 }
 
@@ -932,6 +942,9 @@ func userMobileRemoval(ctx context.Context, out io.Writer, lc *localcfg.Config, 
 	}
 	if n := len(removal.Devices); n > 0 {
 		gone = append(gone, fmt.Sprintf("%d paired device(s) (%s) with their refresh families", n, safetext.FieldListLine(removal.Devices)))
+	}
+	if n := len(removal.Computers); n > 0 {
+		gone = append(gone, fmt.Sprintf("%d signed-in computer(s)", n))
 	}
 	if removal.Invited {
 		gone = append(gone, "their invitations")

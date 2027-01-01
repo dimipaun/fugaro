@@ -670,6 +670,7 @@ variable "credentials_service" {
     roster_service_accounts = optional(list(string), [])
     implicit_admins         = optional(list(string), [])
     batch_on                = optional(bool, false)
+    attempt                 = optional(number)
   })
   default = null
 
@@ -780,8 +781,8 @@ variable "mobile_service_held" {
   default     = null
 
   validation {
-    condition     = alltrue([for part in coalesce(var.mobile_service_held, []) : contains(["account", "database", "service", "public", "ring", "key", "role"], part)])
-    error_message = "mobile_service_held names account, database, service, public, ring, key and role only."
+    condition     = alltrue([for part in coalesce(var.mobile_service_held, []) : contains(["account", "service", "public", "ring", "key", "role"], part)])
+    error_message = "mobile_service_held names account, service, public, ring, key and role only."
   }
 }
 
@@ -797,9 +798,18 @@ variable "mobile_service_config" {
       repo     = string
       workflow = string
     }))
-    implicit_admins = optional(list(string), [])
+    implicit_admins  = optional(list(string), [])
+    firebase_api_key = optional(string)
+    attempt          = optional(number)
   })
   default = null
+}
+
+variable "mobile_database_kept" {
+  description = "Whether the public mobile service's account keeps the database role an earlier release gave it. `fugaro update` sets it only while the state holds that binding and the service has not reached the database with its own token."
+  type        = bool
+  default     = false
+  nullable    = false
 }
 
 variable "intake" {
@@ -810,6 +820,7 @@ variable "intake" {
     image      = string
     url        = optional(string)
     people     = optional(list(string), [])
+    attempt    = optional(number)
   })
   default = null
 
@@ -834,6 +845,7 @@ variable "voice_service" {
     account_id = string
     service    = string
     image      = string
+    attempt    = optional(number)
   })
   default = null
 
@@ -878,6 +890,7 @@ variable "orchestrator" {
     rtdb_url          = string
     scheduler_job     = string
     scheduler_region  = string
+    attempt           = optional(number)
   })
   default = null
 

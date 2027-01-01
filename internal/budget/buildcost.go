@@ -15,6 +15,8 @@ import (
 	"golang.org/x/oauth2/google"
 	cloudbilling "google.golang.org/api/cloudbilling/v1"
 	"google.golang.org/api/option"
+
+	"github.com/dimipaun/fugaro/internal/googlecred"
 )
 
 // The image-build estimator (D1543, D1550): what one Cloud Build submission
@@ -373,7 +375,12 @@ func ReadBuildCatalog(ctx context.Context, project string, c CatalogCreds) (Pric
 		}
 		opts = append(opts, option.WithHTTPClient(hc))
 	}
-	if cc.QuotaProject != "" {
+	var session []option.ClientOption
+	if c.HTTPClient == nil && !c.NoAuth && !cc.Explicit {
+		session = googlecred.ClientOptions(project)
+	}
+	opts = append(opts, session...)
+	if cc.QuotaProject != "" && session == nil {
 		opts = append(opts, option.WithQuotaProject(cc.QuotaProject))
 	}
 	svc, err := cloudbilling.NewService(ctx, opts...)

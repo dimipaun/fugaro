@@ -86,6 +86,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/personsession"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -142,6 +143,9 @@ func verifyInstallationServiceAddress(ctx context.Context, lc *localcfg.Config, 
 		// input and the region comes from the shared config, so this answer is
 		// one a bucket writer can produce for a service that is not theirs.
 		return userErr(serviceFenceAbsent, safetext.Field(hostOf(named)), infra.CredentialsServiceName, safetext.Field(absent.region))
+	case errors.Is(err, personsession.ErrSignInAgain):
+		// Not an outage: a pass here would hold for a gcloud token as well.
+		return userErr("%w", errSignInAgain)
 	case err != nil:
 		fmt.Fprintf(errw, serviceFenceUnread+"\n", oneLineCLI(err.Error()))
 		return nil
@@ -174,6 +178,9 @@ type sharedAddress struct {
 var (
 	sharedAddressesMu sync.Mutex
 	sharedAddresses   = map[string]*sharedAddress{}
+	// localAddresses is which GCP project's own config on this machine, served by
+	// the daemon, names each host: "" where two do.
+	localAddresses map[string]string
 )
 
 // newSharedAddress puts lc, a published config, in sharedAddresses. Its check's
@@ -214,7 +221,17 @@ func (a *sharedAddress) list(over func(was *sharedAddress) bool) {
 // serves several projects uses it. A refusal is lc's own: listed, it would stop
 // the project whose service that is, so it replaces only an earlier check of the
 // same installation, whose running loop must not go on sending there.
+//
+// An address that a project set up here names is refused before the check, whose
+// answer may be unreadable: listed, it could later refuse that project.
 func checkPublishedAddress(ctx context.Context, lc *localcfg.Config, errw func() io.Writer) error {
+	named := configuredCredentialsServiceURL(lc)
+	sharedAddressesMu.Lock()
+	owner, local := localAddresses[addressHost(named)]
+	sharedAddressesMu.Unlock()
+	if named != "" && local && owner != lc.GCPProject {
+		return userErr("the shared config names %s, which another project on this machine names as its own", safetext.Field(hostOf(named)))
+	}
 	a := unlistedAddress(lc, errw)
 	err := a.check(ctx)
 	a.list(func(was *sharedAddress) bool {
@@ -327,7 +344,7 @@ func checkRecordedAddress(ctx context.Context, lc *localcfg.Config, doc []byte, 
 	if note.Len() != 0 {
 		warn(strings.TrimPrefix(strings.TrimSpace(note.String()), serviceFenceNote))
 	}
-	if err != nil && fix != nil {
+	if err != nil && fix != nil && !errors.Is(err, personsession.ErrSignInAgain) {
 		return userErr("%s; %s", strings.TrimSuffix(err.Error(), serviceFenceCause), fix())
 	}
 	return err
@@ -378,6 +395,9 @@ func installationCredentialsServiceURI(ctx context.Context, lc *localcfg.Config)
 		var ge *googleapi.Error
 		if errors.As(err, &ge) && (ge.Code == http.StatusNotFound || ge.Code == http.StatusBadRequest) {
 			return "", &serviceAbsentError{project: lc.GCPProject, region: lc.Region}
+		}
+		if errors.Is(err, personsession.ErrSignInAgain) {
+			return "", err
 		}
 		return "", fmt.Errorf("the read of it failed (%s)", oneLineCLI(err.Error()))
 	}

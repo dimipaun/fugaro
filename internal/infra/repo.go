@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	storage "google.golang.org/api/storage/v1"
 
@@ -198,14 +199,14 @@ func eachInstallationState(ctx context.Context, c *Clients, stateBucket string, 
 	return nil
 }
 
-// StateExists reports whether the state bucket holds any object under the
-// root's state prefix (StatePrefixInstallation, StatePrefixFirebase).
-// Read-only.
+// StateExists reports whether the state bucket holds a state object under the
+// root's state prefix (StatePrefixInstallation, StatePrefixFirebase); a lock an
+// apply left behind is not one (isState). Read-only.
 func StateExists(ctx context.Context, c *Clients, stateBucket, statePrefix string) (bool, error) {
 	found := false
 	prefix := statePrefix + "/"
 	err := c.Storage.Objects.List(stateBucket).Prefix(prefix).Pages(ctx, func(o *storage.Objects) error {
-		if len(o.Items) > 0 {
+		if slices.ContainsFunc(o.Items, func(it *storage.Object) bool { return isState(it.Name) }) {
 			found = true
 			return errFound
 		}
@@ -215,6 +216,21 @@ func StateExists(ctx context.Context, c *Clients, stateBucket, statePrefix strin
 		return false, fmt.Errorf("listing gs://%s/%s: %w", stateBucket, prefix, err)
 	}
 	return found, nil
+}
+
+// StateLock is the lock object on the root's state, "" for none: a command holds it,
+// or one that died left it, and terraform refuses to plan that root meanwhile.
+// Read-only.
+func StateLock(ctx context.Context, c *Clients, stateBucket, statePrefix string) (string, error) {
+	name := statePrefix + "/default.tflock"
+	_, err := c.Storage.Objects.Get(stateBucket, name).Context(ctx).Do()
+	switch {
+	case notFound(err):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("reading gs://%s/%s: %w", stateBucket, name, err)
+	}
+	return name, nil
 }
 
 // RepoStateObjects are the repository's state objects in the state
@@ -412,6 +428,20 @@ func GitCredFix(bin, logical string, quote func(string) string) string {
 	return ""
 }
 
+// ClaudeTokenFix is the command that stores a Claude account's token, which runs
+// read from the credentials bundle and `secrets set` refuses; "" for any other
+// name. The default account cannot be added by name, so its fix is a new one.
+func ClaudeTokenFix(bin, logical string, quote func(string) string) string {
+	if !config.ClaudeOAuthSecret(logical) {
+		return ""
+	}
+	account := "NAME"
+	if named := strings.TrimPrefix(logical, config.ClaudeOAuthTokenPrefix); named != logical && named != "" {
+		account = quote(named)
+	}
+	return bin + " accounts add " + account + " --shared"
+}
+
 // SecretFix is the one place that says where a missing logical secret's copy
 // should be stored: project-wide when the installation's local config lets
 // this repository use one (spec.ProjectSecretCandidates, ProjectSecretCandidate's
@@ -442,6 +472,9 @@ func GitCredFix(bin, logical string, quote func(string) string) string {
 // stores the value in the container that decision picks.
 func SecretFix(spec RepoSpec, logical, bin, door string, quote func(string) string) string {
 	if fix := GitCredFix(bin, logical, quote); fix != "" {
+		return fix
+	}
+	if fix := ClaudeTokenFix(bin, logical, quote); fix != "" {
 		return fix
 	}
 	if _, ok := spec.ProjectSecretCandidates[logical]; ok {
@@ -559,7 +592,7 @@ func SecretCommands(spec RepoSpec, versions map[string]bool, bin, door string, q
 		switch {
 		case GitCredFix(bin, logical, quote) != "":
 			st.Commands = []string{set}
-		case logical == config.ClaudeOAuthToken:
+		case config.ClaudeOAuthSecret(logical):
 			st.Commands = []string{"claude setup-token", set}
 		default:
 			st.Commands = []string{set + " < PATH-TO-THE-VALUE-FILE"}

@@ -222,7 +222,7 @@ func TestAProjectRevokeTakesIAMWhateverElseIsHeld(t *testing.T) {
 	}{
 		{accesslib.RoleOperator, "project", 0},
 		{accesslib.RoleAdmin, "project", 0},
-		{accesslib.RoleViewer, "project", 1},
+		{accesslib.RoleViewer, "project", 0},
 		{accesslib.RoleOperator, repo, 1},
 		{accesslib.RoleOperator, "all-repos", 1},
 	} {

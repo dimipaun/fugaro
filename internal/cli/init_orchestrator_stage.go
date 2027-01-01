@@ -63,7 +63,7 @@ func unitStepNoPerson(door unitDoor) string {
 	if door == unitDoorUpdate {
 		by = "run " + selfCommand() + " update at your own terminal to install it"
 	}
-	return "the login unit is written by a run you are watching at your own terminal: this one has nobody at it, so nothing is written (" + by + ")"
+	return "the login unit was not written: this run has nobody at it (" + by + ")"
 }
 
 func (s *orchestratorUnitStage) Check(ctx context.Context) (initflow.Status, error) {
@@ -284,6 +284,9 @@ func unitStepRead(ctx context.Context, e *initEngine, door unitDoor) (service.Un
 		}
 		return service.Unit{}, initflow.Status{}, err
 	}
+	if fix := unitUnmaskFix(u); fix != "" {
+		return u, initflow.Status{State: initflow.Skipped, Detail: "warning: the login unit is masked and was left alone: " + fix}, nil
+	}
 	was, ok, err := unitTextOnDisk(u)
 	if err != nil {
 		return service.Unit{}, initflow.Status{}, err
@@ -318,7 +321,7 @@ func unitStepRead(ctx context.Context, e *initEngine, door unitDoor) (service.Un
 		// An earlier run wrote the file and its load failed (Apply makes it).
 		if door == unitDoorUpdate && initflow.PersonAtTheTerminal(e.r.conditions()) && unitNotLoaded(ctx, u) {
 			return u, unitStepLoadable(ctx, initflow.Status{State: initflow.Todo, Detail: "loads the login unit at " + safetext.Field(u.Path) +
-				": the file is this release's, and " + u.Platform + " does not have it"}), nil
+				": the file is this release's, and " + u.Platform + " is not running it"}), nil
 		}
 		return u, initflow.Status{State: initflow.Done, Detail: "No changes: the login unit at " + safetext.Field(u.Path) +
 			" is this release's template"}, nil
@@ -478,7 +481,7 @@ func unitStepTodo(e *initEngine, door unitDoor, needsPerson bool, detail string)
 
 // unitStepLoadable is st, or a skip where this login has no service manager:
 // a first unit there would be a file nothing reads. A re-render never comes
-// here, so an installed unit's failure stays one.
+// here: the update door writes it, for the next login to load.
 func unitStepLoadable(ctx context.Context, st initflow.Status) initflow.Status {
 	if st.State != initflow.Todo {
 		return st
@@ -489,7 +492,7 @@ func unitStepLoadable(ctx context.Context, st initflow.Status) initflow.Status {
 	return st
 }
 
-// unitNotLoaded is whether the login service says it does not have u; one that
+// unitNotLoaded is whether the login service says it does not run u; one that
 // cannot be asked has not said so.
 func unitNotLoaded(ctx context.Context, u service.Unit) bool {
 	m, err := orchestratorService()
@@ -497,7 +500,7 @@ func unitNotLoaded(ctx context.Context, u service.Unit) bool {
 		return false
 	}
 	st, err := m.Status(ctx, u)
-	return err == nil && !st.Loaded
+	return err == nil && st.NeedsLoad()
 }
 
 // unitAbsentDetail is the one line for a login with no service manager, "" for

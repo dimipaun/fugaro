@@ -490,6 +490,7 @@ func newConfigPullCmd() *cobra.Command {
 		Short: "Merge the published repo settings and project config into this machine's files",
 		Long: "Merge the published documents into this machine's working copies and record the generations " +
 			"they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. " +
+			"A bare --ours still takes the published list of who has access, such as terraform.budget_admins; --ours=KEY keeps yours. " +
 			"With no recorded generation the published repo settings replace the file, which is backed up. " +
 			"A key of this machine's own <project>.local.yaml is never touched.",
 		Args: cobra.NoArgs,
@@ -554,6 +555,11 @@ func newConfigPullCmd() *cobra.Command {
 				if err := s.applyPull(p, cmd.OutOrStdout()); err != nil {
 					return err
 				}
+				if p.published != nil {
+					if err := printKept(cmd.OutOrStdout(), p.published, p.merged); err != nil {
+						return err
+					}
+				}
 			}
 			if len(plan) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "nothing is published yet")
@@ -569,6 +575,8 @@ type pullPlan struct {
 	d      *cfgDoc
 	ours   []byte
 	merged []byte
+	// published is what the bucket holds, where merged may keep some of ours.
+	published []byte
 	// replaces: merged is the published document whole, with none of ours.
 	replaces bool
 }
@@ -634,8 +642,14 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	} else if mine, _, err = withoutBuildAccount(ours); err != nil {
 		return nil, userErr("nothing was pulled: %v", err)
 	}
+	published := theirs
 	if baseGen, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docProject && known && perr == nil {
 		theirs = guardMovedKeys(ctx, s.b, baseGen, base, ours, theirs, s.warnLine)
+	}
+	if d.name == docProject && resolve.All == configmerge.SideOurs {
+		if mine, err = withPublishedAccess(base, mine, theirs, resolve, false, out); err != nil {
+			return nil, userErr("nothing was pulled: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+		}
 	}
 	merged, err := mergeProject(base, mine, theirs, resolve, out, known && s.check(d, base) != nil, nil, true)
 	var ce *projectConflictError
@@ -648,7 +662,149 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	if err := s.check(d, merged); err != nil {
 		return nil, userErr("nothing was pulled: the merged %s is invalid", d.name)
 	}
-	return &pullPlan{d: d, ours: ours, merged: merged}, nil
+	return &pullPlan{d: d, ours: ours, merged: merged, published: published}, nil
+}
+
+// accessKeys are the lists of the project config that say who has access.
+// shortcut: pools.*.allowed_users is not here, because a merge takes pools as one
+// value with its other settings; add it if pools ever merge entry by entry.
+var accessKeys = [][]string{
+	{"terraform", "operators"}, {"terraform", "admins"}, {"terraform", "budget_admins"},
+	{"mobile_allow"}, {"verifier_accounts"}, {"followup", "trusted"},
+}
+
+// accessList is one of accessKeys in doc, nil where it has none.
+func accessList(doc []byte, path []string) *yaml.Node {
+	n := projectKeyNodes(doc)[path[0]]
+	for _, k := range path[1:] {
+		n = mappingChildNode(n, k)
+	}
+	return n
+}
+
+// rosterKeys are the accessKeys a converge derives from the roster.
+var rosterKeys = []string{"terraform.operators", "terraform.admins"}
+
+// allRosterKeys is rosterKeys as withRosterLists reads them.
+var allRosterKeys = map[string]bool{rosterKeys[0]: true, rosterKeys[1]: true}
+
+// withRosterLists is the published theirs with the lists ours holds from the
+// roster, where read says this run derived them: a merge against it then meets no
+// conflict there and keeps them.
+func withRosterLists(ours, theirs []byte, read map[string]bool) ([]byte, error) {
+	var doc yaml.Node
+	changed := false
+	for _, key := range rosterKeys {
+		path := strings.Split(key, ".")
+		mine := accessList(ours, path)
+		if !read[key] || configmerge.NodeEqual(mine, accessList(theirs, path)) {
+			continue
+		}
+		if !changed {
+			if err := yaml.Unmarshal(theirs, &doc); err != nil {
+				return nil, err
+			}
+			changed = true
+		}
+		root := doc.Content[0]
+		block := mappingChildNode(root, path[0])
+		if block == nil || block.Kind != yaml.MappingNode {
+			block = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			setPair(root, path[0], block)
+		}
+		setPair(block, path[1], mine)
+		if len(block.Content) == 0 {
+			setPair(root, path[0], nil)
+		}
+	}
+	if !changed {
+		return theirs, nil
+	}
+	return configmerge.Marshal(&doc)
+}
+
+// withPublishedAccess is ours with the published value of each access list the
+// merge would otherwise settle for this machine, unless --ours names it: a bare
+// --ours would give a removed person access again at the next publish. A list the
+// base held and the published config lacks was deleted, as every release publishes
+// these keys; with no base that is not known, so this machine's list stays.
+// noMerge does what a merge does by itself: it takes a list only the bucket changed
+// too, and returns a projectConflictError for one no flag settles.
+func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resolution, noMerge bool, out io.Writer) ([]byte, error) {
+	var docs [3]yaml.Node
+	for i, data := range [][]byte{base, ours, theirs} {
+		if err := yaml.Unmarshal(data, &docs[i]); err != nil {
+			return nil, err
+		}
+		if len(docs[i].Content) != 1 || docs[i].Content[0].Kind != yaml.MappingNode {
+			return ours, nil // the merge names the fault
+		}
+	}
+	at := func(doc int, path []string) *yaml.Node {
+		n := docs[doc].Content[0]
+		for _, k := range path {
+			n = mappingChildNode(n, k)
+		}
+		return n
+	}
+	changed := false
+	var unsettled []string
+	for _, path := range accessKeys {
+		key := strings.Join(path, ".")
+		b, o, t := at(0, path), at(1, path), at(2, path)
+		// A block the bucket dropped and this machine edited merges as one value, which
+		// would keep a list this machine never touched.
+		untouched := configmerge.NodeEqual(o, b) &&
+			(len(path) == 1 || at(2, path[:1]) != nil || configmerge.NodeEqual(at(1, path[:1]), at(0, path[:1])))
+		if resolve.Keys[key] == configmerge.SideOurs || configmerge.NodeEqual(o, t) || untouched && !noMerge || configmerge.NodeEqual(t, b) {
+			continue
+		}
+		if noMerge && resolve.All == "" && resolve.Keys[key] == "" && !configmerge.NodeEqual(o, b) {
+			unsettled = append(unsettled, key)
+			continue
+		}
+		parent, last := docs[1].Content[0], path[len(path)-1]
+		if len(path) > 1 {
+			if parent = at(1, path[:1]); parent == nil || parent.Kind != yaml.MappingNode {
+				parent = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+				setPair(docs[1].Content[0], path[0], parent)
+			}
+		}
+		setPair(parent, last, t)
+		if len(parent.Content) == 0 && len(path) > 1 && at(2, path[:1]) == nil {
+			setPair(docs[1].Content[0], path[0], nil)
+		}
+		changed = true
+		none := ""
+		if t == nil || len(t.Content) == 0 {
+			none = " (none)"
+		}
+		keep := "copy only that list back from the backup"
+		if noMerge { // until apply publishes, a list copied back clashes again
+			keep = "copy it from the backup and run fugaro apply --ours=" + key
+		}
+		fmt.Fprintf(out, "took the published %s%s; to keep yours, %s\n", key, none, keep)
+	}
+	if len(unsettled) > 0 {
+		return nil, &projectConflictError{keys: unsettled}
+	}
+	if !changed {
+		return ours, nil
+	}
+	return configmerge.Marshal(&docs[1])
+}
+
+// setPair sets key of mapping m to v, or cuts it where v is nil.
+func setPair(m *yaml.Node, key string, v *yaml.Node) {
+	i := pairAt(m, key)
+	switch {
+	case v == nil && i >= 0:
+		m.Content = slices.Delete(m.Content, i, i+2)
+	case v != nil && i >= 0:
+		m.Content[i+1] = v
+	case v != nil:
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, v)
+	}
 }
 
 // withoutBuildAccount cuts the deprecated build.service_account, which `update`

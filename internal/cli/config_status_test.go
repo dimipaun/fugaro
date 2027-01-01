@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -547,7 +548,7 @@ func TestPullWithAGoneBaseAdoptsTheirs(t *testing.T) {
 // With no recorded base a clashing key goes to the side the flag names, and a key
 // only the bucket holds is still taken.
 func TestPullWithNoBaseHonoursTheNamedSide(t *testing.T) {
-	const kept, keptRegion = "kept this machine's max_parallel, not the published one", "kept the published scheduler_region"
+	const kept, keptRegion = "  max_parallel: changed 40 -> 25\n", "kept the published scheduler_region"
 	for name, tc := range map[string]struct {
 		args   []string
 		mine   bool
@@ -582,6 +583,224 @@ func TestPullWithNoBaseHonoursTheNamedSide(t *testing.T) {
 				t.Errorf("the pull does not say what it kept:\n%s", out)
 			}
 		})
+	}
+}
+
+// What a pull keeps of this machine's is what the next publish sends, so it is
+// shown with its values: a person the bucket dropped, and a key only this file holds.
+func TestPullShowsWhatTheNextPublishSends(t *testing.T) {
+	a, b := newCfgMachines(t)
+	both := "max_parallel: 20\nterraform:\n  budget_admins: [user:kept@example.com, user:gone@example.com]\n"
+	a.edit("max_parallel: 20\n", both)
+	a.mustPublish()
+	if out, err := b.run("config", "pull"); err != nil || strings.Contains(out, "kept from this machine") {
+		t.Fatalf("a pull that keeps nothing: %v\n%s", err, out)
+	}
+	a.edit(", 'user:gone@example.com'", "")
+	a.mustPublish()
+	b.edit("user:gone@example.com", "user:gone@example.com', 'user:new@example.com")
+	b.edit("max_parallel: 20\n", "max_parallel: 20\nsecret_rotation_days: 60\n")
+	out, err := b.run("config", "pull", "--ours", "--ours=terraform.budget_admins")
+	if err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"kept from this machine; the next publish sends:\n",
+		"  terraform.budget_admins: adds user:gone@example.com\n",
+		"  terraform.budget_admins: adds user:new@example.com\n",
+		"  secret_rotation_days: added 60\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the pull does not say %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "kept@example.com") {
+		t.Errorf("the pull lists a person both sides hold:\n%s", out)
+	}
+}
+
+// What a pull drops of the published list is shown too, and a publish lists nothing.
+func TestPullListsRemovedItemsAndAPublishListsNothing(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.setBlock("terraform", accessYAML("terraform.budget_admins", "kept", "gone"))
+	a.mustPublish()
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	b.setBlock("terraform", accessYAML("terraform.budget_admins", "kept"))
+	out, err := b.run("config", "pull")
+	if err != nil || !strings.Contains(out, "  terraform.budget_admins: removes user:gone@example.com\n") {
+		t.Errorf("the pull does not show the removed item: %v\n%s", err, out)
+	}
+	b.use()
+	var published strings.Builder
+	if res, err := b.r.publish(projectPublishOptions{Out: &published}); err != nil || !res.Written {
+		t.Fatalf("publish = %+v, %v", res, err)
+	}
+	if strings.Contains(published.String(), "kept from this machine") {
+		t.Errorf("a publish prints the pull's list:\n%s", published.String())
+	}
+}
+
+// A bare workflow_images is never sent, so it is no change the publish makes.
+func TestPullListsNoEmptyImages(t *testing.T) {
+	_, b := newCfgMachines(t)
+	b.edit("max_parallel: 20\n", "max_parallel: 25\nworkflow_images:\n")
+	out, err := b.run("config", "pull")
+	if err != nil || !strings.Contains(out, "max_parallel: changed 20 -> 25") || strings.Contains(out, "workflow_images") {
+		t.Errorf("pull: %v\n%s", err, out)
+	}
+}
+
+// The list says what the next publish sends, so a pull refused over the second
+// document prints none.
+func TestPullListsNothingBeforeARefusal(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.writeLayer(strings.Replace(belongLayer(), "max_parallel: 3", "max_parallel: 4", 1))
+	if err := a.publishReposFile(); err != nil {
+		t.Fatal(err)
+	}
+	b.writeLayer("not: [a layer\n")
+	b.edit("max_parallel: 20\n", "max_parallel: 25\n")
+	out, err := b.run("config", "pull")
+	if err == nil || strings.Contains(out, "kept from this machine") {
+		t.Errorf("pull = %v, want a refusal with no list:\n%s", err, out)
+	}
+}
+
+// accountIDs stand for the people in followup.trusted, which takes no address.
+var accountIDs = map[string]string{"kept": `"8881"`, "gone": `"8882"`, "new": `"8883"`}
+
+// accessYAML is one access list holding people, in its block's text.
+func accessYAML(key string, people ...string) string {
+	items := slices.Clone(people)
+	for i, p := range people {
+		switch top, _, _ := strings.Cut(key, "."); top {
+		case "terraform":
+			items[i] = "user:" + p + "@example.com"
+		case "mobile_allow":
+			items[i] = "{address: " + p + "@example.com, role: admin}"
+		case "verifier_accounts":
+			items[i] = p + "@example.com"
+		case "followup":
+			items[i] = accountIDs[p]
+		}
+	}
+	list := ": [" + strings.Join(items, ", ") + "]\n"
+	if top, sub, nested := strings.Cut(key, "."); nested {
+		return top + ":\n  " + sub + list
+	}
+	return key + list
+}
+
+// setBlock replaces the top-level block of this machine's file, or adds it.
+func (m *cfgMachine) setBlock(top, text string) {
+	m.use()
+	if _, rest, ok := strings.Cut(m.fileText(), "\n"+top+":"); ok {
+		lines := strings.SplitAfter(rest, "\n")
+		n := 1
+		for n < len(lines) && strings.HasPrefix(lines[n], " ") {
+			n++
+		}
+		m.edit("\n"+top+":"+strings.Join(lines[:n], ""), "\n"+text)
+		return
+	}
+	m.edit("max_parallel:", text+"max_parallel:")
+}
+
+// A bare --ours never brings back a person the published list dropped; naming the
+// key does, and with no base a list the published config lacks is not emptied.
+func TestPullOursTakesThePublishedAccessList(t *testing.T) {
+	// Written out, so a list dropped from accessKeys fails here.
+	for _, key := range []string{"terraform.operators", "terraform.admins", "terraform.budget_admins", "mobile_allow", "verifier_accounts", "followup.trusted"} {
+		top, _, _ := strings.Cut(key, ".")
+		took, gone := "took the published "+key, "gone@example.com"
+		if top == "followup" {
+			gone = "8882"
+		}
+		both, short := accessYAML(key, "kept", "gone"), accessYAML(key, "kept")
+		more := accessYAML(key, "kept", "gone", "new")
+		type pullCase struct {
+			args                  []string
+			base, mine, published string
+			noBase, gone          bool
+			says                  string
+		}
+		cases := map[string]pullCase{
+			"a shorter list":   {[]string{"--ours"}, both, more, short, false, false, took + "; to keep yours, copy only that list back from the backup\n"},
+			"named":            {[]string{"--ours", "--ours=" + key}, both, more, short, false, true, "kept from this machine"},
+			"no base":          {[]string{"--ours"}, both, more, short, true, false, took + ";"},
+			"deleted":          {[]string{"--ours"}, both, more, "", false, false, took + " (none);"},
+			"absent, no base":  {[]string{"--ours"}, both, more, "", true, true, "kept from this machine"},
+			"deleted, no flag": {nil, both, more, "", false, true, ""},
+			"a list, no flag":  {nil, both, more, short, false, true, ""},
+		}
+		// Another key of the block changed here, and the whole block left the bucket.
+		if other := map[string][2]string{
+			"terraform": {"  alert_email: a@example.com\n", "  alert_email: b@example.com\n"},
+			"followup":  {"  allow_public: false\n", "  allow_public: true\n"},
+		}[top]; other[0] != "" {
+			cases["the block deleted, the list unchanged here"] = pullCase{[]string{"--ours"}, both + other[0], both + other[1], "", false, false, took + " (none);"}
+			cases["only another key left"] = pullCase{[]string{"--ours"}, both, more, top + ":\n" + other[0], false, false, took + " (none);"}
+		}
+		for name, tc := range cases {
+			t.Run(key+"/"+name, func(t *testing.T) {
+				a, b := newCfgMachines(t)
+				a.setBlock(top, tc.base)
+				a.mustPublish()
+				if out, err := b.run("config", "pull"); err != nil {
+					t.Fatalf("pull: %v\n%s", err, out)
+				}
+				b.setBlock(top, tc.mine)
+				b.edit("max_parallel: 20", "max_parallel: 25")
+				a.setBlock(top, tc.published)
+				a.edit("max_parallel: 20", "max_parallel: 40")
+				a.mustPublish()
+				if tc.noBase {
+					old := cfgReadGeneration
+					t.Cleanup(func() { cfgReadGeneration = old })
+					cfgReadGeneration = func(context.Context, *blobx.Bucket, string, int64) ([]byte, error) { return nil, blobx.ErrNotExist }
+				}
+				out, err := b.run(append([]string{"config", "pull"}, tc.args...)...)
+				if (err != nil) != (tc.args == nil) {
+					t.Fatalf("pull: %v\n%s", err, out)
+				}
+				f := b.fileText()
+				if strings.Contains(f, gone) != tc.gone || !strings.Contains(f, "max_parallel: 25") {
+					t.Errorf("the pulled file:\n%s\n%s", f, out)
+				}
+				if !strings.Contains(out, tc.says) || strings.Contains(out, took) != strings.HasPrefix(tc.says, took) {
+					t.Errorf("the pull does not say %q:\n%s", tc.says, out)
+				}
+			})
+		}
+	}
+}
+
+// The way back the pull prints sends the one list and reverts nothing else.
+func TestPullOursWayBackSendsOnlyThatList(t *testing.T) {
+	a, b := newCfgMachines(t)
+	const key = "terraform.budget_admins"
+	a.setBlock("terraform", accessYAML(key, "kept", "gone"))
+	a.mustPublish()
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	b.setBlock("terraform", accessYAML(key, "kept", "gone", "new"))
+	a.setBlock("terraform", accessYAML(key, "kept"))
+	a.edit("max_parallel: 20", "max_parallel: 40")
+	a.mustPublish()
+	before, _ := a.r.object()
+	out, err := b.run("config", "pull", "--ours")
+	if err != nil || !strings.Contains(out, "copy only that list back from the backup") {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	b.setBlock("terraform", accessYAML(key, "kept", "gone", "new"))
+	b.mustPublish()
+	after, _ := b.r.object()
+	changes, err := configmerge.Diff([]byte(before), []byte(after))
+	if err != nil || len(changes) != 1 || changes[0].Key() != key {
+		t.Errorf("the publish changed %+v, %v, want %s alone", changes, err, key)
 	}
 }
 

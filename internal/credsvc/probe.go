@@ -689,6 +689,10 @@ func (s *Server) probeOne(ctx context.Context, sel *creds.Selector, id Identity,
 		cl.fail = fail
 		return false
 	}
+	if outcome == probeRefused && s.replacedSince(recordCtx, c, e) != nil {
+		// The refused value is no longer the stored one, which is still unproven.
+		outcome = probeUnproven
+	}
 	status := probeStatus(outcome)
 	if aerr := s.audit.Write(recordCtx, id.Audit(AuditEvent{
 		Credential: e.Name,

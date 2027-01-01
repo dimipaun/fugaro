@@ -54,3 +54,35 @@ func TestSecretsSetRefusesGitNameBeforeOpeningTheCloud(t *testing.T) {
 		t.Fatalf("err = %v, want the creds set refusal", err)
 	}
 }
+
+// TestSecretsSetRefusesAClaudeToken: runs are served an account's token from the
+// credentials bundle, so every spelling is refused before the value is read or
+// the cloud is opened, naming the command that stores it there.
+func TestSecretsSetRefusesAClaudeToken(t *testing.T) {
+	old := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	t.Cleanup(func() { selfCommand = old })
+	for name, want := range map[string]string{
+		config.ClaudeOAuthToken:                   "fugaro creds set claude-oauth-token",
+		config.ClaudeOAuthTokenPrefix + "team-a":  "accounts add team-a --shared",
+		config.ClaudeOAuthTokenPrefix + "unknown": "accounts add unknown --shared",
+	} {
+		for _, extra := range [][]string{nil, {"--project-wide"}, {"--repo", "acme/app"}} {
+			sm := secretsFixture(t)
+			spy := &readerSpy{Reader: strings.NewReader(tokenValue)}
+			cmd := NewRootCmd()
+			var out bytes.Buffer
+			cmd.SetIn(spy)
+			cmd.SetOut(&out)
+			cmd.SetErr(&out)
+			cmd.SetArgs(append([]string{"secrets", "set", name}, extra...))
+			err := cmd.Execute()
+			if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), want) || len(err.Error()) > 140 {
+				t.Fatalf("secrets set %s %v = %v, want a short refusal naming %q", name, extra, err, want)
+			}
+			if spy.read || len(sm.Requests()) != 0 {
+				t.Fatalf("%s %v: the value was read (%v) or %d request(s) sent", name, extra, spy.read, len(sm.Requests()))
+			}
+		}
+	}
+}

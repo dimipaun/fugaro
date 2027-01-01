@@ -213,6 +213,10 @@ type initEngine struct {
 	accessRoster    *accesslib.Node
 	accessInstalled *infra.InstallationOutputs
 	accessTold      map[string]bool
+	// signIn is this run's one answer of signInServes, nil before it is asked, and
+	// signInTold that the new operators were named.
+	signIn     *bool
+	signInTold bool
 	// recordedAdmins is the project-scope admins the grants node itself held at
 	// its last read: no flag, local list or migration's own computation.
 	recordedAdmins []string
@@ -694,6 +698,9 @@ func (e *initEngine) converge(ctx context.Context) error {
 	if err := e.requireManagedInstallation(); err != nil {
 		return err
 	}
+	if err := e.refuseNewAdminsNotPeople(ctx); err != nil {
+		return err
+	}
 	// A layer file that is broken, or that nothing says the origin of, refuses
 	// the run here, before it writes anything (settleUnrecordedLayer).
 	if _, _, _, err := localLayer(e.lc); err != nil {
@@ -992,22 +999,21 @@ type tailResult struct {
 // tailSummaries is the summary of every tail step that can change something,
 // at most 60 characters. A step that only warns or owes has none.
 var tailSummaries = map[string]string{
-	"Raising the budget mode":                          "raised the budget mode",
-	mobileServiceStep:                                  "mobile service deployed",
-	consumerKeyStep:                                    "published the phones' reply key",
-	macSweepStep:                                       "retired unused phone keys",
-	jobShapeKeysStep:                                   "removed retired policy keys",
-	"Converging the creation fact":                     "recorded the creation fact",
-	"Publishing the project's admins":                  "published the project's admins",
-	"Copying workflow secrets":                         "copied workflow secrets",
-	"Writing the installation's locations":             "data locations recorded",
-	"Recording the credentials service's first deploy": "recorded the first service deploy",
-	"Backfilling run summaries":                        "backfilled run summaries",
-	"Folding the checkout's backlog":                   "folded the checkout's backlog",
-	"Moving the orchestrator queue":                    "moved the orchestrator queue",
-	"Rebuilding the run index":                         "rebuilt the run index",
-	"Moving repository jobs":                           "moved repository jobs",
-	"Filing resolved issues":                           "filed resolved issues",
+	"Raising the budget mode":              "raised the budget mode",
+	mobileServiceStep:                      "mobile service deployed",
+	consumerKeyStep:                        "published the phones' reply key",
+	macSweepStep:                           "retired unused phone keys",
+	jobShapeKeysStep:                       "removed retired policy keys",
+	"Converging the creation fact":         "recorded the creation fact",
+	"Publishing the project's admins":      "published the project's admins",
+	"Copying workflow secrets":             "copied workflow secrets",
+	"Writing the installation's locations": "data locations recorded",
+	"Backfilling run summaries":            "backfilled run summaries",
+	"Folding the checkout's backlog":       "folded the checkout's backlog",
+	"Moving the orchestrator queue":        "moved the orchestrator queue",
+	"Rebuilding the run index":             "rebuilt the run index",
+	"Moving repository jobs":               "moved repository jobs",
+	"Filing resolved issues":               "filed resolved issues",
 }
 
 // printedLines is what a tail step wrote on the run's writer, as the lines a
@@ -1159,13 +1165,10 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	e.tailStep("Checking the orchestrator state's size", func() { e.reportOrchestratorSize(ctx) })
 	// And D2795's three, once the credentials service this run deployed exists
 	// and has its address (update_mobile.go): none of them fails the upgrade.
-	if e.mobileWanted() || e.mobileUnread() {
+	if e.mobileWanted() {
 		e.tailStep(mobileServiceStep, func() { e.deployMobileService(ctx) })
-		if r.mobileChoice.unread == nil {
-			e.tailStep(consumerKeyStep, func() { e.publishConsumerKey(ctx) })
-		}
+		e.tailStep(consumerKeyStep, func() { e.publishConsumerKey(ctx) })
 	}
-	e.revokeMobileSigner(ctx)
 	e.finishMobileChoice(ctx)
 	e.tailStep(macSweepStep, func() { e.retireOrphanedMACKeys(ctx) })
 	// And D3325's: every workflow secret's project copy moves into the
@@ -1696,7 +1699,7 @@ func (s *engineStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 		return initflow.Outcome{Changed: true, Detail: s.did(), Summary: "set up this machine"}, nil
 	case !s.applied:
 		return initflow.Outcome{Detail: "No changes"}, nil
-	case s.name == initflow.CredentialsService:
+	case s.name == initflow.CredentialsService && !s.e.r.credentialsStuck:
 		detail := "applied"
 		if s.changes != nil {
 			detail += ": " + s.changes.String()
@@ -1805,13 +1808,6 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 		return err
 	}
 	if doc == nil { // no credentials_service in the installation's tfvars: this run deploys it
-		// The intake first, and whatever the service's own facts answer below:
-		// the two are one released image, and the intake needs neither a
-		// repository job nor a Firebase database (IntakeSpec), so an
-		// installation that cannot carry the service still gets the intake.
-		if err := e.ensureIntakeBlock(ctx); err != nil {
-			return err
-		}
 		if e.credentialsServiceRecorded() {
 			// Another machine may have moved the live service past this binary, and
 			// a fresh workdir has no recorded image to say so: never roll it back.
@@ -1820,8 +1816,18 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 				return e.notDeployed("the credentials service", true, why)
 			}
 			if deployed && newer(infra.CredentialsServiceImageRelease(image), releaseVersion()) {
+				if err := e.ensureIntakeBlock(ctx, image); err != nil {
+					return err
+				}
 				return e.writeCredentialsBlock(image)
 			}
+		}
+		// The intake first, and whatever the service's own facts answer below:
+		// the two are one released image, and the intake needs neither a
+		// repository job nor a Firebase database (IntakeSpec), so an
+		// installation that cannot carry the service still gets the intake.
+		if err := e.ensureIntakeBlock(ctx, ""); err != nil {
+			return err
 		}
 		return e.deployCredentialsService(ctx)
 	}
@@ -2472,7 +2478,10 @@ func (e *initEngine) installationVars() ([]byte, error) {
 // leaves the block as it stands and prints one line, as the deploy path's own
 // resolve does: nothing is left stale — an absent block stays absent — and the
 // rest of the upgrade carries on, so the next run tries again.
-func (e *initEngine) ensureIntakeBlock(ctx context.Context) error {
+//
+// live, when set, is the newer release's image the credentials service runs: the
+// intake is written at it, and not at this older binary's own release.
+func (e *initEngine) ensureIntakeBlock(ctx context.Context, live string) error {
 	if e.images == nil {
 		// A run whose engine carries no images stage (a converge always builds
 		// one) has no image source, no mirror and no reader grant to resolve
@@ -2488,12 +2497,15 @@ func (e *initEngine) ensureIntakeBlock(ctx context.Context) error {
 	if err != nil {
 		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	}
-	if have && !credentialsImageStale(releaseVersion(), spec.Image) {
+	ver := cmp.Or(infra.CredentialsServiceImageRelease(live), releaseVersion())
+	if have && !credentialsImageStale(ver, spec.Image) {
 		return nil
 	}
-	pinned, err := e.credentialsResolve(ctx)
-	if err != nil {
-		return e.notDeployed("the secrets intake", e.intakeDeployedHere(), err.Error())
+	pinned := live
+	if pinned == "" {
+		if pinned, err = e.credentialsResolve(ctx); err != nil {
+			return e.notDeployed("the secrets intake", e.intakeDeployedHere(), err.Error())
+		}
 	}
 	next := base
 	if have {
@@ -3056,6 +3068,7 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 			return false, err
 		}
 	}
+	e.r.reachedApply = true
 	if err := e.t.Apply(ctx, infra.PlanFile); err != nil {
 		return false, remote(err)
 	}
@@ -3202,6 +3215,46 @@ func (e *initEngine) rosterOf(ctx context.Context) (*workspace.Roster, bool, err
 	return roster, true, nil
 }
 
+// completeBudget fills what a config that records the budget database's address lacks
+// of it, from the Firebase root's outputs; this stage's own write records it. The
+// Firebase stage leaves such a config alone (firebaseSkip), and without the web API key
+// no job signs in to the database and no public service starts.
+func (e *initEngine) completeBudget(ctx context.Context) {
+	r := e.r
+	if !e.budgetDatabaseKnown() || e.lc.Budget.FirebaseProject != "" && e.lc.Budget.FirebaseAPIKey != "" {
+		return
+	}
+	next, held := *e.lc, r.fb
+	ok, why, _ := r.budgetDatabaseFromState(ctx, e.c, e.bin, e.spec.StateBucket, cmp.Or(next.Budget.FirebaseProject, r.o.firebaseProject(), next.GCPProject), &next)
+	// The outputs are this read's alone: r.fb is the mark of a run that deploys the backend.
+	r.fb = held
+	if ok && next.Budget.RTDBURL != e.lc.Budget.RTDBURL {
+		ok, why = false, "the Firebase root's outputs name another database than the project config"
+	}
+	if !ok {
+		fmt.Fprintln(r.stageDetail(), oneLineCLI("the project config's budget section stays incomplete: "+why))
+		return
+	}
+	e.lc.Budget = next.Budget
+	// The write builds on the file's own bytes where an earlier step moved it.
+	filled, before := *next.Budget, r.mutate
+	r.mutate = func(n *localcfg.Config) {
+		if before != nil {
+			before(n)
+		}
+		if n.Budget != nil && n.Budget.RTDBURL == filled.RTDBURL {
+			b := *n.Budget
+			b.FirebaseProject, b.FirebaseAPIKey, b.TokenSigner = filled.FirebaseProject, filled.FirebaseAPIKey, filled.TokenSigner
+			n.Budget = &b
+		}
+	}
+	// What the spec has of the database was composed before it was known.
+	if spec, err := installOptions(r.o, e.lc); err == nil {
+		e.spec.CatalogCheck, e.spec.Reports, e.spec.ProfileJobs = spec.CatalogCheck, spec.Reports, spec.ProfileJobs
+		e.spec.EnableBudget, e.spec.History, e.spec.Coordinator, e.spec.Licence = spec.EnableBudget, spec.History, spec.Coordinator, spec.Licence
+	}
+}
+
 // newInstallationStage is stage 3: init's installation engine. With
 // --firebase-project the installation is the Firebase engine's first apply, so the
 // stage is skipped.
@@ -3240,6 +3293,7 @@ func newInstallationStage(e *initEngine) *engineStage {
 				}
 				e.writeFirstApplyPending()
 			}
+			e.completeBudget(ctx)
 			e.copyHistoryFirst(ctx)
 			if err := e.ensureCredentialsService(ctx); err != nil {
 				return err
@@ -3514,8 +3568,8 @@ func (e *initEngine) firebaseSkip(ctx context.Context) string {
 		if err := e.setup(ctx); err != nil {
 			return known
 		}
-		issuer := e.r.issuerAccount(ctx, e.c, e.t, e.wd, e.lc, e.spec)
-		wait, why := e.r.firebaseRootWait(ctx, e.c, e.bin, e.spec.StateBucket, cmp.Or(e.r.o.firebaseProject(), e.lc.GCPProject), e.lc, e.spec, issuer)
+		outs := e.r.outputsOrNil(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+		wait, why := e.r.firebaseRootWait(ctx, e.c, e.bin, e.spec.StateBucket, cmp.Or(e.r.o.firebaseProject(), e.lc.GCPProject), e.lc, e.spec, outs)
 		if !wait {
 			return known + why
 		}
@@ -3727,6 +3781,19 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			if err := e.setup(ctx); err != nil {
 				return err
 			}
+			if st.skip() != "" {
+				// Only a revision that never started brought the run here.
+				e.r.servicesMoved = nil
+				if started, err := e.retryServices(ctx); err != nil || !started {
+					e.r.credentialsStuck = true
+					return err
+				}
+				e.serviceMoves()
+				if _, err := e.fillCredentialsAudience(ctx); err != nil {
+					return err
+				}
+				return e.finishServices(ctx)
+			}
 			if doc, _, err := e.recordedCredentialsImage(); err != nil {
 				return err
 			} else if doc == nil {
@@ -3778,9 +3845,15 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					fmt.Fprintf(e.r.screen(), "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
+			e.r.servicesMoved = nil
 			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
 			if err := e.orchestratorApplied(wrote, err); err != nil {
 				return err
+			}
+			if !e.r.rootDeferred {
+				if _, err := e.retryServices(ctx); err != nil {
+					return err
+				}
 			}
 			e.serviceMoves()
 			if _, err := e.fillCredentialsAudience(ctx); err != nil {
@@ -3797,7 +3870,111 @@ func newCredentialsStage(e *initEngine) *engineStage {
 		},
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),
 	}
+	st.check = func(ctx context.Context) (initflow.Status, error) {
+		if why := st.skip(); why != "" && len(e.servicesBehind(ctx)) == 0 {
+			return initflow.Status{State: initflow.Skipped, Detail: why, Idle: true}, nil
+		}
+		return initflow.Status{State: initflow.Todo, Detail: "plans when applied"}, nil
+	}
 	return st
+}
+
+// releaseService is one of the services that run the release's one image: its variable
+// of the installation root, its name in words and in Cloud Run, and its recorded image.
+type releaseService struct{ key, what, service, image string }
+
+// servicesBehind are the services that certainly serve another image than this
+// release's, which the tfvars already name: a revision that never started is in the
+// state as if it had, so only another attempt moves it. What cannot be read moves
+// nothing, and is said.
+//
+// shortcut: an intake with no credentials service beside it is not tried again; settle
+// its attempt too (keepStateHeldBlocks) if such installations matter.
+func (e *initEngine) servicesBehind(ctx context.Context) []releaseService {
+	if agentMarker(os.Getenv, e.r.stdinTerminal()) != "" || releaseVersion() == "" {
+		return nil
+	}
+	doc, image, err := e.recordedCredentialsImage()
+	if err != nil || doc == nil {
+		return nil
+	}
+	services := []releaseService{{"credentials_service", "credentials service", infra.CredentialsServiceName, image}}
+	if s, ok, err := infra.IntakeOf(doc); err == nil && ok {
+		services = append(services, releaseService{"intake", "secrets intake", s.Service, s.Image})
+	}
+	if s, ok, err := infra.VoiceServiceOf(doc); err == nil && ok {
+		services = append(services, releaseService{"voice_service", "voice service", s.Service, s.Image})
+	}
+	if s, ok, err := infra.OrchestratorOf(doc); err == nil && ok {
+		services = append(services, releaseService{infra.OrchestratorKey, "resident orchestrator", s.Service, s.Image})
+	}
+	return slices.DeleteFunc(services, func(s releaseService) bool {
+		if credentialsImageStale(releaseVersion(), s.image) {
+			return true
+		}
+		behind, err := e.serviceServes(ctx, s.service, s.what, s.image)
+		if err != nil && !behind && !errors.Is(err, errNoService) {
+			if w := oneLineCLI("the " + s.what + "'s running image was not checked: " + err.Error()); !slices.Contains(e.r.res.Warnings, w) {
+				e.r.warn(w)
+			}
+		}
+		return !behind
+	})
+}
+
+// retryServices tries the revision of each service that never started once more, in
+// one apply of their own, and reports whether the credentials service was one and
+// serves now. Each has run its earlier image since an update before this one, so a
+// failure is a warning and stops no later stage; only a cancelled run is an error. An
+// image this run moved had its first try then.
+func (e *initEngine) retryServices(ctx context.Context) (started bool, err error) {
+	r := e.r
+	tried := slices.DeleteFunc(e.servicesBehind(ctx), func(s releaseService) bool { return slices.Contains(r.servicesMoved, s.key) })
+	if len(tried) == 0 {
+		return false, nil
+	}
+	before, err := e.wd.Vars()
+	if err != nil {
+		return false, userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
+	var keys, names []string
+	for _, s := range tried {
+		keys, names = append(keys, s.key), append(names, "the "+s.what)
+	}
+	isCredentials := func(s releaseService) bool { return s.service == infra.CredentialsServiceName }
+	credentials := slices.ContainsFunc(tried, isCredentials)
+	changes := r.res.Changes
+	r.credentialsStuck = credentials
+	r.servicesRetry, r.installLabel = keys, " ("+strings.Join(names, " and ")+", tried again)"
+	_, _, err = r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+	r.servicesRetry = nil
+	why := ", the new one did not start: run `fugaro update` again"
+	if err != nil {
+		r.res.Changes = changes
+		err = errors.Join(err, e.wd.WriteVars(before))
+		if ctx.Err() != nil {
+			return false, err
+		}
+		why = ": " + mobileCause(err)
+	} else {
+		if changes != nil {
+			r.countExtra(*changes)
+		}
+		if r.o.planOnly || r.rootDeferred {
+			return false, nil
+		}
+	}
+	// One service's failure leaves the others' new revisions serving.
+	behind := slices.DeleteFunc(e.servicesBehind(ctx), func(s releaseService) bool { return !slices.Contains(keys, s.key) })
+	if err != nil && len(behind) == 0 {
+		behind = tried
+	}
+	for _, s := range behind {
+		r.warn(oneLineCLI("the " + s.what + " still runs its earlier image" + why))
+	}
+	started = credentials && !slices.ContainsFunc(behind, isCredentials)
+	r.credentialsStuck = credentials && !started
+	return started, nil
 }
 
 // finishServices is what a run that just deployed the services still owes in

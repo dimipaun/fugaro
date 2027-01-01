@@ -48,9 +48,11 @@ Subcommands:
 - `fugaro graph` -- Print the project's dependency graph
 - `fugaro help` -- Help about any command
 - `fugaro image` -- Build and inspect a workflow's derived container image
-- `fugaro invite` -- Invite a person to the project from their phone
+- `fugaro invite` -- Invite a person to the project
 - `fugaro issue` -- Read the issues saved on this machine, the ones you reported, and file one on GitHub
 - `fugaro licence` -- Install, read and renew the installation's licence key (Subscription Edition)
+- `fugaro login` -- Sign this computer in to a project with your Google account
+- `fugaro logout` -- End this computer's sign-in to a project
 - `fugaro logs` -- Print a run's logs from Cloud Logging
 - `fugaro mailbox` -- Consume this installation's mailbox: read the phone's messages and answer them
 - `fugaro managed` -- Act on a managed project (a project created by fugaro with the coding agent's refusal removed)
@@ -260,8 +262,8 @@ leaves you the prompt.
 
 Run it at your own terminal. This command stores the token itself, so in a
 project whose marks say it is managed the token is written for YOU and nobody
-else: before the token prompt it says that a job on any admitted repository can
-read it. Nothing is asked — the terminal is what makes a run yours, and no flag
+else: before the token prompt it says that runs on any admitted repository are
+served it. Nothing is asked — the terminal is what makes a run yours, and no flag
 stands in for one — so a pipe and a run with no terminal are refused before a
 byte is written. A coding agent's session is refused on a managed project.
 
@@ -296,9 +298,8 @@ project allows.
 
 `fugaro accounts cascade set` writes it in this installation's own config, under
 `credential_cascade`. Silence there keeps whatever the published node holds, and a
-member written here is what the next publish carries to it: nothing a member is
-set to reaches a run until the project's policy is published, which `fugaro update`
-does.
+member written here is published to it by the same command, which says so when
+the publish could not be made.
 
 Usage: `fugaro accounts cascade`
 
@@ -1140,6 +1141,11 @@ first and does nothing when there is nothing to do, so running this command
 again costs nothing. A step that fails leaves its change saved and the step
 owed: this command says so and exits non-zero, and running it again finishes
 the job.
+
+A published list of who has access, such as terraform.budget_admins, is taken
+before the first step where only it changed. Where yours changed too, nothing
+runs until you pick a side: a bare --ours or --theirs takes the published list,
+and --ours=KEY keeps yours.
 
 With --status it prints what is owed and changes nothing.
 
@@ -2563,7 +2569,7 @@ This command has no subcommands.
 
 Merge the published repo settings and project config into this machine's files
 
-Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. With no recorded generation the published repo settings replace the file, which is backed up. A key of this machine's own <project>.local.yaml is never touched.
+Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. A bare --ours still takes the published list of who has access, such as terraform.budget_admins; --ours=KEY keeps yours. With no recorded generation the published repo settings replace the file, which is backed up. A key of this machine's own <project>.local.yaml is never touched.
 
 Usage: `fugaro config pull`
 
@@ -3837,6 +3843,10 @@ cannot be read, doctor behaves as for an admin.
 
 With no local Fugaro installation configured, doctor says so and names
 fugaro setup as the fix, rather than guessing at a project.
+
+On a computer signed in with fugaro login, doctor names the project, the person
+and the role, and asks for no gcloud. Where that sign-in has ended, or there is
+none and no gcloud login either, it stops there: the fix is fugaro login.
 
 What doctor prints is a verdict and then only what to do: one line per finding
 with its command under it, the findings fugaro update puts right on one line of
@@ -5117,11 +5127,12 @@ This command has no subcommands.
 
 ## `fugaro invite`
 
-Invite a person to the project from their phone
+Invite a person to the project
 
-Add a person to the project and print a link to send them. They open it on their
-phone, sign in as that address and accept. The link pairs one phone and lasts 7
-days. It is printed once: Fugaro keeps only a hash of it and sends no mail.
+Add a person to the project and print a link to send them. It signs in one
+computer, with `fugaro login`, and pairs one phone where phone access is on. It
+works for that address only, for 7 days. It is printed once: Fugaro keeps only a
+hash of it and sends no mail.
 
 --role is required for a person who is not on the project yet. A person who is
 keeps their role unless --role names another. The change is the one
@@ -5149,16 +5160,17 @@ Flags:
 
 Subcommands:
 
-- `fugaro invite cancel` -- Void a person's unused invitation
+- `fugaro invite cancel` -- Void a person's invitation
 - `fugaro invite ls` -- List the open invitations
 
 ## `fugaro invite cancel`
 
-Void a person's unused invitation
+Void a person's invitation
 
-Void the invitation an admin issued to a person. It also takes their role at
-project scope away if the invitation is what added them and no phone of theirs
-has ever paired. To remove a person who has paired, run `fugaro user revoke`.
+Void the invitation an admin issued to a person, or what is left of it once their
+phone or their computer has used it. It also takes their role at
+project scope away if the invitation is what added them and no phone or computer
+of theirs has ever joined. To remove a person who has, run `fugaro user revoke`.
 
 An agent session is refused: a person runs it at their own terminal.
 
@@ -5182,8 +5194,8 @@ This command has no subcommands.
 
 List the open invitations
 
-List the invitations an admin issued that nobody has used and that have not
-expired: the address, their role now, the expiry and who issued it. A link is
+List the invitations an admin issued that still admit a phone or a computer and
+have not expired: the address, their role now, the expiry and who issued it. A link is
 never shown again: invite the person again for a new one.
 
 Usage: `fugaro invite ls`
@@ -5471,6 +5483,9 @@ Filing needs GitHub's own `gh` with an account on github.com. Where it
 is missing, or has no account there, the install command or `gh auth
 login` is printed with the new-issue link holding the same title and
 body; nothing is filed and the command exits non-zero.
+
+The post hides the selected project's names. On a machine that knows
+projects, a run that selects none is refused, the preview too.
 
 Usage: `fugaro issue submit [REF]`
 
@@ -5850,6 +5865,65 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for status |
 | `--json` | bool | `false` | no | print machine-readable output |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro login`
+
+Sign this computer in to a project with your Google account
+
+Sign this computer in to a project, in your browser. It needs no gcloud and no
+Google Cloud access of your own.
+
+The first time, pass the link an admin sent you (`fugaro invite` prints it), in
+quotes. With no link it signs in to the project your config names, and proves who
+you are with your gcloud login if you have one.
+
+It also installs the Claude Code plugin, which `fugaro update` keeps up to date.
+
+The session is kept in the operating system's keychain and never in a file. On
+Windows Fugaro has no keychain store yet: use a gcloud login there. The session
+ends after 30 days without use, or with `fugaro logout`.
+
+An agent session is refused: a person runs it at their own terminal.
+
+Usage: `fugaro login [LINK]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for login |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro logout`
+
+End this computer's sign-in to a project
+
+End the session `fugaro login` started: remove it from the operating system's
+keychain and end it at the project's service. The project's config stays:
+`fugaro project leave` takes that away too. A gcloud login is not touched.
+
+Usage: `fugaro logout`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for logout |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -6447,8 +6521,8 @@ search rates default from them. On an entry the file already carries, any one
 of the six leaves can be changed on its own.
 
 Only the model_prices block is written: a model a provider route does not
-serve yet is claimed by `fugaro models add`. `fugaro update` publishes the
-policy node, which is what a run reads prices from.
+serve yet is claimed by `fugaro models add`. The price is published too, so
+the next run reads it.
 
 Usage: `fugaro models price set <id>`
 
@@ -7413,7 +7487,7 @@ Pair a phone with this installation
 Show a one-time code for your own phone: scan it in the mobile app, signed
 in with the same address. Any member of the project can, with no database
 access. An admin turns phone access on first, with
-`fugaro settings set mobile.enabled true` and then `fugaro update`.
+`fugaro settings set mobile.enabled true`.
 
 --email naming your own address pairs at the terminal instead, for a mobile
 app older than this release: the operator shows a QR code, the phone scans
@@ -7487,7 +7561,8 @@ List the devices paired with this installation
 
 List the devices paired with this installation: one row per device node
 under config/admin/devices, with the uid (a key, and therefore printable),
-the name, the administered email, the role and the pairing time.
+the name, the administered email, the role and the pairing time. The
+computers signed in with `fugaro login` follow, in the same columns.
 
 It reads with roles/firebasedatabase.admin, and it prints no token, no key
 and no keychain item's value: the node holds none of them, and the item's
@@ -7548,6 +7623,10 @@ installation's own service's ability to verify a message and to forge one.
 
 The person cannot restore the project on any phone until they pair again
 with an invitation or a code. Their other paired phones keep working.
+
+It also signs out every computer of theirs and voids the invitation an admin
+sent them, so a computer needs a new `fugaro invite`. A uid or a name of a
+computer does that alone and leaves their phones paired.
 
 The member record is not deleted here. Revoking a DEVICE must not hand the
 address back to whoever signs in with it next (F34), so the record stays and
@@ -7803,7 +7882,7 @@ Subcommands:
 - `fugaro project job-shape` -- The project's job shapes: the shapes its jobs are deployed as
 - `fugaro project join` -- Work in a project from any directory, with no local config
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
-- `fugaro project leave` -- Undo a join on this machine
+- `fugaro project leave` -- Undo a join or a sign-in on this machine
 - `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
 - `fugaro project repos` -- The project's repositories: what is enrolled, and what each one is missing
@@ -8367,6 +8446,9 @@ This command has no subcommands.
 
 Work in a project from any directory, with no local config
 
+For a person with a gcloud login and access to the project; anyone else runs
+fugaro login with the link an admin sends.
+
 Save the project installed in GCP_PROJECT on this machine, so commands like
 fugaro run and fugaro watch work in it from any directory, with no local config
 and no checkout. It needs access to the project, and changes nothing in it.
@@ -8437,12 +8519,13 @@ This command has no subcommands.
 
 ## `fugaro project leave`
 
-Undo a join on this machine
+Undo a join or a sign-in on this machine
 
-Forget project NAME, joined with fugaro project join: the join, the default
-project if it is this one, its caches and its entry among the projects this
-machine sends your Google login to. Your role and stored token stay in the
-project. A project with a local config here is refused.
+Forget project NAME, joined with fugaro project join or signed in to with
+fugaro login: the sign-in, the config it wrote, which is kept as a backup, the
+join, the default project if it is this one, its caches and its entry among the
+projects this machine sends your Google login to. Your role and stored token stay
+in the project. A project set up here is refused.
 
 Usage: `fugaro project leave NAME`
 
@@ -11535,21 +11618,24 @@ run that starts in the second or two between two stores can still get a mix.
 Scope: with neither flag, a NAME that has a project-wide meaning is stored
 once for the whole Fugaro project, in the project's own Secret Manager --
 the API key, the GitHub App key, a model provider's own key, a reserved secret
-your local config's project_secrets block allow-lists, a named Claude account's
-token, or a secret a workflow declares that your local config's
+your local config's project_secrets block allow-lists, or a secret a workflow
+declares that your local config's
 workflow_secrets block lists at least one repository for. --project-wide is accepted as a synonym of that default, so existing
-scripts keep working. Inside a shared job there is no IAM boundary between
-repositories: the job shape is the boundary. What the project copy reaches is
+scripts keep working. A job mounts no secret: each run fetches it on its own
+identity, for a repository the entry admits. What the project copy reaches is
 the name's own entry, and the store says which: a reserved name with no
 project_secrets entry, and a model provider's key, reach every
 enrolled repository, while an entry that
 names repositories -- project_secrets' or workflow_secrets' -- reaches
 exactly those. A workflow's own secret is stored once
 for the project only through such an entry: with no workflow_secrets entry,
-or one with an empty allow_data_to (it would mount nowhere), nothing is
+or one with an empty allow_data_to (no run could read it), nothing is
 stored; in a checkout of a repository the entry does not list, only
 --project-wide stores it. Write the entry in the local config yourself;
 fugaro secrets allow NAME OWNER/NAME then adds repositories to it.
+
+A Claude account's token is not stored by this command: fugaro accounts add
+NAME --shared stores it where runs read it.
 
 bitbucket-token is not stored by this command: fugaro creds set
 bitbucket-token puts it in the credentials service's bundle. An operator
@@ -11568,7 +11654,7 @@ An allow_data_to entry may use * inside a segment, never across /: a
 workspace's whole list is written myworkspace/* (and myworkspace/api-* names
 a family), while the owner segment must be literal -- a bare * is not
 accepted, because one project secret is one owner's credential. A wildcard
-means every repository it matches, now and later: onboarding one mounts the
+means every repository it matches, now and later: onboarding one reads the
 project copy with nothing else to do.
 
 With --repo (owner/name, or with no value for this checkout's origin) the
@@ -11577,7 +11663,7 @@ secret: a repository's copy of one is disabled, so nothing is stored.
 Where the project also holds a copy, that is the one a run uses: a
 repository's own copy no longer wins over it.
 
-The policy flags write the entry that decides who may mount the value,
+The policy flags write the entry that decides who may read the value,
 instead of reading one:
 
   --allow-data-to OWNER/NAME   add a repository to
@@ -12158,15 +12244,9 @@ of that repository, so the change is the owner's own step exactly as it is for
 --layer project write that changes a template's commands, image steps or env
 needs it too. A dry run writes nothing and is answered rather than refused.
 
-A stage's Claude account is a key of its own — `stages.<stage>.claude_account`, one
-per stage name this binary runs (plan, implement, review_first, review,
-adversarial, triage, fix) — and it is how a stage is repointed from one account to
-another without editing the local config by hand. Its value is a name the local
-config's claude_accounts declares, or `default` for the unsuffixed account: an
-undeclared name is refused naming the declared ones, and an account whose
-reach does not cover every repository this project onboards is refused
-naming the repositories it misses. `unset stages.<stage>.claude_account` puts the key
-back to the project's default account.
+A stage's own account, `stages.<stage>.claude_account`, is retired and refused: the
+routing table (`fugaro routing set`) and the pools (`fugaro accounts pool`) decide which
+account serves a call. `unset` still removes the key, and so does `fugaro update`.
 
 Three classes a coding agent's session may not write, and they are the whole of
 what is refused it: a key that raises a budget — a ceiling key (budget.*,
@@ -12574,7 +12654,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--admin` | stringArray | `[]` | no | an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable: replaces the whole list, so name every admin; default: the current list, and for a new config you, the authenticated user) |
+| `--admin` | stringArray | `[]` | no | an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable: replaces the whole list, so name every admin; default: the current list, and for a new config you, the authenticated user); on an existing installation a new admin must be a person, user:<email> |
 | `--alert-email` | string | "" | no | where failed image checks and rebuilds are reported (default: the local config's) |
 | `--answers-file` | string | "" | no | answer the wizard's questions from one JSON document: version, gcp_project, location, region, name, rigor, budget, budget_currency, bake_repos — the questions a first run asks (--gcp-project, --location or its precise form --region, --name, --rigor, --budget with --budget-currency, and --bake-repos), with the document's version. PATH is a file, or - for stdin (what the console passes: the document reaches the child on its stdin, so no file exists for another process to change between a check and the read). A flag given beside the file wins over it, and the run says which. The file answers questions and confirms nothing: the steps that are a person's — creating the GCP project, linking its billing, every secret value — have no member here and are still taken at a real terminal without --json, so a --json run with a whole answers file applies only what needs no confirmation |
 | `--bake-repos` | bool | `false` | no | answer the bake question without a terminal: whether a repository the build can read is baked into the image its job runs (the default is yes, and an absent key means the same). --bake-repos says yes, --bake-repos=false says no, and either one writes the value into the local config this run writes, which the same run publishes. Passing neither asks the question where it can be asked — on a run that creates the installation, and nowhere else: a run with a project config keeps the answer the project's own (the published policy's) and is never asked, which is the rule for a managed project. Either way the answer takes effect in the images built from then on: the build is what bakes a repository in, so the images already built keep what they have until they are rebuilt |
@@ -13017,7 +13097,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--admin` | stringArray | `[]` | no | an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable: replaces the whole list, so name every admin; default: the current list, and for a new config you, the authenticated user) |
+| `--admin` | stringArray | `[]` | no | an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable: replaces the whole list, so name every admin; default: the current list, and for a new config you, the authenticated user); a new admin must be a person, user:<email> |
 | `--alert-email` | string | "" | no | where failed image checks and rebuilds are reported (default: the local config's) |
 | `--answers-file` | string | "" | no | answer the wizard's questions from one JSON document: version, gcp_project, location, region, name, rigor, budget, budget_currency, bake_repos — the questions a first run asks (--gcp-project, --location or its precise form --region, --name, --rigor, --budget with --budget-currency, and --bake-repos), with the document's version. PATH is a file, or - for stdin (what the console passes: the document reaches the child on its stdin, so no file exists for another process to change between a check and the read). A flag given beside the file wins over it, and the run says which. The file answers questions and confirms nothing: the steps that are a person's — creating the GCP project, linking its billing, every secret value — have no member here and are still taken at a real terminal without --json, so a --json run with a whole answers file applies only what needs no confirmation |
 | `--ask` | bool | `false` | no | ask for the confirmations a managed project's gate would have stood in for, one step at a time: without it a managed project takes no confirmation at all (the ruling of 2026-11-01), and this is the flag that puts them back for one run — the review's own question, and each step's own, the billable builds included. It never weakens the gate, which judges every document and refuses in its own sentence before any prompt, and it never stands in for a confirmation: the step's own question is asked, and a no is a no. In a project whose marks do not answer "managed" it changes nothing and says so, and where no prompt can be answered — a coding agent's session, --json, no terminal — it refuses the run rather than letting the gate's verdict stand in: a confirmation nobody can answer is never a silent proceed. `fugaro update --ask` turns on one thing more, on any project: it asks for each repository's missing secret values by name with a hidden prompt, where without the flag the stage prints the `fugaro secrets set` line for each and asks nothing — a coding agent's session and --json ask for none there either, and with no terminal it fails at once with that line rather than waiting for a value. |
@@ -13136,7 +13216,8 @@ wildcards are refused (reconciliation F42 — the operator and admin roles carry
 the token signer's own role, so a domain: member would grant a whole domain the
 right to mint an operator's identity, and a grant cannot be matched against a
 caller the CLI cannot read). fugaro setup --operator/--admin remains the door
-for a whole list, group members included.
+for a whole list; a new group or service account joins an existing installation
+by --operator only.
 
 add and rm read the installation's own outputs first and refuse when they
 disagree with this machine's config: a list written here replaces the
@@ -13157,7 +13238,7 @@ Subcommands:
 - `fugaro user grant` -- Give a person a role at a scope
 - `fugaro user ls` -- List the installation's grants, and the role held in a repository
 - `fugaro user offboard` -- Take a member off the installation: their roster grants, and the secrets they stored
-- `fugaro user onboarding-instructions` -- Print the setup steps to send to a new operator or admin
+- `fugaro user onboarding-instructions` -- Print the setup steps to send to a new person
 - `fugaro user revoke` -- Take a role and scope pair away from a person
 - `fugaro user rm` -- Remove a person from the installation's operators or admins
 
@@ -13373,19 +13454,22 @@ This command has no subcommands.
 
 ## `fugaro user onboarding-instructions`
 
-Print the setup steps to send to a new operator or admin
+Print the setup steps to send to a new person
 
-Print the steps a new operator or admin follows on their own machine, ready to
-paste into a message: the installs, the Google sign-in, fugaro project join and,
-where runs use each person's own pool, their Claude token. MEMBER is an address,
-with or without user: in front.
+Print the steps a new person follows on their own machine, ready to paste into a
+message: the installs, the sign-in and, where runs use each person's own pool,
+their Claude token. MEMBER is an address, with or without user: in front.
 
-Only the message goes to stdout; notes for you go to stderr. It refuses a person
-whose role gives no cloud access, because the steps would fail for them, and says
-when fugaro update has to run first.
+A project-wide operator or viewer signs in with fugaro login where it works. The
+message then carries a new link, issued as fugaro invite does: it is shown only
+now, an earlier link of theirs stops working, and an agent's session is refused.
 
-It only reads and sends nothing, so an agent's session may run it. It needs this
-machine's own project config, as fugaro user grant does.
+Anyone else signs in with gcloud and runs fugaro project join. Nothing is written
+then. It refuses a person with no project-wide role, because other roles give no
+cloud access, and says when fugaro update has to run first.
+
+Only the message goes to stdout; notes for you go to stderr. It sends nothing. It
+needs this machine's own project config, as fugaro user grant does.
 
 Usage: `fugaro user onboarding-instructions MEMBER`
 
@@ -13431,7 +13515,7 @@ re-read and re-judged rather than overwritten. It refuses:
     take it;
   - a revoke that would take the installation's last project admin away.
 
-Revoking operator or admin at project scope, or a person's last pair, also takes
+Revoking a role at project scope, or a person's last pair, also takes
 their IAM roles on the installation's project at once, which needs a project
 Owner. Only roles Fugaro grants are taken: one granted by hand, such as
 roles/owner, stays and is named, and a role held through a group stays.

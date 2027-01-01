@@ -571,7 +571,9 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		}
 		w.Note = cleanText(note, MaxNoteRunes)
 		if a.Class != Daemon {
-			w.Note = strings.TrimPrefix(w.Note, blockNoteMark)
+			for strings.HasPrefix(w.Note, blockNoteMark) {
+				w.Note = strings.TrimPrefix(w.Note, blockNoteMark)
+			}
 		}
 	}
 	if op.RunID != nil {
@@ -918,6 +920,10 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 				}
 			}
 			break
+		}
+		// A review item with an open bump has a run to stop.
+		if _, bumping := openBump(*s, w.ID); w.Phase == PhaseReview && !bumping {
+			return fmt.Errorf("%w: %q is in review: merge or close its pull request, and the daemon settles it", ErrInvalid, safetext.OneLine(w.ID))
 		}
 		return fmt.Errorf("%w: %q is %s and a run is in flight: stop the run with `fugaro cancel`", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
 	default:

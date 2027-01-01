@@ -287,7 +287,7 @@ func (s *computeStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outc
 		return initflow.Outcome{}, &initflow.NeedsYouError{Left: s.Left()}
 	}
 	if !confirmed {
-		return initflow.Outcome{}, r.notConfirmed("nothing was applied")
+		return initflow.Outcome{}, r.notConfirmed(r.nothingApplied())
 	}
 	if err := s.apply(ctx, plan); err != nil {
 		if line, deferred := r.guardDeferred(err); deferred {
@@ -627,7 +627,7 @@ func batchRunsInFlight(ctx context.Context, lc *localcfg.Config) (inFlight int, 
 // type's comment): the compute root's own cover, never the installation's.
 func (s *computeStage) grants(plan *tf.Plan) error {
 	if why := infra.ComputeCover(s.spec).GrantsNotCovered(plan); len(why) > 0 {
-		return userErr("the compute root's plan grants what the compute module does not (%s); nothing was applied", strings.Join(why, "; "))
+		return userErr("the compute root's plan grants what the compute module does not (%s); %s", strings.Join(why, "; "), s.e.r.nothingApplied())
 	}
 	return nil
 }
@@ -684,6 +684,7 @@ func (s *computeStage) apply(ctx context.Context, confirmed *tf.Plan) error {
 			}
 			applied = next
 		}
+		r.reachedApply = true
 		return applied, remote(s.t.Apply(ctx, infra.PlanFile))
 	})
 }
@@ -887,6 +888,9 @@ func (s *computeStage) prepare(ctx context.Context) error {
 	if s.underUpdate && e.lc.Batch.OptInWithdrawn() {
 		spec.SkipBatchGrants = true
 	}
+	if outs.PersonOperatorAccount != "" {
+		spec.Launchers = append(spec.Launchers, "serviceAccount:"+outs.PersonOperatorAccount)
+	}
 	vars, err := infra.ComputeVars(spec)
 	if err != nil {
 		return userErr("%v; the installation must be applied first", err)
@@ -984,6 +988,7 @@ func (s *computeStage) recordBatchBlock(ctx context.Context) error {
 		return nil
 	}
 	cur.FillLike(s.e.lc) // the later stages plan from it
+	r.keepInstalledLists(cur, s.e.lc)
 	next := *cur
 	next.Batch = merged
 	if err := r.writeLocalConfig(&next, s.e.path, old, true); err != nil {

@@ -246,6 +246,9 @@ func chainApply(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, se
 		return err
 	}
 	defer unlock()
+	if _, err := r.settleAccess(ctx, lc, sel.Path, after, names); err != nil {
+		return notLive(err)
+	}
 	pending, recorded, err := loadPendingSteps(lc)
 	if err != nil {
 		return err

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/secretname"
@@ -474,7 +475,7 @@ func TestSharedRegistryRepoIDMatchesTheModule(t *testing.T) {
 				continue
 			}
 			if blk.name == "google_artifact_registry_repository_iam_member.shared_launchers" {
-				if !hasAttr(blk.body, "role", `"roles/artifactregistry.reader"`) || !hasAttr(blk.body, "for_each", "toset(var.launchers)") {
+				if !hasAttr(blk.body, "role", `"roles/artifactregistry.reader"`) || !hasAttr(blk.body, "for_each", "local.launcher_grantees") {
 					t.Errorf("%s: %s must grant the launchers the reader and nothing else", p, blk.name)
 				}
 				continue
@@ -1204,7 +1205,7 @@ func TestLogSinkRoutesBothPlatforms(t *testing.T) {
 	for _, want := range []string{
 		"filter                 = local.fugaro_logs",
 		"filter  = \"${local.fugaro_logs} AND NOT",
-		"for_each = var.log_isolation ? toset(concat(var.launchers, var.operators, var.viewers)) : toset([])",
+		"for_each = var.log_isolation ? setunion(local.launcher_grantees, toset(var.operators), local.viewer_grantees) : toset([])",
 		"role     = \"roles/logging.viewAccessor\"",
 	} {
 		if !strings.Contains(src, want) {
@@ -1906,14 +1907,10 @@ var (
 	// account (mobile plan task P5, modules/installation/mobile_service.tf): the
 	// account the second public endpoint runs as, created on the same one switch
 	// (var.credentials_service) as that service, and named by two grants of the
-	// installation module — the unchanged database role in credentials.tf and
-	// the signJwt on the Firebase project's device-only signer in
-	// mobile_service.tf. It is a member here for the voice account's reason: the
-	// account is created by a module and named by a grant. It is the ONE account
-	// of this tree that both sits behind an endpoint anyone may call and may
-	// mint an identity for any uid, so the second of those two grants is
-	// narrowed in internal/infra/tf (mobileMinterGrant, which reads the plan's
-	// service_account_id) and TestDeviceSignerIsOneSpelling below holds the
+	// installation module: the credentials service's invoker (iam.tf) and the
+	// database role an earlier release gave it (credentials.tf). It is a member here for the voice account's reason: the
+	// account is created by a module and named by a grant. Its signJwt, also an
+	// earlier release's, is narrowed in internal/infra/tf (mobileMinterGrant) and TestDeviceSignerIsOneSpelling below holds the
 	// module's two spellings of the signer to tf.DeviceSignerAccountID.
 	//
 	// "allUsers" is deliberately NOT on this list, and the absence is the
@@ -1998,7 +1995,7 @@ var (
 	// internal/infra's TestTheComputeModulesCredentialsAccount pins, value and
 	// count together, since a name-based entry is only as narrow as the local
 	// it names.
-	allowedMemberExprs = regexp.MustCompile(`^(var\.launch_member|each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(build|history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
+	allowedMemberExprs = regexp.MustCompile(`^(var\.launch_member|each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(build|history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile|person_operator)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
 
 	// workspaceRolePath and workspaceRoleType name the ONE custom role in this
 	// tree no module creates: the workspace root's own (W3 of the workspaces
@@ -2426,8 +2423,9 @@ func TestAllUsersIsRefusedOnEveryOtherResource(t *testing.T) {
 // the deployer's impersonation grant is allowed at all, and an exemption
 // cannot tell an operator impersonating the deployer from the same role on a
 // job account, which is a credential that runs as that account. A literal
-// token-creator grant is therefore allowed in exactly two places, and they are
-// the two impersonations this installation deliberately has (CSR14): the
+// token-creator grant is therefore allowed in exactly the places listed below:
+// the public service's rows on the two accounts signed-in people act as, and
+// the impersonations this installation deliberately has (CSR14): the
 // deployer's own block — the deployer account, written as a literal path, for
 // var.operators — and the verifier account's, iam.tf, the same shape on the
 // installation's own verifier account, which is the one caller the credentials
@@ -2450,6 +2448,8 @@ func TestServiceAccountTokenCreatorIsTheDeployersImpersonationGrant(t *testing.T
 		block   string
 		account string
 		forEach string
+		// count and member are the public service's rows, whose member is one account.
+		count, member string
 	}{
 		{
 			file:    "gcp/modules/installation/deployer.tf",
@@ -2468,6 +2468,20 @@ func TestServiceAccountTokenCreatorIsTheDeployersImpersonationGrant(t *testing.T
 			block:   "google_service_account_iam_member.fugaro_orchestrator_token_creator",
 			account: `"projects/${var.project}/serviceAccounts/fugaro-orch@${var.project}.iam.gserviceaccount.com"`,
 			forEach: "local.orchestrator_on ? toset(var.operators) : toset([])",
+		},
+		{
+			file:    "gcp/modules/installation/person_accounts.tf",
+			block:   "google_service_account_iam_member.person_operator_token_creator",
+			account: `"projects/${var.project}/serviceAccounts/` + computersession.OperatorAccountID + `@${var.project}.iam.gserviceaccount.com"`,
+			count:   `local.mobile_on["account"] ? 1 : 0`,
+			member:  "google_service_account.mobile[0].member",
+		},
+		{
+			file:    "gcp/modules/installation/person_accounts.tf",
+			block:   "google_service_account_iam_member.person_viewer_token_creator",
+			account: `"projects/${var.project}/serviceAccounts/` + computersession.ViewerAccountID + `@${var.project}.iam.gserviceaccount.com"`,
+			count:   `local.mobile_on["account"] ? 1 : 0`,
+			member:  "google_service_account.mobile[0].member",
 		},
 	}
 	want := make([]string, 0, len(sites))
@@ -2495,7 +2509,7 @@ func TestServiceAccountTokenCreatorIsTheDeployersImpersonationGrant(t *testing.T
 		}
 	})
 	if !slices.Equal(found, want) {
-		t.Errorf("the literal %s appears in %v; want exactly %v — the deployer's impersonation (D75), the verifier account's (CSR14) and the resident orchestrator's, and nothing else in the tree", role, found, want)
+		t.Errorf("the literal %s appears in %v; want exactly %v — the deployer's impersonation (D75), the verifier account's (CSR14), the resident orchestrator's and the public service's two, and nothing else in the tree", role, found, want)
 	}
 
 	for _, s := range sites {
@@ -2511,6 +2525,12 @@ func TestServiceAccountTokenCreatorIsTheDeployersImpersonationGrant(t *testing.T
 				blocks++
 				if !hasAttr(blk.body, "service_account_id", s.account) {
 					t.Errorf("%s: %s does not name its account as the literal %s: a grant whose account is computed is a grant nobody can check, and this is an account an operator is impersonating", path, blk.name, s.account)
+				}
+				if s.member != "" {
+					if !hasAttr(blk.body, "count", s.count) || !hasAttr(blk.body, "member", s.member) {
+						t.Errorf("%s: %s is not the public service's own row (count = %s, member = %s)", path, blk.name, s.count, s.member)
+					}
+					continue
 				}
 				if !hasAttr(blk.body, "for_each", s.forEach) {
 					t.Errorf("%s: %s is not for %s, the people the owner names at setup", path, blk.name, s.forEach)
@@ -5584,10 +5604,10 @@ func TestCredentialsServiceGrantsAreTheOneBundle(t *testing.T) {
 	// boolean's own: mobile_service.tf declares each part as
 	// `local.credentials_service_on` AND the switch or the part held, so the one
 	// resource of this file that is the mobile service's — mobile_database, the
-	// database role bound to the second service's account — is created on a
+	// database role an earlier release bound to its account — is kept on a
 	// strictly narrower switch than credentials_service_on and never without it.
 	// It is written that way rather than as a repeat of the first boolean
-	// because it is THE gate the four mobile resources share (one spelling, the
+	// because it is THE gate the mobile resources share (one spelling, the
 	// account, the service, the public binding there and this row), and a plan
 	// whose switch is on while the credentials service is null must create
 	// nothing here at all — which a `credentials_service_on` row would, by
@@ -5608,7 +5628,7 @@ func TestCredentialsServiceGrantsAreTheOneBundle(t *testing.T) {
 			t.Fatalf("%s: unbalanced braces in %s.%s", path, code[m[2]:m[3]], code[m[4]:m[5]])
 		}
 		body := squash(code[m[1]:end])
-		if !strings.Contains(body, "count = local.credentials_service_on ? 1 : 0") && !strings.Contains(body, `count = local.mobile_on["database"] ? 1 : 0`) && !strings.Contains(body, "count = local.credentials_vertex_on ? 1 : 0") {
+		if !strings.Contains(body, "count = local.credentials_service_on ? 1 : 0") && !strings.Contains(body, `count = local.mobile_on["account"] && var.mobile_database_kept ? 1 : 0`) && !strings.Contains(body, "count = local.credentials_vertex_on ? 1 : 0") {
 			t.Errorf("%s: %s.%s is gated on none of local.credentials_service_on, local.mobile_on or local.credentials_vertex_on, so it is created in an installation that never opted in:\n%s", path, code[m[2]:m[3]], code[m[4]:m[5]], body)
 			continue
 		}
@@ -6303,14 +6323,10 @@ func TestCredentialsDatabaseRoleIsTheTwoDataPermissions(t *testing.T) {
 	}
 
 	// The two bindings: on that role, in that project, one to each service's
-	// own account, with no condition and no second member. TWO and not one
-	// since mobile plan task P5: the public mobile service reads the kill
-	// switches and the pairing policy and writes the device nodes, so it holds
-	// this unchanged role in a binding of its own (O1 — whole instance, rules
-	// bypassed; the task's one added project-level binding), and the two are
-	// rows rather than one row with two members because a plan has to be able
-	// to say whose principal a widening was for (internal/infra/tf's
-	// isCredentialsMember beside isMobileMember). The file's project grants are
+	// own account, with no condition and no second member. The public mobile
+	// service's is an earlier release's, which an update keeps
+	// (var.mobile_database_kept) until the service reaches the database with its
+	// own token, and which internal/infra/tf refuses to create. The file's project grants are
 	// split rather than counted: this test's subject is the database role's,
 	// selected by its role, and the OTHER three are D1931's two (the prefix
 	// accessor and the lister, TestServicePrefixAccessorIsConditioned) and
@@ -6337,15 +6353,14 @@ func TestCredentialsDatabaseRoleIsTheTwoDataPermissions(t *testing.T) {
 	for _, g := range database {
 		grant := squash(g.body)
 		// The two rows are gated on two expressions, and the mobile one's is the
-		// stricter (mobile_service.tf's local: credentials_service_on AND the
-		// mobile switch). Which row is which is read off its own member below —
+		// stricter (the service's account AND var.mobile_database_kept). Which row is which is read off its own member below —
 		// the private service's account or the mobile service's — so a row that
 		// carried the other's gate would be created for a service that is not
 		// there: an account no switch made, or a public endpoint with no
 		// database reach.
 		gate := "count = local.credentials_service_on ? 1 : 0"
 		if strings.Contains(firstAttr(g.body, "member"), "google_service_account.mobile") {
-			gate = `count = local.mobile_on["database"] ? 1 : 0`
+			gate = `count = local.mobile_on["account"] && var.mobile_database_kept ? 1 : 0`
 		}
 		for _, want := range []string{
 			"project = var.credentials_service.firebase_project",
@@ -6581,6 +6596,9 @@ func TestMobileServiceNamesAreTheGoSpellings(t *testing.T) {
 	for _, blk := range resourceBlocks(t, path, b, "google_cloud_run_v2_service") {
 		if blk.name == "google_cloud_run_v2_service.mobile" {
 			service = firstAttr(blk.body, "name")
+			if !strings.Contains(squash(blk.body), "depends_on = [google_cloud_run_v2_service_iam_member.credentials_invoker_mobile]") {
+				t.Errorf("%s: the public service's revision can come before its grant on the credentials service, and it does not start without one", path)
+			}
 		}
 	}
 	if service == "" {
@@ -6697,8 +6715,8 @@ func TestMobileServiceIsOffUntilTheImagesModeExists(t *testing.T) {
 		t.Errorf("%s declares google_service_account_iam_member.mobile_token_minter again: the grant belongs with the signer it is on and the role it names (gcp/modules/firebase/iam.tf), because the account it is bound to is created by that root and this one is applied first", path)
 	}
 
-	// The database binding, one file over: the same local, so the account's
-	// whole reach is created and removed with the service.
+	// The database binding, one file over, is what an earlier release left: the
+	// role bypasses the rules, so no switch may create it for this account.
 	cb, err := os.ReadFile(credentialsTF)
 	if err != nil {
 		t.Fatal(err)
@@ -6710,10 +6728,10 @@ func TestMobileServiceIsOffUntilTheImagesModeExists(t *testing.T) {
 		}
 	}
 	if db == "" {
-		t.Fatalf("%s declares no google_project_iam_member.mobile_database: the public service reads the kill switches and writes the device nodes under the rules' floor, and without this binding it answers a refusal to every pairing (O1)", credentialsTF)
+		t.Fatalf("%s declares no google_project_iam_member.mobile_database: an update from the release that bound it would take it away before the revision that needs none serves", credentialsTF)
 	}
-	if !gate.MatchString(db) {
-		t.Errorf("%s: google_project_iam_member.mobile_database does not hold %q, so a plan could bind a role to an account no switch created — which IAM accepts and the apply fails on", credentialsTF, gate)
+	if want := `count = local.mobile_on["account"] && var.mobile_database_kept ? 1 : 0`; !strings.Contains(db, want) {
+		t.Errorf("%s: google_project_iam_member.mobile_database does not hold %q, so the public service would hold the whole database", credentialsTF, want)
 	}
 
 	// The root's own two sides: the variable (a bool, off, never null) and the
@@ -7598,8 +7616,8 @@ func sortedStrings(in []string) []string {
 // the intake writes containers, reads names and metadata and the one document
 // `fugaro update` publishes, and it holds no way to read a version's payload.
 //
-// The account's whole reach is pinned, not just the absence: three grants and
-// no fourth, because "no accessor" alone would be satisfied by an account with
+// The account's whole reach is pinned, not just the absence: four grants and
+// no fifth, because "no accessor" alone would be satisfied by an account with
 // no grants at all, or by one that reached Secret Manager some other way — the
 // straightest of which is a predefined role, which is why `roles/secretmanager.*`
 // is refused outright rather than checked permission by permission. The one
@@ -7652,13 +7670,14 @@ func TestIntakeAccountHasNoAccessor(t *testing.T) {
 		// the lister is the exception because it CANNOT be: list is refused
 		// under the name condition (F30, Check 510), so it is a role of its
 		// own holding nothing but secrets.list.
-		if g.expression == "" && id != "fugaroSecretLister" {
+		// The invoker is on one service, which asks who the caller is itself.
+		if g.expression == "" && id != "fugaroSecretLister" && g.name != "google_cloud_run_v2_service_iam_member.credentials_intake" {
 			t.Errorf("%s: %s grants %s to the intake's account with no IAM condition: every one of its grants is fenced by name, and %s is the only one that cannot be (F30)", g.path, g.name, g.role, listerRole)
 		}
 	}
-	want := sortedStrings([]string{writerRole, listerRole, "roles/storage.objectViewer"})
+	want := sortedStrings([]string{writerRole, listerRole, "roles/storage.objectViewer", "roles/run.invoker"})
 	if got := sortedStrings(held); !slices.Equal(got, want) {
-		t.Errorf("the intake's account holds %v, want exactly %v: the conditioned writer, the unconditioned lister and the read of the derived admin list — a fourth grant is a decision (D1931, F30)", got, want)
+		t.Errorf("the intake's account holds %v, want exactly %v: the conditioned writer, the unconditioned lister, the read of the derived admin list and the credentials service's invoker — a fifth grant is a decision (D1931, F30)", got, want)
 	}
 
 	// The intake's own service mounts no secret and reads no bundle: a volume

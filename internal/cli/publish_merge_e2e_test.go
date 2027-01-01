@@ -50,7 +50,7 @@ func withTheirs(doc []byte) []byte {
 		return doc
 	}
 	in := string(doc[m[2]:m[3]])
-	item := in + "- name: theirs\n" + in + "  source: {kind: image, image: example.com/theirs:1}\n"
+	item := in + "- name: theirs\n" + in + "  source: {kind: image, image: example.com/theirs:1}\n" + in + "  egress: [\"example.org:443\"]\n"
 	return slices.Concat(doc[:m[0]], []byte(item), doc[m[0]:])
 }
 

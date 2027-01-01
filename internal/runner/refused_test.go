@@ -448,6 +448,20 @@ func TestUnrecognisedPushFailureStaysAPlainError(t *testing.T) {
 	}
 }
 
+// The report a follow-up stores says where the work it could not push is.
+func TestFollowUpReportSaysWhereTheWorkIs(t *testing.T) {
+	h := followUpHarness(t, "", nil)
+	h.followUp(t, followID, runID, "Tidy up.")
+	refuseAll(t, h.remote, "no thanks")
+	rec, err := h.run(t, implement("tidy"), review("ship", 0))
+	if err == nil || rec.Status != runstore.StatusInfraError || !strings.Contains(rec.Reason, "work.bundle") {
+		t.Fatalf("rec = %+v, err = %v", rec, err)
+	}
+	if !strings.Contains(h.report(t), "work.bundle") {
+		t.Errorf("the report does not say where the work is:\n%s", h.report(t))
+	}
+}
+
 // A secret that was ever in a commit, in any way, is never copied into
 // the bucket: the bundle holds every commit, not the net diff.
 func TestBundleIsNotSavedWhenASecretIsInAnyCommit(t *testing.T) {

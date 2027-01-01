@@ -29,6 +29,7 @@ import (
 	htransport "google.golang.org/api/transport/http"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 )
 
 // The roles whose live grants discovery compares with the spec's.
@@ -122,6 +123,8 @@ func NewClients(ctx context.Context, o gcp.Options, e Endpoints) (*Clients, erro
 	}
 	if o.Endpoints.NoAuth {
 		base = append(base, option.WithoutAuthentication())
+	} else if session := googlecred.ClientOptions(o.GCPProject); session != nil && o.HTTPClient == nil {
+		base = append(base, session...)
 	} else if o.GCPProject != "" {
 		// User ADC has no project of its own, and some APIs refuse it
 		// without a quota project.

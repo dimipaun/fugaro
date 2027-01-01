@@ -366,6 +366,13 @@ scheduler_region	label:plumbing
 secret_expires	open:writer-unproven
 security.patterns	open:writer-unproven
 setup_pending	label:plumbing
+stages.adversarial.claude_account	open:no-writer
+stages.fix.claude_account	open:no-writer
+stages.implement.claude_account	open:no-writer
+stages.plan.claude_account	open:no-writer
+stages.review.claude_account	open:no-writer
+stages.review_first.claude_account	open:no-writer
+stages.triage.claude_account	open:no-writer
 template	label:file
 terraform.admins	label:plumbing
 terraform.alert_email	label:plumbing

@@ -120,6 +120,10 @@ func queuePerson(ctx context.Context, lc *localcfg.Config) (string, error) {
 	if lc.User != "" {
 		return lc.User, nil
 	}
+	if s := sessionOf(lc); s != nil {
+		email, _ := s.Person()
+		return email, nil
+	}
 	cmd := exec.CommandContext(ctx, "git", "config", "--global", "--includes", "user.email")
 	cmd.Dir = "/"
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_DIR=") })

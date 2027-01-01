@@ -197,8 +197,24 @@ type initRun struct {
 	// mobileStep is the mobile service's own apply under way, the only one that
 	// plans that service whole; mobileDrops are the deletes every other apply of
 	// the root may make of it (infra.SettleMobileService).
-	mobileStep       bool
-	mobileDrops      []string
+	mobileStep  bool
+	mobileDrops []string
+	// signerDrops are the deletes the Firebase root's apply may make of what an
+	// earlier release let that service sign with.
+	signerDrops []string
+	// servicesRetry makes the apply under way start a new revision of each of these
+	// services (releaseService.key) at the image its state already holds.
+	servicesRetry []string
+	// servicesMoved are those the last plan of the installation root moved to an
+	// image its state did not hold.
+	servicesMoved []string
+	// credentialsStuck is a retry that did not bring the credentials service up, or
+	// was of other services alone, so the stage does not say it was updated.
+	credentialsStuck bool
+	// mobileAccount is the apply that makes that service's account ahead of it, and
+	// mobileReached the one that takes its database role away.
+	mobileAccount    bool
+	mobileReached    bool
 	mobileChoice     mobileChoice
 	historyNoted     bool
 	coordinatorNoted bool
@@ -358,7 +374,7 @@ type initRun struct {
 	// (update_access.go, deriveAccessAgain); this struct cannot read the node
 	// itself, the database client being the engine's, and it is nil in every run
 	// whose roles step found no node.
-	accessDerive func(ctx context.Context) (operators, admins []string, ok bool, err error)
+	accessDerive func(ctx context.Context) (operators, admins, viewers []string, ok bool, err error)
 
 	// accessHeld are the IAM members the installation's own outputs held AT THE
 	// ROLE THIS RUN'S OWN LISTS PLACE THEM AT, plus the ones this run named on
@@ -390,6 +406,7 @@ type initRun struct {
 	// applies a revocation, and nothing announces or admits a removal by it.
 	accessHeldOperators []string
 	accessHeldAdmins    []string
+	accessHeldViewers   []string
 
 	// landFlags writes the roles step's two nodes into the cloud — the
 	// migration's, and this run's own --operator/--admin folded into it — and it
@@ -505,6 +522,9 @@ type initRun struct {
 	// unsetOrchestratorBlock).
 	rootPlanEmpty bool
 	rootApplied   bool
+	// reachedApply is whether any root of this run reached an apply, one that
+	// failed too: what nothingApplied may still say.
+	reachedApply bool
 	// beforeFirstApply runs once, after the confirmation and before the
 	// installation root's first apply: a creating first run records its
 	// members there, so a failed apply resumes (writeFirstApplyPending).
@@ -1415,6 +1435,13 @@ func runInit(r *initRun) error {
 		if err := r.pinConfig(cmd.Context()); err != nil {
 			return err
 		}
+		// A list only the bucket changed is taken before a stage applies the old
+		// one. The pin has refused a list changed on both sides.
+		if r.pin != nil && r.pin.projectGen != 0 && !r.pin.projectPulled && !o.planOnly {
+			if old, err = r.settleAccess(cmd.Context(), lc, path, old, []string{initflow.Installation}); err != nil {
+				r.warn("the published access lists were not taken: " + oneLineCLI(err.Error()))
+			}
+		}
 	}
 	spec, err := installOptions(o, lc)
 	if err != nil {
@@ -2053,6 +2080,15 @@ func (r *initRun) confirmNow(question string) (bool, error) {
 // step is the user's and the sentence names the flag that reaches it.
 func (r *initRun) notConfirmed(undone string) error {
 	return userErr("%s; %s", r.unconfirmedWhy(), undone)
+}
+
+// nothingApplied is what a step that is not applied leaves, true also where this run
+// applied something before it: a root can be planned more than once in one run.
+func (r *initRun) nothingApplied() string {
+	if r.reachedApply {
+		return "nothing more was applied"
+	}
+	return "nothing was applied"
 }
 
 // unconfirmedWhy is that sentence's own clause, for the one caller whose

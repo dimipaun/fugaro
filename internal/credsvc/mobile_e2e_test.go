@@ -4,7 +4,7 @@ package credsvc
 // cross-class mount, run against the REAL verifier and the real credsvc over a
 // fake Realtime Database, with fakes only at two true edges — the identity
 // project (an assertion this test signs with a key the verifier's pins hold,
-// and an unreachable key-set URL for the one outage case) and the device-only
+// and an unreachable key-set URL for the one outage case) and the
 // signer (a fake that renders a token and signs nothing).
 //
 // It is deliberately not a third copy of the per-route tests
@@ -72,6 +72,9 @@ type mobileE2EFixture struct {
 	hook  *hookedDB
 	audit *bytes.Buffer
 	logs  *bytes.Buffer
+	// computers and lent are the computer routes' deployment and token lender.
+	computers ComputerDeployment
+	lent      fakePersonTokens
 }
 
 // newMobileE2E builds the public service: the real verifier over the real claim
@@ -80,10 +83,7 @@ type mobileE2EFixture struct {
 func newMobileE2E(t *testing.T) *mobileE2EFixture {
 	t.Helper()
 	db := gcpfake.NewRTDB(t)
-	client, err := rtdb.New(db.URL, rtdb.Auth{IDToken: func() string { return "" }})
-	if err != nil {
-		t.Fatalf("the fake database's client: %v", err)
-	}
+	client := newMobileDB(t, db)
 
 	signPub, signKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -150,7 +150,7 @@ func (f *mobileE2EFixture) buildServer() *Server {
 	members := NewMobileMemberStore(f.client, nil)
 	records := RTDBAccess{DB: f.client}
 	policy := RTDBPolicy{DB: f.client}
-	minter := DeviceMinter{Signer: e2eSigner{}, Now: f.now}
+	minter := e2eMinter{now: f.now}
 	project := MobileProjectConfig{
 		ProjectID:   mobileE2EProjectID,
 		Endpoint:    mobileE2EEndpoint,
@@ -213,15 +213,36 @@ func (f *mobileE2EFixture) buildServer() *Server {
 		t.Fatalf("the mobile restore: %v", err)
 	}
 
+	computers, err := NewComputers(ComputersConfig{
+		Project:        project,
+		ChallengeKey:   challengeKey,
+		Deployment:     func(context.Context) (ComputerDeployment, error) { return f.computers, nil },
+		DB:             f.hook,
+		Verifier:       verifier,
+		GoogleKeys:     f.googleKeys,
+		Policy:         policy,
+		Records:        records,
+		ImplicitAdmins: f.implicit,
+		Minter:         minter,
+		Tokens:         &f.lent,
+		Audit:          audit,
+		Log:            slog.New(slog.NewTextHandler(f.logs, nil)),
+		Now:            f.now,
+	})
+	if err != nil {
+		t.Fatalf("the computer routes: %v", err)
+	}
+
 	srv, err := NewServer(Config{
 		Log:      slog.New(slog.NewTextHandler(f.logs, nil)),
 		AuditLog: f.discardLog().Handler(),
 		Now:      f.now,
 		Mobile: &MobileConfig{
-			Pair:    pair,
-			Session: session,
-			Restore: restore,
-			Audit:   audit,
+			Pair:      pair,
+			Session:   session,
+			Restore:   restore,
+			Computers: computers,
+			Audit:     audit,
 		},
 	})
 	if err != nil {
@@ -584,7 +605,7 @@ func TestMobileE2ETheMountIsCrossClass(t *testing.T) {
 		PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath,
 		PauseCancelPath, runstore.PausePath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath,
-		identitywire.DevicePath, identitywire.ProbePath, identitywire.JobPath,
+		identitywire.DevicePath, identitywire.ProbePath, identitywire.SessionPath, identitywire.JobPath,
 	}
 	mobileRoutes := mobilesession.Routes()
 
@@ -652,10 +673,7 @@ func TestMobileE2ETheMountIsCrossClass(t *testing.T) {
 // passes every one of them; this is what makes that break fail.
 func TestMobileE2ETheClaimStoreSpendsOnce(t *testing.T) {
 	db := gcpfake.NewRTDB(t)
-	client, err := rtdb.New(db.URL, rtdb.Auth{IDToken: func() string { return "" }})
-	if err != nil {
-		t.Fatalf("the fake database's client: %v", err)
-	}
+	client := newMobileDB(t, db)
 	now := time.Now()
 	store := RTDBClaimStore{DB: client, Now: func() time.Time { return now }}
 
@@ -740,7 +758,15 @@ func e2eDeviceKey(t *testing.T) string {
 	return base64.RawURLEncoding.EncodeToString(pub)
 }
 
-// e2eSigner is the device-only signer, faked: it renders a claim set as a
+// e2eMinter is the credentials service's session route, without the call.
+type e2eMinter struct{ now func() time.Time }
+
+func (m e2eMinter) Mint(ctx context.Context, req mobilesession.MintRequest) (mobilesession.CustomToken, error) {
+	dev, err := token.MintDeviceForUID(ctx, e2eSigner{}, req.UID, string(req.Role), m.now())
+	return mobilesession.CustomToken{Token: dev.Token, ExpiresAt: m.now().Add(token.Lifetime)}, err
+}
+
+// e2eSigner is the runs' signer, faked: it renders a claim set as a
 // compact JWT with a placeholder signature and holds no grant, which is the one
 // edge of this flow a test may fake (the real one is an IAM signJwt call).
 type e2eSigner struct{}

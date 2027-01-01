@@ -53,6 +53,8 @@ func grantRoleString(key string) string {
 // function checks them.
 func withCondFor(after map[string]any, typ, role string, person bool) {
 	switch {
+	case typ == "google_cloud_run_v2_service_iam_member":
+		after["name"] = "fugaro-credentials" // the one service every caller here may invoke
 	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectUser" && person:
 		after["condition"] = []any{map[string]any{"title": gcp.LauncherBucketConditionTitle, "expression": gcp.LauncherBucketCondition("fugaro-runs-proj-1"), "description": nil}}
 	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectUser":
@@ -317,7 +319,7 @@ func TestGrantRulesNameOnlyKnownTypesAndRoles(t *testing.T) {
 			// added the hop's account, P5 the public mobile service's; both of
 			// those accounts' allUsers bindings are deliberately not a kind —
 			// cover.go's toVoice and toMobile say why).
-			if w == 0 || w&^(toPeople|toAccounts|toDeployer|toCredentials|toCoordinator|toVerifier|toCatalogCheck|toMCP|toIntake|toReports|toLicence|toOrchestrator|toVoice|toBuildIdentity|toMobile|toProfileJob) != 0 {
+			if w == 0 || w&^(toPeople|toAccounts|toDeployer|toCredentials|toCoordinator|toVerifier|toCatalogCheck|toMCP|toIntake|toReports|toLicence|toOrchestrator|toVoice|toBuildIdentity|toMobile|toProfileJob|toPersonOperator|toPersonViewer) != 0 {
 				t.Errorf("%s %s: bad principal kinds %d", typ, key, w)
 			}
 			if id, ok := strings.CutPrefix(key, customKey); ok {
@@ -1484,13 +1486,15 @@ func TestIntakeAccountIsItsOwnPrincipalKind(t *testing.T) {
 	if slices.Contains(FugaroAccounts, IntakeAccountID) {
 		t.Errorf("the intake is one of FugaroAccounts, so every toAccounts row accepts it: one confirmation would then cover granting the account that writes the project's dynamic secret containers a build account's registry role or a job's vertex role")
 	}
-	// The three rows it may hold, and nothing else.
+	// The rows it may hold, and nothing else.
 	allowed := map[string]map[string]bool{
 		"google_project_iam_member": {
 			customKey + IntakeSecretsRole: true,
 			customKey + SecretListerRole:  true,
 		},
 		"google_storage_bucket_iam_member": {"roles/storage.objectViewer": true},
+		// It asks the credentials service who a signed-in computer's caller is.
+		"google_cloud_run_v2_service_iam_member": {"roles/run.invoker": true},
 	}
 	for typ, row := range grantRules {
 		for key, w := range row {
@@ -3393,11 +3397,10 @@ func TestOrchestratorAccountIsItsOwnPrincipalKind(t *testing.T) {
 
 // TestMobileAccountIsItsOwnPrincipalKind is the public mobile service's account
 // (mobile plan task P5; D2782 as amended by F31, O8) held to the same shape the
-// resident orchestrator's is: a kind of its own, two pinned cells, and every
+// resident orchestrator's is: a kind of its own, three pinned cells, and every
 // other role refused.
 //
-// The two cells are P5's acceptance as a property of the table, and the second
-// of them is the reason the test exists at all: iam.serviceAccounts.signJwt is
+// The minter cell, an earlier release's, is the reason the test exists at all: iam.serviceAccounts.signJwt is
 // the widest grant of this tree, so the cell is opened to this kind by its ROLE
 // alone — the row cannot see which account a grant is on — and mobileMinterGrant
 // is what closes it again to the devices' signer. Every case below the two
@@ -3415,8 +3418,9 @@ func TestMobileAccountIsItsOwnPrincipalKind(t *testing.T) {
 	}
 
 	want := []string{
-		"google_project_iam_member|" + customKey + CredentialsDatabaseRole,
-		"google_service_account_iam_member|" + customKey + "fugaroTokenMinter",
+		"google_cloud_run_v2_service_iam_member|roles/run.invoker",             // on the credentials service alone
+		"google_service_account_iam_member|" + customKey + "fugaroTokenMinter", // what an earlier release left
+		"google_service_account_iam_member|" + DeployerTokenCreatorRole,        // on the two person accounts alone
 	}
 	var got []string
 	for typ, row := range grantRules {
@@ -3429,7 +3433,7 @@ func TestMobileAccountIsItsOwnPrincipalKind(t *testing.T) {
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("the cells carrying toMobile are %v, want exactly %v: the account's whole reach is the unchanged database role O1 approved and the signJwt on the devices' signer, and a cell beside them is a grant nobody priced (P5)", got, want)
+		t.Errorf("the cells carrying toMobile are %v, want exactly %v: the account's whole reach is the credentials service's invoker, the token creator on the two person accounts and an earlier release's signJwt on the devices' signer, and a cell beside them is a grant nobody priced (P5)", got, want)
 	}
 
 	for _, tc := range []struct {
@@ -3439,8 +3443,8 @@ func TestMobileAccountIsItsOwnPrincipalKind(t *testing.T) {
 		unknown map[string]any
 		covered bool
 	}{
-		{"the database role on the Firebase project, as credentials.tf writes it", "google_project_iam_member",
-			map[string]any{"member": member, "role": "projects/fp-2/roles/" + CredentialsDatabaseRole, "project": "fp-2"}, map[string]any{}, true},
+		{"the database role an earlier release gave it", "google_project_iam_member",
+			map[string]any{"member": member, "role": "projects/fp-2/roles/" + CredentialsDatabaseRole, "project": "fp-2"}, map[string]any{}, false},
 		{"the signJwt on the devices' signer, as mobile_service.tf writes it", "google_service_account_iam_member",
 			map[string]any{"member": member, "role": "projects/fp-2/roles/fugaroTokenMinter", "service_account_id": "projects/fp-2/serviceAccounts/" + deviceSigner}, map[string]any{}, true},
 		// The grant the whole function is for: the RUNS' signer. It is the same
@@ -3477,6 +3481,25 @@ func TestMobileAccountIsItsOwnPrincipalKind(t *testing.T) {
 		gotReasons := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{ch}}, nil)
 		if (len(gotReasons) == 0) != tc.covered {
 			t.Errorf("%s: NotCovered = %q, covered want %v", tc.what, gotReasons, tc.covered)
+		}
+	}
+
+	// Refused and not warned about, whoever runs the plan; its removal is not.
+	database := map[string]any{"member": member, "role": "projects/fp-2/roles/" + CredentialsDatabaseRole, "project": "fp-2"}
+	unknownMember := rc("google_project_iam_member", map[string]any{"role": database["role"], "project": "fp-2"}, map[string]any{"member": true}, "create")
+	unknownMember.Address = "module.installation.google_project_iam_member.mobile_database[0]"
+	removal := rc("google_project_iam_member", nil, map[string]any{}, "delete")
+	removal.Change.Before = database
+	for what, tc := range map[string]struct {
+		change  ResourceChange
+		refused bool
+	}{
+		"given back":                            {rc("google_project_iam_member", database, map[string]any{}, "create"), true},
+		"given back to an account not yet made": {unknownMember, true},
+		"taken away":                            {removal, false},
+	} {
+		if integrity, _ := testCover.NotCoveredSplit(&Plan{ResourceChanges: []ResourceChange{tc.change}}, nil); (len(integrity) > 0) != tc.refused {
+			t.Errorf("the database role %s: refused for %q, want refused %v", what, integrity, tc.refused)
 		}
 	}
 

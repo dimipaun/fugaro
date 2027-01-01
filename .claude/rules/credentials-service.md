@@ -28,3 +28,4 @@ paths:
 - `website/content/security.md` is `SECURITY.md` byte for byte, below a generated header. Edit only `SECURITY.md`, then regenerate the page with `go run ./internal/clidoc` in the same PR. `internal/cli/docs_website_security_test.go` fails on any drift, and `website/test/security.mjs` holds the page's shape.
 - Every reader of run dollars splits money from notional on `model_notional_usd`, never on `ModelBasis` (P12, D140). `internal/runstore/cost_readers_guard_test.go` enforces this.
 - The owner runs every step in `docs/credentials-service/runbook.md`. If a task needs one, say which step is theirs and stop.
+- `POST /v1/identity/session` signs for the public service (`fugaro-mobile`), which holds no signing right: a phone's or a computer's token, or the service's own database sign-in. It admits that one account and never a run's or a pairing's uid, nor a claim from the caller. Never give the public service `signJwt` back.

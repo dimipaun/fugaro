@@ -122,8 +122,8 @@ golden=$repo/internal/infra/tf/testdata/golden
 # installation-voice stay the pair that differs by the voice hop ALONE
 # (deploy/terraform's TestVoiceProviderKeyOptOutIsTwoSteps reads the two plans
 # against each other). firebase-mobile is the Firebase root with the runtime
-# account handed over as mobile_account: the device-only signer, and the one
-# grant that names it, are planned and covered there, and every other Firebase
+# account handed over as mobile_account, as an installation an earlier release
+# made keeps it until the update: the device signer and the grant on it are planned and covered there, and every other Firebase
 # golden here plans neither.
 # The job model's own job (J2b, module.profile_job) is planned in every
 # installation golden whose fixture carries the root's `profile_jobs`: one job
@@ -149,7 +149,7 @@ for pair in installation:installation installation-accounts:installation install
       installation-managed) jq '. + {managed_deployer_scoped: true}' "$repo/internal/infra/testdata/installation-budget-job.tfvars.json" > terraform.tfvars.json ;;
       installation-credentials) cp "$repo/internal/infra/testdata/installation-credentials.tfvars.json" terraform.tfvars.json ;;
       installation-mobile) jq '. + {enable_mobile_service: true}' "$repo/internal/infra/testdata/installation-credentials.tfvars.json" > terraform.tfvars.json ;;
-      firebase-mobile) jq '. + {mobile_account: "fugaro-mobile@proj-1234.iam.gserviceaccount.com"}' "$repo/internal/infra/testdata/firebase.tfvars.json" > terraform.tfvars.json ;;
+      firebase-mobile) jq '. + {mobile_account: "fugaro-mobile@proj-1234.iam.gserviceaccount.com", person_operator_account: "fugaro-person-operator@proj-1234.iam.gserviceaccount.com", person_viewer_account: "fugaro-person-viewer@proj-1234.iam.gserviceaccount.com"}' "$repo/internal/infra/testdata/firebase.tfvars.json" > terraform.tfvars.json ;;
       firebase-eu) cp "$repo/internal/infra/testdata/firebase-eu.tfvars.json" terraform.tfvars.json ;;
       firebase-issuer) jq '. + {issuer_account: "fugaro-credentials@proj-1234.iam.gserviceaccount.com"}' "$repo/internal/infra/testdata/firebase.tfvars.json" > terraform.tfvars.json ;;
       installation-voice) cp "$repo/internal/infra/testdata/installation-voice.tfvars.json" terraform.tfvars.json ;;
