@@ -60,6 +60,18 @@ func TestDoctorAccountInBundleAbsentWarnsWhenNoRepoIsServed(t *testing.T) {
 	}
 }
 
+// With no named account declared, runs need the default token.
+func TestDoctorAccountInBundleNamesAMissingDefault(t *testing.T) {
+	r := doctorRoutingRig(t, strings.SplitAfter(doctorAccountsLines, "\n")[0])
+	bundleFixtureFor(t, r.sm, "aurora", []byte("bitbucket-token: "+credsValue(t, "k")+"\n"))
+
+	o, out := doctorRoutingOutput(t)
+	cs := checksByID(o, doctorAccountInBundleID)
+	if len(cs) != 1 || cs[0].OK || !strings.Contains(cs[0].Fix, "creds set "+config.ClaudeOAuthToken) {
+		t.Fatalf("account-in-bundle = %+v, want one finding for the default token:\n%s", cs, out)
+	}
+}
+
 func TestDoctorAccountInBundlePresentPasses(t *testing.T) {
 	r := doctorRoutingRig(t, doctorAccountsLines)
 	bundleFixtureFor(t, r.sm, "aurora", []byte(config.ClaudeOAuthTokenPrefix+"alice: "+credsValue(t, "a")+"\n"+
