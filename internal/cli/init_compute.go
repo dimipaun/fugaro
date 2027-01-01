@@ -994,12 +994,12 @@ func (s *computeStage) recordBatchBlock(ctx context.Context) error {
 	if err := r.writeLocalConfig(&next, s.e.path, old, true); err != nil {
 		return err
 	}
-	s.e.lc = &next
+	*s.e.lc = next // in place: the run holds the same config, and a publish merges into it
 	if r.agentPub != nil {
 		// The engine keeps the pulled view and takes only this stage's member.
 		view := r.agentViewOf(&next)
 		view.Batch = next.Batch
-		s.e.lc = view
+		*s.e.lc = *view
 	}
 	if !r.o.planOnly {
 		r.publishSharedConfig(ctx, &next)

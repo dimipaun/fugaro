@@ -1311,7 +1311,7 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) (from []string, 
 	engine.BaseImages = next.BaseImages
 	engine.ImageSource = next.ImageSource
 	engine.ImageCatalog = next.ImageCatalog
-	s.e.lc = &engine
+	*s.e.lc = engine // in place: the run holds the same config, and a publish merges into it
 	if !r.o.planOnly {
 		r.publishSharedConfig(ctx, &next)
 	}

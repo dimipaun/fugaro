@@ -3092,6 +3092,11 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 		var owed *policyOwedError
 		if errors.As(err, &owed) && s.e.r.pin != nil && s.e.r.pin.projectGen != 0 {
 			s.e.r.warn(owed.kind)
+			// Nothing was written, so Verify has no write to hold the node to; a node
+			// left at a version this release cannot read still fails there.
+			if !m.raisesVersion() {
+				s.forget()
+			}
 			return initflow.Outcome{Detail: "left for fugaro apply", Warned: true}, nil
 		}
 		return initflow.Outcome{}, err
