@@ -484,6 +484,12 @@ func ReadTreeFiles(ctx context.Context, items []TreeItem, limit TreeLimit,
 // limit its caller gave: more files, or more bytes, than the read returns.
 var ErrTreeTooLarge = errors.New("the tree is larger than a tree read returns")
 
+// DraftMarker is a Provider that can undo MarkReady with the credential and the
+// head check of MarkReady.
+type DraftMarker interface {
+	MarkDraft(ctx context.Context, number int, expectedHeadSHA string) error
+}
+
 // Provider is what the runner needs from the git host.
 type Provider interface {
 	// EnsurePR creates the pull request for spec.Branch or, if one already

@@ -31,13 +31,6 @@ type orchestratorJudge struct{ *orchestratorLand }
 
 var _ orchestrator.JudgeHost = orchestratorJudge{}
 
-// judgeTask is the text of a next-move judge's task. It names the brief, which a
-// run of the repository could rewrite, so the task's digest covers the brief too:
-// its head and the moves it offers.
-func judgeTask(pr int, head string, brief []byte) string {
-	return fmt.Sprintf("Judge what happens next to pull request #%d at commit %s. The brief to judge it by is %s.", pr, head, task.Digest(brief))
-}
-
 // storeJudge stores the task and the brief of a next-move judge and starts nothing.
 func (l *orchestratorLauncher) storeJudge(ctx context.Context, spec orchestrator.Spec, runID string) (orchestrator.StoredTask, error) {
 	var none orchestrator.StoredTask
@@ -58,7 +51,7 @@ func (l *orchestratorLauncher) storeJudge(ctx context.Context, spec orchestrator
 	base := *l
 	base.judgePR, base.judgeRef = spec.PR, b.Facts.Base
 	ask := orchestrator.Spec{ItemID: spec.ItemID, Repo: spec.Repo, Recipe: spec.Recipe, Title: "Next move: " + spec.Title}
-	_, ts, err := base.prepare(ctx, ask, judgeTask(spec.PR, b.Facts.Head, spec.MoveBrief), runID)
+	_, ts, err := base.prepare(ctx, ask, moveJudgeText(spec.PR, b.Facts.Head, spec.MoveBrief), runID)
 	if err != nil {
 		return none, ladderStartErr(err)
 	}
@@ -265,7 +258,7 @@ func (j orchestratorJudge) judgeBrief(ctx context.Context, ask orchestrator.Revi
 	if err != nil {
 		return nil, b, err
 	}
-	if err := json.Unmarshal(data, &b); err != nil || b.Facts.PR != ask.PR || b.Facts.Head == "" || !strings.Contains(ts.Task, judgeTask(b.Facts.PR, b.Facts.Head, data)) {
+	if err := json.Unmarshal(data, &b); err != nil || b.Facts.PR != ask.PR || b.Facts.Head == "" || !strings.Contains(ts.Task, moveJudgeText(b.Facts.PR, b.Facts.Head, data)) {
 		return nil, b, errors.New("its brief was changed")
 	}
 	return data, b, nil

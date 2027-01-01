@@ -47,6 +47,19 @@ type ladderRules struct {
 	Base string // "" where nothing may merge
 }
 
+// runnerSeverities puts the two words only the runner writes in the gates' own.
+// Any other word is the gate's to refuse.
+func runnerSeverities(list []orchestrator.Finding) {
+	for i, f := range list {
+		switch f.Severity {
+		case "blocker":
+			list[i].Severity = orchestrator.SeverityCritical
+		case "nit":
+			list[i].Severity = orchestrator.SeverityLow
+		}
+	}
+}
+
 // MergeAt reads one item at one head (orchestrator.BeyondReader).
 func (r orchestratorLadderMerge) MergeAt(ctx context.Context, item orchestrator.WorkItem, head string) (orchestrator.MergeReading, error) {
 	var unread orchestrator.MergeReading
@@ -81,14 +94,7 @@ func (r orchestratorLadderMerge) MergeAt(ctx context.Context, item orchestrator.
 	} else if out.Record != nil {
 		id := out.Record.RunID
 		out.Findings = triageFindingsRead(ctx, runstore.Open(r.bucket, slug, id), id)
-		for i, f := range out.Findings.List {
-			switch f.Severity { // any other word is the gate's to refuse
-			case "blocker":
-				out.Findings.List[i].Severity = orchestrator.SeverityCritical
-			case "nit":
-				out.Findings.List[i].Severity = orchestrator.SeverityLow
-			}
-		}
+		runnerSeverities(out.Findings.List)
 	}
 	review, err := r.reviewAt(ctx, item, pr, head)
 	if err != nil {

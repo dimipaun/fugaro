@@ -584,6 +584,12 @@ func (g gatedLand) Merge(ctx context.Context, m LandMerge) (out gitprov.MergeOut
 	return out, err
 }
 
+func (g gatedLand) SetDraft(ctx context.Context, m LandMerge, draft bool) error {
+	return g.b.Call(func() error {
+		return tagHost(g.b.forge(m.Repo), g.LandHost.SetDraft(ctx, m, draft))
+	}, DepCredentialsService, g.b.forge(m.Repo))
+}
+
 func (b *Breakers) resumeLauncher(l ResumeLauncher) ResumeLauncher {
 	if b == nil || l == nil {
 		return l

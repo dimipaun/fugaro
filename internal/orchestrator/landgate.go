@@ -55,6 +55,12 @@ type LandFacts struct {
 	PushedHead  string
 	PushedAt    time.Time
 	TestsPassed bool
+	// NoOpenMajor says the run's findings were read and none left open is critical
+	// or high. Only a landing the judge picked asks.
+	NoOpenMajor bool
+	// HeadReviewed says the run's last review round read PushedHead and answered: an
+	// unread round leaves no finding either. Only a landing the judge picked asks.
+	HeadReviewed bool
 
 	// Read and ReadErr are LandRead's answer, asked for at PushedHead.
 	Read    gitprov.LandRead
@@ -72,6 +78,13 @@ type LandFacts struct {
 
 	// Review is the signed review, nil for none.
 	Review *LandReview
+
+	// Judged is the judge's own word to land, nil for none, and JudgeErr why the
+	// one that was picked does not count.
+	Judged   *LandJudged
+	JudgeErr error
+	// DraftsByHand is a host where Fugaro may not mark a draft ready.
+	DraftsByHand bool
 }
 
 // LandReview is a separate review whose signature was verified for the run, the
@@ -143,6 +156,11 @@ func LandGate(f LandFacts) (LandVerdict, string) {
 	}
 	if v, why := landChecks(f); v != "" {
 		return v, why
+	}
+	if f.Outcome != runstore.OutcomeReady {
+		if v, why := landJudgedGates(f, item); v != "" {
+			return v, why
+		}
 	}
 
 	reviewed := f.Review != nil && f.Review.HeadSHA == pr.HeadSHA && f.Review.Base == pr.Base && launchedReview(f.State, item.ID, f.Review.RunID)
@@ -225,8 +243,15 @@ func landIsTheRuns(f LandFacts, item WorkItem) (LandVerdict, string) {
 		return LandWait, "The run's record does not say yet how it ended."
 	case f.Outcome == runstore.OutcomeReleasePending:
 		return LandWait, "It waits for an upstream's release."
+	case landsOnJudge(f, item), f.ReadErr != nil && pickedToLand(f.State, item):
+		// The judge's word stands in for the outcome, and for nothing else. It is
+		// not asked for while the host cannot be read, which never lands.
+	case f.Outcome != runstore.OutcomeReady && f.JudgeErr != nil:
+		return LandNeedsPerson, "The judge's word to land does not count (" + safetext.Clip(reviewCause(f.JudgeErr), 60) + "): merge it by hand."
 	case f.Outcome != runstore.OutcomeReady || pr.Draft:
 		return LandNeedsPerson, "The pull request is a draft or was not left ready: finish it, or merge it by hand."
+	}
+	switch {
 	case pr.HeadSHA == "" && f.ReadErr != nil:
 		return LandWait, "The pull request's commit could not be read from its host; it will be asked again."
 	case f.PushedHead == "" || f.PushedHead != pr.HeadSHA:

@@ -62,7 +62,7 @@ func TestJudgeAskedOncePerHeadByTheStoredTask(t *testing.T) {
 	}
 	got := readSpec(t, f.cloudFixture, fuID)
 	if got.Mode != recipe.ModeEvaluate || got.Title != "Next move: "+spec.Title || len(got.ReviewPRs) != 1 || got.ReviewPRs[0] != kindPR || stored.Base != "main" ||
-		!strings.Contains(got.Task, strings.Repeat("a", 40)) || !strings.Contains(got.Task, task.Digest(spec.MoveBrief)) {
+		got.Task != moveJudgeText(kindPR, strings.Repeat("a", 40), spec.MoveBrief) {
 		t.Errorf("task = %+v on %s", got, stored.Base)
 	}
 	brief, err := runstore.Open(l.env.bucket.Bucket, appSlug, fuID).ReadFile(ctx, runstore.MergeJudgeInputName)
@@ -139,11 +139,17 @@ func (f *judgedRun) put(t *testing.T, name string, data []byte) {
 func (f *judgedRun) answers(t *testing.T, brief []byte, move string) orchestrator.ReviewAsk {
 	t.Helper()
 	spec := firstRunSpec(f.run)
-	spec.Task = judgeTask(f.pr, f.head, brief)
+	spec.Task = moveJudgeText(f.pr, f.head, brief)
 	raw, err := json.Marshal(spec)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return f.signed(t, raw, brief, move)
+}
+
+// signed is answers over the task raw.
+func (f *judgedRun) signed(t *testing.T, raw, brief []byte, move string) orchestrator.ReviewAsk {
+	t.Helper()
 	answer := map[string]any{"version": runstore.MoveVersion, "move": move, "reason": "only a nit is left"}
 	if move == "land" {
 		answer["follow_ups"] = []string{"rename the helper"}
@@ -158,6 +164,44 @@ func (f *judgedRun) answers(t *testing.T, brief []byte, move string) orchestrato
 	f.put(t, runstore.NextMoveAnswerName, data)
 	f.put(t, runstore.NextMoveSignName, []byte(fixBriefSignTask(f.slug, f.run, data, task.Digest(raw))+"\n"))
 	return orchestrator.ReviewAsk{Repo: "acme/app", RunID: f.run, PR: f.pr, HeadSHA: f.head, Base: f.base, TaskDigest: orchestrator.Digest(task.Digest(raw))}
+}
+
+// The landing step reads the answer again, on the task as the launcher stores it.
+func TestJudgeAnswerPassesTheLandingStep(t *testing.T) {
+	f := newJudgedRun(t)
+	_, l, spec := judgeLauncher(t)
+	ctx := context.Background()
+	spec.PR = f.pr
+	spec.MoveBrief = judgeBriefOf(t, f.pr, f.head, f.base, runstore.MoveOffer{Move: runstore.MoveLand}, runstore.MoveOffer{Move: runstore.MoveAskPerson})
+	stored, err := l.PrepareTask(ctx, spec, f.run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := runstore.Open(l.env.bucket.Bucket, appSlug, f.run)
+	raw, err := left.ReadFile(ctx, "task.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief, err := left.ReadFile(ctx, runstore.MergeJudgeInputName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := f.signed(t, raw, brief, "land")
+	ask.Base = stored.Base
+	if ask.TaskDigest != stored.Digest {
+		t.Fatalf("the task read has digest %s, stored %s", ask.TaskDigest, stored.Digest)
+	}
+	got, err := f.j.JudgeAnswer(ctx, ask)
+	if err != nil || got.Move != runstore.MoveLand {
+		t.Fatalf("the judge step: %+v, %v", got, err)
+	}
+	if land, err := f.j.LandJudged(ctx, ask); err != nil || !reflect.DeepEqual(land.FollowUps, got.FollowUps) || land.Base != f.base {
+		t.Errorf("the landing step: %+v, %v", land, err)
+	}
+	f.put(t, runstore.NextMoveSignName, []byte("00"))
+	if land, err := f.j.LandJudged(ctx, ask); err == nil {
+		t.Errorf("a forged one lands: %+v", land)
+	}
 }
 
 func (f *judgedRun) refuses(t *testing.T, name string, ask orchestrator.ReviewAsk, unread bool) {
