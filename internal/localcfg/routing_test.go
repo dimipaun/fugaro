@@ -452,3 +452,22 @@ func TestARoutingTableRetiresTheDefaultAccountOnlyWhereServed(t *testing.T) {
 		}
 	}
 }
+
+// TestNeedsDefaultClaudeToken: adding a named account settles a missing default
+// token, and a key credential's entry, which is no Claude account, does not.
+func TestNeedsDefaultClaudeToken(t *testing.T) {
+	block := map[string]config.ClaudeAccount{"acme": {}}
+	for name, tc := range map[string]struct {
+		cfg  *Config
+		want bool
+	}{
+		"nothing declared": {&Config{}, true},
+		"a named account":  {&Config{ClaudeAccounts: block}, false},
+		"a key credential": {&Config{ClaudeAccounts: block,
+			Credentials: []config.Credential{{Name: "acme", Type: config.CredentialTypeAnthropic}}}, true},
+	} {
+		if got := tc.cfg.NeedsDefaultClaudeToken(); got != tc.want {
+			t.Errorf("%s: NeedsDefaultClaudeToken = %v, want %v", name, got, tc.want)
+		}
+	}
+}

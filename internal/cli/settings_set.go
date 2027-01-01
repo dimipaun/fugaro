@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -584,15 +583,9 @@ of that repository, so the change is the owner's own step exactly as it is for
 --layer project write that changes a template's commands, image steps or env
 needs it too. A dry run writes nothing and is answered rather than refused.
 
-A stage's Claude account is a key of its own — ` + "`stages.<stage>.claude_account`" + `, one
-per stage name this binary runs (plan, implement, review_first, review,
-adversarial, triage, fix) — and it is how a stage is repointed from one account to
-another without editing the local config by hand. Its value is a name the local
-config's claude_accounts declares, or ` + "`default`" + ` for the unsuffixed account: an
-undeclared name is refused naming the declared ones, and an account whose
-reach does not cover every repository this project onboards is refused
-naming the repositories it misses. ` + "`unset stages.<stage>.claude_account`" + ` puts the key
-back to the project's default account.
+A stage's own account, ` + "`stages.<stage>.claude_account`" + `, is retired and refused: the
+routing table (` + "`fugaro routing set`" + `) and the pools (` + "`fugaro accounts pool`" + `) decide which
+account serves a call. ` + "`unset`" + ` still removes the key, and so does ` + "`fugaro update`" + `.
 
 Three classes a coding agent's session may not write, and they are the whole of
 what is refused it: a key that raises a budget — a ceiling key (budget.*,
@@ -766,6 +759,9 @@ func settingsRefuseRow(key, registry string, row settings.Row, remove bool) (set
 	if row.Sensitive {
 		return settings.Row{}, userErr("%s is a sensitive setting, and the generic path never writes one: its value would be printed in the diff this command shows (spec §2.3)", key)
 	}
+	if settingsStageAccountKey(registry) && !remove {
+		return settings.Row{}, userErr("%s is retired: set the model's route with `fugaro routing set`, or its pool with `fugaro accounts pool`", key)
+	}
 	if family, ok := settingsFamilyCommands[row.Owner]; ok {
 		// A removal states no value, so it is not the second writer of a
 		// family's key: taking the key out hands the decision back to the layer
@@ -813,7 +809,7 @@ func settingsRefuseRow(key, registry string, row settings.Row, remove bool) (set
 		if w, ok := settingsRefusalWriter(key); ok {
 			return settings.Row{}, userErr("%s", settingsRefusalNamesTheWriter(key, row, w))
 		}
-		return settings.Row{}, userErr("%s is not a key the generic path writes: settings set writes spec §4.4's settings (the budget scalars, base_branch, max_parallel, update_check, watch.*, commit_name, commit_email, agent.*, git.*, followup.*, governance.*, default_template, clone_urls.* and the layer's defaults.*), the account choice (default_claude_account, claude_account_auto, stages.<stage>.claude_account), the pools' subscription switch (subscription_spread) and a repository's workflows.<name>.* and the project layer's templates.<name>.*, and refuses the installation's own plumbing — an endpoint, a terraform switch, a generation counter, name or runs_bucket — however it is spelled", key)
+		return settings.Row{}, userErr("%s is not a key the generic path writes: settings set writes spec §4.4's settings (the budget scalars, base_branch, max_parallel, update_check, watch.*, commit_name, commit_email, agent.*, git.*, followup.*, governance.*, default_template, clone_urls.* and the layer's defaults.*), the account choice (default_claude_account, claude_account_auto), the pools' subscription switch (subscription_spread) and a repository's workflows.<name>.* and the project layer's templates.<name>.*, and refuses the installation's own plumbing — an endpoint, a terraform switch, a generation counter, name or runs_bucket — however it is spelled", key)
 	}
 	return row, nil
 }
@@ -966,82 +962,11 @@ func settingsPatternMatch(pattern, key string) bool {
 // the concrete row per config.RunStages name beside it).
 const settingsStageAccountPattern = "stages.*.claude_account"
 
-// settingsStageAccountRule is what a value written to a stage's account key owes
-// beyond the loader's own rule: the name must be one this project declares, and
-// its allow_data_to must already cover every repository the project onboards.
-//
-// The loader refuses a name nothing defines (localcfg's choiceRefProblem) and
-// this path re-reads the edited document through it, so a refusal here would be
-// second help on a name the file would reject a moment later — what it adds is
-// what the loader cannot say. The loader holds no repository: whether an account
-// is admitted for a repository is decided at launch against the account's own
-// allow_data_to, where the repository is known (config.AllowedClaudeAccounts),
-// and a stage key that names an account covering less than the project's
-// repositories is a key whose every run on the missed ones stops at the launch.
-// Refusing it here is the one place the miss can be reported before it is a run
-// that failed: the owner's own act is the command, and the sentence names the
-// repositories to widen it with.
-//
-// It asks the same question the launch asks, through the same predicate: whether
-// repo may choose the account is config.ClaudeAccount.AllowsData, which a run's
-// own check reads (claudeAccountMembership). A name the account covers less with
-// is a name whose write is refused rather than a name the file may hold.
-//
-// The two values valid here besides a declared account are "default"
-// (config.DefaultClaudeAccount, the unsuffixed account, which every repository
-// may choose) and nothing else: the account axis's non-account values
-// (config.AnthropicKeyAccount and config.ProviderKeyAccount) are refused with
-// the loader's own sentence for them (config.NonAccountChoiceMessage), because
-// each names a credential the credentials service holds rather than any account
-// of a run's. The sentence is the loader's and not this file's, and it must be:
-// config.ValidClaudeAccountRef admits both (a profile may list either), so
-// without this arm each fell through to the declared-account lookup below and
-// was answered with a sentence prescribing `fugaro accounts add <value>`, which
-// config.ValidateClaudeAccounts refuses — a remedy the owner cannot carry out.
-func settingsStageAccountRule(key, value string, lc *localcfg.Config) error {
-	if value == "" || !settingsPatternMatch(settingsStageAccountPattern, key) {
-		return nil
-	}
-	stage := strings.SplitN(key, ".", 3)[1]
-	if value == config.DefaultClaudeAccount {
-		return nil
-	}
-	if msg := config.ValidClaudeAccountRef(value); msg != "" {
-		return userErr("%s: %s", key, msg)
-	}
-	if config.AxisNonAccountValue(value) {
-		return userErr("%s: %s", key, config.NonAccountChoiceMessage(value))
-	}
-	// A file that still holds claude_account_aliases admits its names until
-	// `fugaro update` removes the block.
-	target := lc.AliasTarget(value)
-	if target == config.DefaultClaudeAccount {
-		return nil
-	}
-	account, declared := lc.ClaudeAccounts[target]
-	if !declared {
-		// The declared names, in the order every other sentence here lists
-		// them: a refusal that names only the offending value sends the owner
-		// to the file to find out what they could have written instead.
-		names := slices.Sorted(maps.Keys(lc.ClaudeAccounts))
-		instead := "none"
-		if len(names) > 0 {
-			instead = strings.Join(names, ", ")
-		}
-		return userErr("stages.%s.claude_account: %q is not defined here (declared: %s); nothing was written",
-			stage, value, instead)
-	}
-	missing := []string{}
-	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
-		if !account.AllowsData(repo) {
-			missing = append(missing, repo)
-		}
-	}
-	if len(missing) == 0 {
-		return nil
-	}
-	return userErr("stages.%s.claude_account: account %s does not reach %s; name another account; nothing was written",
-		stage, value, strings.Join(missing, ", "))
+// settingsStageAccountKey reports a stage's account key. Runs ignore it and
+// `fugaro update` removes it, so it is unset and never set; its rows stay in
+// the write list because a file may still hold it.
+func settingsStageAccountKey(key string) bool {
+	return settingsPatternMatch(settingsStageAccountPattern, key)
 }
 
 // settingsHintRow reports whether a write's hint may name row: the rows
@@ -1065,7 +990,7 @@ func settingsHintRow(row settings.Row) bool {
 	if _, family := settingsFamilyCommands[row.Owner]; family {
 		return false
 	}
-	if strings.Contains(row.Key, "*") {
+	if strings.Contains(row.Key, "*") || settingsStageAccountKey(row.Key) {
 		return false
 	}
 	if settingsDefaultLayer(row) == "" {
@@ -3180,13 +3105,6 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		return err
 	}
 	if err := settingsCraftOutputFence(cmd, key, lc); err != nil {
-		return err
-	}
-	// The stage account's own rule, before the target is resolved and before a
-	// byte is read: a name this project does not declare, or one whose
-	// allow_data_to covers fewer repositories than the project onboards, is
-	// refused here with nothing attempted (settingsStageAccountRule).
-	if err := settingsStageAccountRule(key, value, lc); err != nil {
 		return err
 	}
 	target, err := settingsResolveTarget(cmd.Context(), row, o, lc, sel)

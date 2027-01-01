@@ -404,21 +404,24 @@ run that starts in the second or two between two stores can still get a mix.
 Scope: with neither flag, a NAME that has a project-wide meaning is stored
 once for the whole Fugaro project, in the project's own Secret Manager --
 the API key, the GitHub App key, a model provider's own key, a reserved secret
-your local config's project_secrets block allow-lists, a named Claude account's
-token, or a secret a workflow declares that your local config's
+your local config's project_secrets block allow-lists, or a secret a workflow
+declares that your local config's
 workflow_secrets block lists at least one repository for. --project-wide is accepted as a synonym of that default, so existing
-scripts keep working. Inside a shared job there is no IAM boundary between
-repositories: the job shape is the boundary. What the project copy reaches is
+scripts keep working. A job mounts no secret: each run fetches it on its own
+identity, for a repository the entry admits. What the project copy reaches is
 the name's own entry, and the store says which: a reserved name with no
 project_secrets entry, and a model provider's key, reach every
 enrolled repository, while an entry that
 names repositories -- project_secrets' or workflow_secrets' -- reaches
 exactly those. A workflow's own secret is stored once
 for the project only through such an entry: with no workflow_secrets entry,
-or one with an empty allow_data_to (it would mount nowhere), nothing is
+or one with an empty allow_data_to (no run could read it), nothing is
 stored; in a checkout of a repository the entry does not list, only
 --project-wide stores it. Write the entry in the local config yourself;
 fugaro secrets allow NAME OWNER/NAME then adds repositories to it.
+
+A Claude account's token is not stored by this command: fugaro accounts add
+NAME --shared stores it where runs read it.
 
 bitbucket-token is not stored by this command: fugaro creds set
 bitbucket-token puts it in the credentials service's bundle. An operator
@@ -437,7 +440,7 @@ An allow_data_to entry may use * inside a segment, never across /: a
 workspace's whole list is written myworkspace/* (and myworkspace/api-* names
 a family), while the owner segment must be literal -- a bare * is not
 accepted, because one project secret is one owner's credential. A wildcard
-means every repository it matches, now and later: onboarding one mounts the
+means every repository it matches, now and later: onboarding one reads the
 project copy with nothing else to do.
 
 With --repo (owner/name, or with no value for this checkout's origin) the
@@ -446,7 +449,7 @@ secret: a repository's copy of one is disabled, so nothing is stored.
 Where the project also holds a copy, that is the one a run uses: a
 repository's own copy no longer wins over it.
 
-The policy flags write the entry that decides who may mount the value,
+The policy flags write the entry that decides who may read the value,
 instead of reading one:
 
   --allow-data-to OWNER/NAME   add a repository to
@@ -888,6 +891,9 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 	if hasName && secretsGitName(name) {
 		return secretsGitRefusal(name)
 	}
+	if hasName && config.ClaudeOAuthSecret(name) {
+		return secretsClaudeRefusal(name)
+	}
 	// The value path's own account (CL7a): one line per step, and --json's
 	// stdout stays the store's own document (G2) because the reporter puts its
 	// human lines on stderr under that flag. The run opens where the run's work
@@ -904,9 +910,6 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 		return err
 	}
 	defer env.Close()
-	if err := accountTokenFence(ctx, env.lc, agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())), name); err != nil {
-		return err
-	}
 	// D2 (plan Task 2.1 step 1): with neither flag the project copy is the
 	// default -- but only for a name *this repository* may mount project-wide.
 	// A repository's own application secret has no project-wide meaning, so it
@@ -988,17 +991,7 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 		return err
 	}
 	_, reserved := config.ReservedSecrets[name]
-	if strings.HasPrefix(name, config.ClaudeOAuthTokenPrefix) {
-		// The whole claude-oauth-token-<name> namespace is reserved for a
-		// named Claude account's derived secret ID, never a provider's or a
-		// workflow's own: config.Validate refuses a workflow from ever
-		// declaring one, but this check does not assume that ran — it is
-		// refused here too, whatever reached it, unless it is a configured
-		// account this repository's allow_data_to actually lists.
-		if !claudeOAuthAccountAllowed(env.lc.ClaudeAccounts, name, r.repo) {
-			return claudeOAuthAccountRefusal(name, r.repo)
-		}
-	} else if config.KeyCredentialSecret(name) {
+	if config.KeyCredentialSecret(name) {
 		// A key credential's value is the project's, in one copy: the
 		// credential is declared once in this project's config, its reach is
 		// claude_accounts.<credential>.allow_data_to, and the half that serves
@@ -1963,15 +1956,13 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 	// The reach is projectReach's answer, never a fixed "every enrolled
 	// repository" (code review, low): an entry that lists repositories is
 	// reachable by those and no others, and the sentence is what a person uses
-	// to decide whether storing the shared copy is safe. The profile is named
-	// as the boundary, since inside a shared job no IAM boundary separates
-	// repositories. On stderr, so --json's stdout stays the document alone.
+	// to decide whether storing the shared copy is safe. On stderr, so --json's stdout stays the document alone.
 	//
 	// It is one sentence about one class of value, and the name reaching this
 	// path is a credential's: a name a workflow declares is stored through the
 	// intake above, in a container of its own, and its own note says the same
 	// reach in the workflow's own words (IS4, F18).
-	fmt.Fprintf(cmd.ErrOrStderr(), "note: %s is stored project-wide for %s, where %s. Inside a shared job there is no IAM boundary between repositories: the job shape is the boundary.\n",
+	fmt.Fprintf(cmd.ErrOrStderr(), "note: %s is stored project-wide for %s, where %s. No job mounts it: each run fetches it on its own identity.\n",
 		pluginwire.Printable(name), pluginwire.Printable(env.lc.Name), projectReach(env.lc, name, nil))
 	return id, version, value, nil
 }
@@ -2076,13 +2067,13 @@ func storeWorkflowSecret(ctx context.Context, serviceURL, name string, value []b
 // mount it.
 func noteWorkflowSecretStored(cmd *cobra.Command, env *cloudEnv, name, id string) {
 	fmt.Fprintf(cmd.ErrOrStderr(),
-		"note: %s is a workflow's own secret, stored once for the project as %s through the installation's secrets intake, where %s. Inside a shared job there is no IAM boundary between repositories: the job shape is the boundary. A workflow's own secret (workflows.<n>.secrets) is shared this way only through its workflow_secrets entry, and that entry's allow_data_to is what decides which repositories mount the copy.\n",
+		"note: %s is a workflow's own secret, stored once for the project as %s through the installation's secrets intake, where %s. No job mounts it: each run fetches it on its own identity. A workflow's own secret (workflows.<n>.secrets) is shared this way only through its workflow_secrets entry, and that entry's allow_data_to is what decides which repositories read the copy.\n",
 		pluginwire.Printable(name), pluginwire.Printable(id), projectReach(env.lc, name, nil))
 }
 
 // projectReach words who may mount a project copy of logical, for the note
 // above: the repositories an allow_data_to that names them lists, or the whole
-// project's enrolled set. "Every enrolled repository can mount it -- every
+// project's enrolled set. "Every enrolled repository can read it -- every
 // repository a published policy admits, or, with no policy published, every
 // repository this local config knows" is the default, and it is false of an
 // entry that restricts the reach: project_secrets and claude_accounts read as
@@ -2100,7 +2091,7 @@ func noteWorkflowSecretStored(cmd *cobra.Command, env *cloudEnv, name, id string
 // allow-list the owner published, which is what admitted the repository to the
 // project copy in the first place -- so the sentence says where that list came
 // from rather than telling a person storing the shared copy that no repository
-// can mount it. nil is a caller that read no node, and the local config's
+// can read it. nil is a caller that read no node, and the local config's
 // answer is then the only one, exactly as before. `secrets set`'s own note
 // passes nil and is right to: that path reaches the project container only
 // through a local entry (projectWideAccepted), so its reach is never the
@@ -2109,24 +2100,24 @@ func projectReach(lc *localcfg.Config, logical string, p *projectpolicy.Policy) 
 	repos := projectSecretAllowed(lc, logical)
 	switch {
 	case slices.Contains(repos, "any repository") || slices.Contains(repos, "*"):
-		return "every enrolled repository can mount it -- every repository a published policy admits, or, with no policy published, every repository this local config knows"
+		return "every enrolled repository can read it -- every repository a published policy admits, or, with no policy published, every repository this local config knows"
 	case len(repos) == 0:
 		if node := nodeReach(logical, p); node != "" {
 			return node
 		}
-		return "no repository can mount it: its allow_data_to lists none, and absent or empty means nobody"
+		return "no repository can read it: its allow_data_to lists none, and absent or empty means nobody"
 	default:
-		reach := fmt.Sprintf("only the repositories its allow_data_to lists can mount it (%s), whatever a published policy admits",
+		reach := fmt.Sprintf("only the repositories its allow_data_to lists can read it (%s), whatever a published policy admits",
 			pluginwire.Printable(strings.Join(repos, ", ")))
 		if slices.ContainsFunc(repos, func(r string) bool { return strings.Contains(r, "*") }) {
 			// A wildcard is a pattern, not a list read once: the repositories
 			// it will match are not the ones it spells out, and nothing else
-			// in the sentence says that onboarding one mounts the copy with no
+			// in the sentence says that onboarding one reads the copy with no
 			// further edit to the entry. A person deciding whether to store the
 			// shared copy is who has to know it (D1273), so the clause is in
 			// the same sentence as the list, in the shape SECURITY.md's
 			// Bitbucket token warning already uses for the same field.
-			reach += ", and a `*` in an entry reaches every repository it matches now and later, so one onboarded afterwards mounts the copy with nothing else to do"
+			reach += ", and a `*` in an entry reaches every repository it matches now and later, so one onboarded afterwards reads the copy with nothing else to do"
 		}
 		return reach
 	}
@@ -2135,17 +2126,17 @@ func projectReach(lc *localcfg.Config, logical string, p *projectpolicy.Policy) 
 // nodeReach is projectReach's third source: the reach the project's published
 // policy states for the one name it carries a project_secrets-derived block
 // for, read where this machine's local config names nobody -- which is the
-// machine SD17 is about, and the one where "no repository can mount it" would
+// machine SD17 is about, and the one where "no repository can read it" would
 // be false of the list that admitted the repository. "" is every other case,
 // and the local answer then stands.
 func nodeReach(logical string, p *projectpolicy.Policy) string {
 	if logical != config.BitbucketSecret || p == nil || p.BitbucketToken == nil || len(p.BitbucketToken.AllowRepos) == 0 {
 		return ""
 	}
-	reach := fmt.Sprintf("only the repositories the project's published policy admits can mount it (%s, the list %s carries for project_secrets.%s, which this machine's local config does not)",
+	reach := fmt.Sprintf("only the repositories the project's published policy admits can read it (%s, the list %s carries for project_secrets.%s, which this machine's local config does not)",
 		pluginwire.Printable(strings.Join(p.BitbucketToken.AllowRepos, ", ")), projectpolicy.PathShared(), pluginwire.Printable(logical))
 	if slices.ContainsFunc(p.BitbucketToken.AllowRepos, func(r string) bool { return strings.Contains(r, "*") }) {
-		reach += ", and a `*` in an entry reaches every repository it matches now and later, so one onboarded afterwards mounts the copy with nothing else to do"
+		reach += ", and a `*` in an entry reaches every repository it matches now and later, so one onboarded afterwards reads the copy with nothing else to do"
 	}
 	return reach
 }

@@ -183,8 +183,11 @@ func (systemd) Absent(ctx context.Context) string {
 	if !strings.Contains(msg, "Failed to connect to") {
 		return ""
 	}
+	if strings.Contains(msg, "Connection refused") {
+		return "the systemd user manager is not answering"
+	}
 	// A bus that is there and refuses this user is a fault, not an absence.
-	for _, gone := range []string{"No medium found", "No such file or directory", "not defined", "Connection refused", "Host is down"} {
+	for _, gone := range []string{"No medium found", "No such file or directory", "not defined", "Host is down"} {
 		if strings.Contains(msg, gone) {
 			return "this login has no systemd user session"
 		}
@@ -234,6 +237,9 @@ func parseSystemdStatus(out string) Status {
 		}
 	}
 	st.Running = active == "active" && sub == "running"
+	// Between two restarts a unit is "activating". A unit systemd has never read
+	// is "inactive" too.
+	st.Stopped = active == "inactive" || active == "failed"
 	return st
 }
 

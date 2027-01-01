@@ -2414,7 +2414,7 @@ func (v *orchestratorRunView) pauseNode(ctx context.Context, slug, runID string)
 			slug, task.ShortRun(oneLine(runID)), safetext.OneLine(err.Error()))
 		return nil
 	case !found:
-		fmt.Fprintf(v.warn, "run %s/%s: it ended paused and the credentials service recorded no pause for it, so nothing will resume it\n",
+		fmt.Fprintf(v.warn, "run %s/%s: it ended paused with no pause recorded, so the orchestrator won't resume it\n",
 			slug, task.ShortRun(oneLine(runID)))
 		return nil
 	}
@@ -2555,20 +2555,23 @@ func orchestratorOutcome(rec *runstore.Record) (bool, orchestrator.Outcome) {
 }
 
 // fence is fenceUnstarted over the run's own store, with the marker mark writes.
-func (d *orchestratorDaemon) fence(mark func(*runstore.Store, context.Context) error) func(ctx context.Context, repo, runID string) error {
-	return func(ctx context.Context, repo, runID string) error {
+func (d *orchestratorDaemon) fence(mark func(*runstore.Store, context.Context) error) func(ctx context.Context, repo, runID string) (bool, error) {
+	return func(ctx context.Context, repo, runID string) (bool, error) {
 		slug, err := d.repoSlug(ctx, repo)
 		if err != nil {
 			// A repository no config lists any more: the run is where its task
 			// was stored, and one with no task cannot start.
 			if slug, _, err = runstore.Locate(ctx, d.env.bucket.Bucket, runID); errors.Is(err, runstore.ErrNotFound) {
-				return nil
+				return false, nil
 			} else if err != nil {
-				return remote(err)
+				return false, remote(err)
 			}
 		}
 		run := runstore.Open(d.env.bucket.Bucket, slug, runID)
-		_, err = fenceWith(ctx, run, runID, func(ctx context.Context) error { return mark(run, ctx) })
-		return err
+		if _, err = fenceWith(ctx, run, runID, func(ctx context.Context) error { return mark(run, ctx) }); err == nil {
+			return true, nil
+		}
+		told, readErr := run.CancelRequested(ctx)
+		return told || readErr != nil, err
 	}
 }

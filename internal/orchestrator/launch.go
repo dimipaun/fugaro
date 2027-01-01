@@ -807,7 +807,7 @@ func (c *cycle) renew(ctx context.Context, d Starter, s State, a Action, stale e
 		return s, keep(err)
 	}
 	// Before the new task is stored, so a run that may start leaves no other behind.
-	if err := c.tick.Replace(ctx, w.Repo, a.RunID); err != nil {
+	if _, err := c.tick.Replace(ctx, w.Repo, a.RunID); err != nil {
 		return s, keep(err)
 	}
 	runID, err := d.Mint(c.now)
@@ -824,7 +824,7 @@ func (c *cycle) renew(ctx context.Context, d Starter, s State, a Action, stale e
 		return s, stale
 	}
 	// Asked again on both sides of the write: a person may have cancelled the run.
-	if err := c.tick.Replace(ctx, w.Repo, a.RunID); err != nil {
+	if _, err := c.tick.Replace(ctx, w.Repo, a.RunID); err != nil {
 		return s, keep(err)
 	}
 	op := WorkItemOp{ID: w.ID, Intent: &IntentOp{ID: a.IntentID, RunID: &runID, Base: stored.Base, TaskDigest: stored.Digest}}
@@ -835,10 +835,11 @@ func (c *cycle) renew(ctx context.Context, d Starter, s State, a Action, stale e
 	if err := d.Commit(ctx, next); err != nil {
 		return s, err
 	}
-	if err := c.tick.Replace(ctx, w.Repo, a.RunID); err != nil {
+	if _, err := c.tick.Replace(ctx, w.Repo, a.RunID); err != nil {
 		if errors.Is(err, runstore.ErrCancelled) && c.tick.Fence != nil {
 			// The intent names the new run now, so the cancel moves to it.
-			err = errors.Join(err, c.tick.Fence(ctx, w.Repo, runID))
+			_, ferr := c.tick.Fence(ctx, w.Repo, runID)
+			err = errors.Join(err, ferr)
 		}
 		return next, keep(err)
 	}

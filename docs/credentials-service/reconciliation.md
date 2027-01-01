@@ -30,7 +30,7 @@ No code on `main` refuses a Claude OAuth token on a shared job, because shared (
 
 ### 1.4 "A profile separates secrets, not bucket objects" is not a sentence in this repository
 
-No document contains it. The claims it paraphrases are SECURITY.md's "Inside a shared job there is no IAM boundary between repositories — the profile is the boundary" (section "Project scope is the default for a name that has one") and project-centric §4.1's "Isolation granularity is the profile". Findings below cite those.
+No document contains it. The claims it paraphrases are SECURITY.md's "Inside a shared job there is no IAM boundary between repositories — the profile is the boundary" (section "Project scope is the default for a name that has one") and project-centric §4.1's "Isolation granularity is the profile". Findings below cite those. SECURITY.md has since replaced that sentence: a job mounts no secret, and each run's own identity separates repositories.
 
 ### 1.5 There is no `senior` config key
 

@@ -139,7 +139,7 @@ func TestSweepNamesTheCauseBeforeTheStop(t *testing.T) {
 	h := openSweep(t, time.Hour)
 	h.launcher.refuse = errors.New("the task no longer parses")
 	fence := errors.New("starting")
-	h.tick.Fence = func(context.Context, string, string) error { return fence }
+	h.tick.Fence = func(context.Context, string, string) (bool, error) { return true, fence }
 	for range 3 {
 		_ = h.cycle(time.Minute)
 	}
@@ -152,6 +152,22 @@ func TestSweepNamesTheCauseBeforeTheStop(t *testing.T) {
 	}
 }
 
+// A fence that wrote no stop settles nothing, so the note names the last refusal.
+func TestSweepNamesTheLastCauseWithoutAStop(t *testing.T) {
+	h := openSweep(t, time.Hour)
+	h.launcher.refuse = errors.New("the image is missing")
+	fence := errors.New("starting")
+	h.tick.Fence = func(context.Context, string, string) (bool, error) { return fence == nil, fence }
+	for range 3 {
+		_ = h.cycle(time.Minute)
+	}
+	h.launcher.refuse, fence = errors.New("the task no longer parses"), nil
+	_ = h.cycle(time.Minute)
+	if w, _ := h.state().Item("wi-1"); w.Phase != orchestrator.PhaseFailed || !strings.Contains(w.Note, "no longer parses") {
+		t.Errorf("the item is %s (%q)", w.Phase, w.Note)
+	}
+}
+
 func TestSweepAbandonsAfterThreeReissuesOnlyWhenNothingStarted(t *testing.T) {
 	for name, set := range map[string]func(*sweepHarness){
 		"a run recorded meanwhile": func(h *sweepHarness) { h.tick.Runs = &lateRun{after: 3} },
@@ -160,7 +176,7 @@ func TestSweepAbandonsAfterThreeReissuesOnlyWhenNothingStarted(t *testing.T) {
 		},
 		"executions unreadable": func(h *sweepHarness) { h.tick.Executions = executions{err: errors.New("no list")} },
 		"the fence says it may start": func(h *sweepHarness) {
-			h.tick.Fence = func(context.Context, string, string) error { return errors.New("starting") }
+			h.tick.Fence = func(context.Context, string, string) (bool, error) { return false, errors.New("starting") }
 		},
 		"before the deadline": func(h *sweepHarness) { h.clock.at = h.clock.at.Add(-50 * time.Minute) },
 	} {

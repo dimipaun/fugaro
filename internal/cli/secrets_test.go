@@ -29,7 +29,6 @@ import (
 const tokenValue = "fake-oauth-token-EXAMPLEEXAMPLE"
 
 var (
-	claudeSecret        = gcp.SecretID(appSlug, "claude-oauth-token")
 	bitbucketSecret     = gcp.SecretID(appSlug, "bitbucket-token")
 	anthropicRepoSecret = gcp.SecretID(appSlug, config.AnthropicSecret)
 )
@@ -52,33 +51,33 @@ func secretsFixture(t *testing.T) *gcpfake.Secrets {
 
 func TestSecretsSetFromPipe(t *testing.T) {
 	sm := secretsFixture(t)
-	out, errOut, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "claude-oauth-token", "--repo", "acme/app")
+	out, errOut, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "anthropic-api-key", "--repo", "acme/app")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(sm.Latest(claudeSecret)); got != tokenValue {
+	if got := string(sm.Latest(anthropicRepoSecret)); got != tokenValue {
 		t.Fatalf("stored %q", got)
 	}
 	// The store's account, whole: one step naming the container it wrote to and
 	// the version it wrote, and the closing line under it (CL7a). The container
 	// is on the line because the person who stored the value is the one who has
 	// to be able to find it in Secret Manager; the value is on neither stream.
-	want := markDone + " Storing claude-oauth-token version 1 in " + claudeSecret + "\nDone in <the run's own>, 1 step (1 changed, 0 unchanged)\n"
+	want := markDone + " Storing anthropic-api-key version 1 in " + anthropicRepoSecret + "\nDone in <the run's own>, 1 step (1 changed, 0 unchanged)\n"
 	if got := withoutRunOwn(out); got != want || strings.Contains(out+errOut, tokenValue) {
 		t.Fatalf("stdout %q, stderr %q", out, errOut)
 	}
 	if !strings.Contains(errOut, "trailing newline") {
 		t.Fatalf("the trim is not reported: stderr %q", errOut)
 	}
-	out, errOut, err = executeStdin(t, "second-value\r\n", "secrets", "set", "claude-oauth-token", "--repo", "acme/app", "--json")
+	out, errOut, err = executeStdin(t, "second-value\r\n", "secrets", "set", "anthropic-api-key", "--repo", "acme/app", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(sm.Latest(claudeSecret)); got != "second-value" {
+	if got := string(sm.Latest(anthropicRepoSecret)); got != "second-value" {
 		t.Fatalf("second version = %q", got)
 	}
 	var js map[string]string
-	if err := json.Unmarshal([]byte(out), &js); err != nil || js["secret"] != claudeSecret || js["version"] != "2" || js["project"] != "aurora" || len(js) != 3 {
+	if err := json.Unmarshal([]byte(out), &js); err != nil || js["secret"] != anthropicRepoSecret || js["version"] != "2" || js["project"] != "aurora" || len(js) != 3 {
 		t.Fatalf("json = %s, %v", out, err)
 	}
 	if strings.Contains(out+errOut, "second-value") {
@@ -96,7 +95,7 @@ func TestSecretsSetFromPipe(t *testing.T) {
 			_ = json.Unmarshal(r.Body, &sec)
 		}
 	}
-	if sec.Labels["fugaro"] != "managed" || sec.Labels["fugaro_repo"] != label || sec.Labels["fugaro_secret"] != "claude-oauth-token" {
+	if sec.Labels["fugaro"] != "managed" || sec.Labels["fugaro_repo"] != label || sec.Labels["fugaro_secret"] != "anthropic-api-key" {
 		t.Fatalf("labels = %v", sec.Labels)
 	}
 }
@@ -105,17 +104,17 @@ func TestSecretsSetNeverEchoes(t *testing.T) {
 	sm := secretsFixture(t)
 	b64 := base64.StdEncoding.EncodeToString([]byte(tokenValue))
 	sm.FailAddVersion = "invalid payload " + tokenValue + " (" + b64 + ")" // a server that echoes what it got
-	out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "claude-oauth-token", "--repo", "acme/app", "--json")
+	out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "anthropic-api-key", "--repo", "acme/app", "--json")
 	if err == nil || ExitCode(err) != ExitRemoteError {
 		t.Fatalf("err = %v", err)
 	}
 	if s := out + errOut + err.Error(); strings.Contains(s, tokenValue) || strings.Contains(s, b64) || !strings.Contains(s, "invalid payload") {
 		t.Fatalf("the value leaked: out %q, err %q, %v", out, errOut, err)
 	}
-	if _, _, err := executeStdin(t, "", "secrets", "set", "claude-oauth-token", tokenValue); ExitCode(err) != ExitUserError || strings.Contains(err.Error(), tokenValue) || !strings.Contains(err.Error(), "stdin") {
+	if _, _, err := executeStdin(t, "", "secrets", "set", "anthropic-api-key", tokenValue); ExitCode(err) != ExitUserError || strings.Contains(err.Error(), tokenValue) || !strings.Contains(err.Error(), "stdin") {
 		t.Fatalf("value as an argument: %v", err)
 	}
-	if _, _, err := executeStdin(t, "", "secrets", "set", "claude-oauth-token", "--repo", "acme/app", "--value="+tokenValue); err == nil || strings.Contains(err.Error(), tokenValue) {
+	if _, _, err := executeStdin(t, "", "secrets", "set", "anthropic-api-key", "--repo", "acme/app", "--value="+tokenValue); err == nil || strings.Contains(err.Error(), tokenValue) {
 		t.Fatalf("value as a flag: %v", err)
 	}
 	// A value typed where the NAME or a subcommand goes isn't echoed either.
@@ -127,11 +126,11 @@ func TestSecretsSetNeverEchoes(t *testing.T) {
 	}
 	// Nor where a flag or --repo's value goes, or as a subcommand.
 	for _, args := range [][]string{
-		{"secrets", "set", "claude-oauth-token", "--repo", "acme/app", "-" + tokenValue},
-		{"secrets", "set", "claude-oauth-token", "--repo", "acme/app", "--" + tokenValue},
+		{"secrets", "set", "anthropic-api-key", "--repo", "acme/app", "-" + tokenValue},
+		{"secrets", "set", "anthropic-api-key", "--repo", "acme/app", "--" + tokenValue},
 		{"secrets", "ls", "--" + tokenValue},
-		{"secrets", "set", "claude-oauth-token", "--repo", tokenValue},
-		{"secrets", "set", "claude-oauth-token", "--repo", "acme/" + tokenValue + ".git/.."},
+		{"secrets", "set", "anthropic-api-key", "--repo", tokenValue},
+		{"secrets", "set", "anthropic-api-key", "--repo", "acme/" + tokenValue + ".git/.."},
 		{"secrets", tokenValue},
 	} {
 		out, errOut, err := executeStdin(t, "", args...)
@@ -336,7 +335,7 @@ func TestSecretsAndCloudCommandsRefuseHTTP2Debug(t *testing.T) {
 	for _, v := range []string{"http2debug=1", "gctrace=0,http2debug=2"} {
 		t.Setenv("GODEBUG", v)
 		for _, args := range [][]string{
-			{"secrets", "set", "claude-oauth-token", "--repo", "acme/app"},
+			{"secrets", "set", "anthropic-api-key", "--repo", "acme/app"},
 			{"secrets", "ls", "--repo", "acme/app"},
 			{"run", "--repo", "acme/app", "A task"},
 			{"image", "build", "--repo", "acme/app"},
@@ -355,7 +354,7 @@ func TestSecretsAndCloudCommandsRefuseHTTP2Debug(t *testing.T) {
 		t.Fatalf("requests were sent: %v", sm.Requests())
 	}
 	t.Setenv("GODEBUG", "gctrace=0")
-	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "claude-oauth-token", "--repo", "acme/app"); err != nil {
+	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "anthropic-api-key", "--repo", "acme/app"); err != nil {
 		t.Fatalf("an unrelated GODEBUG: %v", err)
 	}
 }
@@ -401,19 +400,19 @@ func TestSecretsSetSizeCap(t *testing.T) {
 // isn't labelled as this repository's is left alone.
 func TestSecretsSetRefusesForeignSecret(t *testing.T) {
 	sm := secretsFixture(t)
-	sm.Seed(claudeSecret, map[string]string{"fugaro": "managed", "fugaro_repo": "someone-else"}, []byte("theirs"))
-	_, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "claude-oauth-token", "--repo", "acme/app")
+	sm.Seed(anthropicRepoSecret, map[string]string{"fugaro": "managed", "fugaro_repo": "someone-else"}, []byte("theirs"))
+	_, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "anthropic-api-key", "--repo", "acme/app")
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro_repo") || strings.Contains(err.Error()+errOut, tokenValue) {
 		t.Fatalf("err = %v", err)
 	}
-	if got := string(sm.Latest(claudeSecret)); got != "theirs" {
+	if got := string(sm.Latest(anthropicRepoSecret)); got != "theirs" {
 		t.Fatalf("foreign secret overwritten: %q", got)
 	}
 }
 
 func TestSecretsLs(t *testing.T) {
 	sm := secretsFixture(t)
-	for _, name := range []string{"claude-oauth-token", "claude-oauth-token"} {
+	for _, name := range []string{config.AnthropicSecret, config.AnthropicSecret} {
 		if _, _, err := executeStdin(t, tokenValue, "secrets", "set", name, "--repo", "acme/app"); err != nil {
 			t.Fatal(err)
 		}
@@ -422,12 +421,12 @@ func TestSecretsLs(t *testing.T) {
 	seedRepoCopy(t, sm, appSlug, "bitbucket-token", tokenValue)
 	sm.Seed("fugaro-other", map[string]string{"fugaro": "managed", "fugaro_repo": "other"}, []byte("other-value"))
 	out, _, err := execute(t, "secrets", "ls", "--repo", "acme/app")
-	if err != nil || !strings.Contains(out, claudeSecret) || !strings.Contains(out, bitbucketSecret) ||
+	if err != nil || !strings.Contains(out, anthropicRepoSecret) || !strings.Contains(out, bitbucketSecret) ||
 		strings.Contains(out, "fugaro-other") || strings.Contains(out, tokenValue) {
 		t.Fatalf("ls = %s, %v", out, err)
 	}
 	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, claudeSecret) && (!strings.Contains(line, "claude-oauth-token ") || !strings.Contains(line, " 2 ")) {
+		if strings.Contains(line, anthropicRepoSecret) && (!strings.Contains(line, "anthropic-api-key ") || !strings.Contains(line, " 2 ")) {
 			t.Fatalf("ls line %q lacks the name or version", line)
 		}
 	}
@@ -445,7 +444,7 @@ func TestSecretsLs(t *testing.T) {
 		t.Fatalf("ls --json = %s, %v", out, err)
 	}
 	for _, s := range list {
-		if s.ID == claudeSecret && (s.Name != "claude-oauth-token" || s.Latest != "2" || s.Versions != 2 || s.Labels["fugaro"] != "managed") {
+		if s.ID == anthropicRepoSecret && (s.Name != "anthropic-api-key" || s.Latest != "2" || s.Versions != 2 || s.Labels["fugaro"] != "managed") {
 			t.Fatalf("ls --json entry %+v", s)
 		}
 		if s.Missing {
@@ -520,65 +519,9 @@ func claudeAccountFixture(t *testing.T, yaml string) {
 	f.Close()
 }
 
-// TestSecretsSetAcceptsAllowedNamedAccount: a named Claude account's secret
-// stores like a provider's key, for a repository its allow_data_to lists;
-// the reserved default secret is unaffected by claude_accounts existing.
-func TestSecretsSetAcceptsAllowedNamedAccount(t *testing.T) {
-	sm := secretsFixture(t)
-	claudeAccountFixture(t, "claude_accounts:\n  acme-personal: { allow_data_to: [acme/app] }\n")
-	id := gcp.SecretID(appSlug, "claude-oauth-token-acme-personal")
-	out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "claude-oauth-token-acme-personal", "--repo", "acme/app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := string(sm.Latest(id)); got != tokenValue {
-		t.Fatalf("stored %q", got)
-	}
-	if !strings.Contains(out, id) || strings.Contains(out+errOut, tokenValue) {
-		t.Fatalf("out %q errOut %q", out, errOut)
-	}
-	// The reserved default secret still stores unmodified.
-	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "claude-oauth-token", "--repo", "acme/app"); err != nil {
-		t.Fatalf("the default secret: %v", err)
-	}
-}
-
-// TestSecretsSetRefusesUnconfiguredClaudeOAuthName: a name shaped
-// claude-oauth-token-<x> whose <x> is not a claude_accounts key at all
-// (never configured, not merely disallowed) is refused with the same
-// "not a configured claude_accounts name" message, before stdin is read —
-// not the generic "no workflow declares" message a workflow-secret typo
-// gets. Review finding: the whole claude-oauth-token- namespace is
-// reserved for named Claude accounts, whether or not a workflow happens to
-// declare a secret of that exact name (config.Validate separately refuses
-// that declaration; this is this command's own, independent check).
-func TestSecretsSetRefusesUnconfiguredClaudeOAuthName(t *testing.T) {
-	sm := secretsFixture(t)
-	spy := &readerSpy{Reader: strings.NewReader(tokenValue)}
-	cmd := NewRootCmd()
-	var out, errOut bytes.Buffer
-	cmd.SetIn(spy)
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs([]string{"secrets", "set", "claude-oauth-token-nobody", "--repo", "acme/app"})
-	err := cmd.Execute()
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "not a configured claude_accounts name") ||
-		strings.Contains(err.Error(), "declares") || strings.Contains(err.Error(), "checkout") ||
-		strings.Contains(out.String()+errOut.String()+err.Error(), tokenValue) {
-		t.Fatalf("err = %v", err)
-	}
-	if spy.read {
-		t.Fatal("the value was read before the refusal")
-	}
-	if sm.Latest(gcp.SecretID(appSlug, "claude-oauth-token-nobody")) != nil {
-		t.Fatal("a refused value was stored")
-	}
-}
-
 // TestClaudeOAuthAccountAllowed is a surgical, bypass-the-YAML-pipeline
 // unit test of the defense-in-depth guard itself: whatever route a
-// claude-oauth-token-<name> secret name reaches secretsSet or init's
-// take() by (config.Validate is supposed to stop a workflow from ever
+// claude-oauth-token-<name> secret name reaches init's take() by (config.Validate is supposed to stop a workflow from ever
 // declaring one, but this helper never assumes that upstream refusal ran),
 // only a configured, allowed account passes.
 func TestClaudeOAuthAccountAllowed(t *testing.T) {
@@ -629,9 +572,7 @@ func TestSecretsLsNamedAccountNeverPrintsValue(t *testing.T) {
 	sm := secretsFixture(t)
 	claudeAccountFixture(t, "claude_accounts:\n  acme-personal: { allow_data_to: [acme/app] }\n")
 	id := gcp.SecretID(appSlug, "claude-oauth-token-acme-personal")
-	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "claude-oauth-token-acme-personal", "--repo", "acme/app"); err != nil {
-		t.Fatal(err)
-	}
+	seedRepoCopy(t, sm, appSlug, "claude-oauth-token-acme-personal", tokenValue)
 	out, _, err := execute(t, "secrets", "ls", "--repo", "acme/app")
 	if err != nil || !strings.Contains(out, id) || !strings.Contains(out, "claude-oauth-token-acme-personal") || strings.Contains(out, tokenValue) {
 		t.Fatalf("ls = %s, %v", out, err)
@@ -1156,25 +1097,23 @@ func TestSecretsRepoAndProjectWideAreExclusive(t *testing.T) {
 // project-wide meaning, gets no note: the note is about the precedence, not
 // about storing a value.
 //
-// The two copies it stores are a named Claude account's key, because that is
-// the store which still writes both containers: a model provider's key is an
+// The two copies it stores are the Anthropic API key's, a name whose store
+// still writes both containers: a model provider's key is an
 // entry of the credentials service's bundle since KS2 and gets no copy of its
 // own, so the note is suppressed for it (secrets.go).
 func TestSecretsSetRepoCopyNotesTheProjectWideOverride(t *testing.T) {
 	secretsFixture(t)
-	claudeAccountFixture(t, "claude_accounts:\n  acme-personal: { allow_data_to: [acme/app] }\n")
-	const accountSecret = "claude-oauth-token-acme-personal"
-	if _, _, err := executeStdin(t, "fake-account-token-1234", "secrets", "set", accountSecret, "--project-wide"); err != nil {
+	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", config.AnthropicSecret, "--project-wide"); err != nil {
 		t.Fatal(err)
 	}
-	_, errOut, err := executeStdin(t, "fake-account-token-5678", "secrets", "set", accountSecret, "--repo", "acme/app")
+	_, errOut, err := executeStdin(t, "fake-key-5678", "secrets", "set", config.AnthropicSecret, "--repo", "acme/app")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(errOut, "note:") || !strings.Contains(errOut, "the project's copy is the one a run uses") {
 		t.Errorf("stderr = %q, want the project-copy note", errOut)
 	}
-	if strings.Contains(errOut, "fake-account-token-5678") {
+	if strings.Contains(errOut, "fake-key-5678") {
 		t.Error("the note quoted the value")
 	}
 	appCheckout(t)
@@ -1193,19 +1132,17 @@ func TestSecretsSetRepoCopyNotesTheProjectWideOverride(t *testing.T) {
 // note.
 func TestSecretsSetRepoCopyNoteNeedsAStoredProjectCopy(t *testing.T) {
 	secretsFixture(t)
-	claudeAccountFixture(t, "claude_accounts:\n  acme-personal: { allow_data_to: [acme/app] }\n")
-	const accountSecret = "claude-oauth-token-acme-personal"
-	_, errOut, err := executeStdin(t, "fake-account-token-1234", "secrets", "set", accountSecret, "--repo", "acme/app")
+	_, errOut, err := executeStdin(t, tokenValue, "secrets", "set", config.AnthropicSecret, "--repo", "acme/app")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(errOut, "available project-wide") {
 		t.Errorf("stderr = %q, want no note while no project-wide copy is stored", errOut)
 	}
-	if _, _, err := executeStdin(t, "fake-account-token-5678", "secrets", "set", accountSecret, "--project-wide"); err != nil {
+	if _, _, err := executeStdin(t, "fake-key-5678", "secrets", "set", config.AnthropicSecret, "--project-wide"); err != nil {
 		t.Fatal(err)
 	}
-	_, errOut, err = executeStdin(t, "fake-account-token-9abc", "secrets", "set", accountSecret, "--repo", "acme/app")
+	_, errOut, err = executeStdin(t, "fake-key-9abc", "secrets", "set", config.AnthropicSecret, "--repo", "acme/app")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1615,8 +1552,8 @@ func TestSecretsSetDefaultsToProjectScope(t *testing.T) {
 		t.Fatalf("out %q errOut %q", out, errOut)
 	}
 	// The reach is stated where the person storing it reads it (plan Task
-	// 2.1 step 3): the project copy, and the job shape as the boundary.
-	for _, want := range []string{"project", "job shape"} {
+	// 2.1 step 3): the project copy, and that no job mounts it.
+	for _, want := range []string{"project", "No job mounts it"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr %q does not say %q", errOut, want)
 		}
@@ -1860,28 +1797,6 @@ func TestAnthropicKeyNeedsNoAllowDataToList(t *testing.T) {
 	}
 }
 
-// TestOAuthTokenTakesProjectScopeWithNoList: the default account's token has
-// no list (D4203): --repo still stores the repository's own copy, and
-// --project-wide stores the project's with no project_secrets entry.
-func TestOAuthTokenTakesProjectScopeWithNoList(t *testing.T) {
-	sm := secretsFixture(t)
-	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "claude-oauth-token", "--repo", "acme/app"); err != nil {
-		t.Fatal(err)
-	}
-	if got := string(sm.Latest(gcp.SecretID(appSlug, "claude-oauth-token"))); got != tokenValue {
-		t.Fatalf("stored %q, want the repository copy", got)
-	}
-	if sm.Latest(gcp.ProjectSecretID("aurora", "claude-oauth-token")) != nil {
-		t.Error("--repo stored a project copy")
-	}
-	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "claude-oauth-token", "--project-wide"); err != nil {
-		t.Fatalf("--project-wide refused with no list: %v", err)
-	}
-	if got := string(sm.Latest(gcp.ProjectSecretID("aurora", "claude-oauth-token"))); got != tokenValue {
-		t.Fatalf("stored %q, want the project copy", got)
-	}
-}
-
 // TestSecretsSetBareRepoUsesThisCheckout: a bare `--repo` means this
 // checkout's repository, the same one a missing --repo used to mean, and
 // asks for its copy (plan Task 2.1 step 3b, finding 13).
@@ -1932,7 +1847,7 @@ func TestSecretsLsDefaultsToProjectAndSaysSo(t *testing.T) {
 	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", config.AnthropicSecret, "--project-wide"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "claude-oauth-token", "--repo", "acme/app"); err != nil {
+	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "anthropic-api-key", "--repo", "acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	out, _, err := execute(t, "secrets", "ls")
@@ -1942,7 +1857,7 @@ func TestSecretsLsDefaultsToProjectAndSaysSo(t *testing.T) {
 	if !strings.Contains(out, gcp.ProjectSecretID("aurora", config.AnthropicSecret)) {
 		t.Fatalf("the default listing is not the project's:\n%s", out)
 	}
-	if strings.Contains(out, gcp.SecretID(appSlug, "claude-oauth-token")) {
+	if strings.Contains(out, anthropicRepoSecret) {
 		t.Fatalf("the default listing is not the project's: it shows a repository container:\n%s", out)
 	}
 	if strings.Contains(out, tokenValue) {
@@ -2434,7 +2349,7 @@ func TestSecretsSetStatesTheWorkflowCaveatForAWorkflowSecretAlone(t *testing.T) 
 // TestSecretsSetStatesAWildcardsReach: the store-time note is where a person
 // decides whether storing one value for many repositories is safe, and an entry
 // that spells a wildcard is the one shape the list alone cannot state the reach
-// of. "only the repositories its allow_data_to lists can mount it (acme/*)"
+// of. "only the repositories its allow_data_to lists can read it (acme/*)"
 // reads as the workspace's repositories today, while the entry reaches every
 // one onboarded afterwards with no further edit to it — the fact that makes
 // such an entry right for one name and wrong for the next. D1273 asks for the
@@ -2451,12 +2366,12 @@ func TestSecretsSetStatesAWildcardsReach(t *testing.T) {
 		{
 			name:  "an entry that names a repository",
 			entry: "acme/app",
-			want:  "where only the repositories its allow_data_to lists can mount it (acme/app), whatever a published policy admits. Inside a shared job",
+			want:  "where only the repositories its allow_data_to lists can read it (acme/app), whatever a published policy admits. No job mounts it",
 		},
 		{
 			name:  "a wildcard entry",
 			entry: "acme/*",
-			want:  "where only the repositories its allow_data_to lists can mount it (acme/*), whatever a published policy admits, and a `*` in an entry reaches every repository it matches now and later, so one onboarded afterwards mounts the copy with nothing else to do. Inside a shared job",
+			want:  "where only the repositories its allow_data_to lists can read it (acme/*), whatever a published policy admits, and a `*` in an entry reaches every repository it matches now and later, so one onboarded afterwards reads the copy with nothing else to do. No job mounts it",
 		},
 	}
 	for _, tc := range cases {

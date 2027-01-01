@@ -26,8 +26,9 @@ func TestSilentHostHoldsTheRunForItsReserve(t *testing.T) {
 		reserve                    time.Duration
 		status                     runstore.Status
 	}{
-		"before finalize":    {reserve: 5 * time.Second, status: runstore.StatusInfraError},
-		"as the push starts": {atPush: true, reserve: 5 * time.Second, status: runstore.StatusInfraError},
+		"before finalize":            {reserve: 5 * time.Second, status: runstore.StatusInfraError},
+		"as the push starts":         {atPush: true, reserve: 5 * time.Second, status: runstore.StatusInfraError},
+		"stopped as the push starts": {atPush: true, stopped: true, reserve: time.Minute, status: runstore.StatusInfraError},
 		// A reserve no stopped container has: only the stop itself ends these in time.
 		"stopped":      {stopped: true, reserve: time.Minute, status: runstore.StatusInfraError},
 		"cancel --now": {stopped: true, cancelNow: true, reserve: time.Minute, status: runstore.StatusCancelled},
@@ -40,21 +41,25 @@ func TestSilentHostHoldsTheRunForItsReserve(t *testing.T) {
 			t.Cleanup(func() { _ = l.Close() })
 			cfg := strings.Replace(prCfg(t, 1, ", early_draft: false, checkpoints: false"), "finalize_reserve: 30s", "finalize_reserve: "+tc.reserve.String(), 1)
 			h := newHarness(t, cfg, nil)
-			var silent time.Time
+			var silent, ended time.Time
 			fallSilent := func() {
 				testutil.Git(t, h.deps.WorkDir, "remote", "set-url", "origin", "http://"+l.Addr().String()+"/x.git")
 				silent = time.Now()
 			}
-			if tc.atPush {
-				runner.SetWriteRecord(t, func(s *runstore.Store, ctx context.Context, rec *runstore.Record) error {
-					if rec.PushingHead != "" && silent.IsZero() {
-						fallSilent()
-					}
-					return s.WriteRecord(ctx, rec)
-				})
-			}
 			ctx, stop := context.WithCancel(context.Background())
 			defer stop()
+			runner.SetWriteRecord(t, func(s *runstore.Store, ctx context.Context, rec *runstore.Record) error {
+				if tc.atPush && rec.PushingHead != "" && silent.IsZero() {
+					fallSilent()
+					if tc.stopped {
+						stop()
+					}
+				}
+				if rec.Status != runstore.StatusRunning && ended.IsZero() {
+					ended = time.Now()
+				}
+				return s.WriteRecord(ctx, rec)
+			})
 			h.agent.steps = []step{implementVerified, func(t *testing.T, sctx context.Context, req agent.Request) (agent.Result, error) {
 				res, err := review("ship", 0)(t, sctx, req)
 				if !tc.atPush {
@@ -65,7 +70,7 @@ func TestSilentHostHoldsTheRunForItsReserve(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if tc.stopped {
+				if tc.stopped && !tc.atPush {
 					stop()
 					return blockUntilDone(t, sctx, req)
 				}
@@ -78,8 +83,11 @@ func TestSilentHostHoldsTheRunForItsReserve(t *testing.T) {
 			if silent.IsZero() || remoteHasBranch(t, h) || rec.PushedHead != "" || rec.Outcome != runstore.OutcomeNone {
 				t.Fatalf("err = %v, record = %+v", err, rec)
 			}
-			// Only a stopped container does not try the push.
-			if tried := !tc.stopped; tried != (rec.PushingHead != "") || tried != slices.Contains(rec.CutHeads, rec.HeadSHA) {
+			if tc.stopped && ended.Sub(silent) > 10*time.Second {
+				t.Errorf("the ending was recorded %s after the stop, and the container has 10 seconds", ended.Sub(silent))
+			}
+			// Only a container stopped before the push does not try it.
+			if tried := tc.atPush || !tc.stopped; tried != (rec.PushingHead != "") || tried != slices.Contains(rec.CutHeads, rec.HeadSHA) {
 				t.Errorf("pushing_head = %q, cut_heads = %q", rec.PushingHead, rec.CutHeads)
 			}
 			if rec.Status != tc.status || !strings.Contains(rec.Reason, "work.bundle") {

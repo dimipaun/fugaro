@@ -529,9 +529,12 @@ const (
 //
 // The plain env: work (#7549) adds three rows and none of the named half: the
 // project layer's `env`, a template's, and `workflows.*.env`.
+//
+// #7640 retires `stages.*.claude_account`, so its eight named rows leave the
+// allowlist for the accounts family.
 const (
 	cfmRegistryRows   = 638
-	cfmAllowlistNamed = 153
+	cfmAllowlistNamed = 145
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {

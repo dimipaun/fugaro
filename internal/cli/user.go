@@ -420,12 +420,19 @@ func sameUserMemberFold(a, b string) bool {
 // would be a lie, and a change has nowhere to go.
 func userLocalConfig(sel localcfg.Selection, lc *localcfg.Config) error {
 	if sel.Path == "" {
-		return userErr("fugaro user reads %s, and this machine has none: project %s was selected from the shared config (it carries no terraform block); run fugaro setup on this machine first", userListSource, safetext.Field(sel.Name))
+		return noLocalConfigErr(sel.Name)
 	}
 	if lc == nil {
 		return userErr("no project config was read")
 	}
 	return nil
+}
+
+// noLocalConfigErr refuses a command that needs the local config of project
+// name, which is installed and known here only by its shared config.
+func noLocalConfigErr(name string) error {
+	name = safetext.Field(name)
+	return userErr("%s has no local config on this machine: as an admin, run fugaro update --project %s to write it", name, name)
 }
 
 // userEdit is add and rm's body: one member, one list, one direction.

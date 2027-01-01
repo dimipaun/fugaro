@@ -227,10 +227,10 @@ func TestSecretsNoValueEverAppearsInADiff(t *testing.T) {
 // on this path, and the console's store reads it.
 func TestSecretsSetValueWriteRefusesThePolicyFlags(t *testing.T) {
 	sm := secretsFixture(t)
-	secret := gcp.SecretID(appSlug, "claude-oauth-token")
+	secret := gcp.SecretID(appSlug, "anthropic-api-key")
 
 	for _, flag := range []string{"--dry-run"} {
-		out, errOut, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "claude-oauth-token", "--repo", "acme/app", flag)
+		out, errOut, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "anthropic-api-key", "--repo", "acme/app", flag)
 		if err == nil {
 			t.Fatalf("%s was accepted on a value write:\nstdout %s\nstderr %s", flag, out, errOut)
 		}
@@ -245,7 +245,7 @@ func TestSecretsSetValueWriteRefusesThePolicyFlags(t *testing.T) {
 		t.Fatalf("a refused run stored %q", got)
 	}
 
-	out, errOut, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "claude-oauth-token", "--repo", "acme/app", "--json")
+	out, errOut, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "anthropic-api-key", "--repo", "acme/app", "--json")
 	if err != nil {
 		t.Fatalf("secrets set --json: %v\nstdout %s\nstderr %s", err, out, errOut)
 	}

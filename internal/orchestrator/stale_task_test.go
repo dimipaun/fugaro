@@ -34,9 +34,9 @@ func staleSweep(t *testing.T) (*sweepHarness, *preparing) {
 	h := newSweep(t, newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now, bumpRun, "20261107-120000-bbbb"), now)
 	p := &preparing{}
 	h.tick.Launcher = staleLauncher{p}
-	h.tick.Replace = func(_ context.Context, _, runID string) error {
+	h.tick.Replace = func(_ context.Context, _, runID string) (bool, error) {
 		p.steps = append(p.steps, "replace "+runID)
-		return nil
+		return true, nil
 	}
 	return h, p
 }
@@ -78,7 +78,7 @@ func TestStaleTaskIsKeptWhereARunMayHaveStarted(t *testing.T) {
 		"an execution with no record": {func(h *sweepHarness) { h.tick.Executions = executions{going: true} }, "no launch record"},
 		"executions unreadable":       {func(h *sweepHarness) { h.tick.Executions = executions{err: errors.New("no list")} }, "no list"},
 		"the fence says it may start": {func(h *sweepHarness) {
-			h.tick.Replace = func(context.Context, string, string) error { return errors.New("run x is starting") }
+			h.tick.Replace = func(context.Context, string, string) (bool, error) { return false, errors.New("run x is starting") }
 		}, "run x is starting"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -107,13 +107,13 @@ func TestStaleTaskIsNotReplacedOverACancel(t *testing.T) {
 	for n := 1; n <= 3; n++ {
 		h, p := staleSweep(t)
 		asked, fenced := 0, ""
-		h.tick.Replace = func(context.Context, string, string) error {
+		h.tick.Replace = func(context.Context, string, string) (bool, error) {
 			if asked++; asked >= n {
-				return runstore.ErrCancelled
+				return true, runstore.ErrCancelled
 			}
-			return nil
+			return true, nil
 		}
-		h.tick.Fence = func(_ context.Context, _, runID string) error { fenced = runID; return nil }
+		h.tick.Fence = func(_ context.Context, _, runID string) (bool, error) { fenced = runID; return true, nil }
 		if err := h.cycle(0); !errors.Is(err, runstore.ErrCancelled) {
 			t.Errorf("ask %d: %v", n, err)
 		}

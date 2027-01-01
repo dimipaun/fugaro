@@ -116,12 +116,13 @@ type Tick struct {
 	Executions ExecutionFinder
 	// Fence keeps a run of repo that never started from starting, before its
 	// attempt is closed: the hosted tick may be launching it. An error is a run
-	// that may start all the same. Nil is a daemon with no runs bucket.
-	Fence func(ctx context.Context, repo, runID string) error
+	// that may start all the same, and stopped is whether it may have been told to
+	// stop. Nil is a daemon with no runs bucket.
+	Fence func(ctx context.Context, repo, runID string) (stopped bool, err error)
 	// Replace is Fence for a run another is about to take the place of. It may be
 	// asked again, and answers runstore.ErrCancelled once anyone cancelled the
 	// run. Without it no task is replaced.
-	Replace func(ctx context.Context, repo, runID string) error
+	Replace func(ctx context.Context, repo, runID string) (stopped bool, err error)
 	// Notifier is where a finished run and a question for a person go, or nil
 	// for a daemon that tells nobody.
 	Notifier Notifier
@@ -785,7 +786,11 @@ func (c *cycle) blockEnded(ctx context.Context, itemID string, why error) error 
 	op := WorkItemOp{ID: itemID, Phase: &blocked, Note: &note, ClearApproval: &off}
 	if it, open := openIntentOf(c.state, itemID); open {
 		c.note(itemID, fmt.Errorf("its run %s may be going", it.RunID))
-		if it.isBump() || !c.neverStarts(ctx, w, it.RunID) {
+		never := false
+		if !it.isBump() {
+			never, _ = c.neverStarts(ctx, w, it.RunID)
+		}
+		if !never {
 			open := notClosed{c.why[sweepKey(c.state.AgentID, w)]}
 			c.note(itemID, open)
 			c.holdLaunch(&LaunchHeld{By: endHold, CycleGoesOn: true, Err: fmt.Errorf("%s: %w", safetext.OneLine(itemID), open)})
@@ -2999,7 +3004,7 @@ func (c *cycle) smallerScopes(target TriageTarget, out TriageOutcome) []Op {
 // about them. A merge with nothing open leaves nothing to file, and a finding
 // about a person's commit is not filed (toFile).
 func (c *cycle) followUp(target TriageTarget, in TriageInput) (Op, bool) {
-	open := toFile(in.Record, in.Findings.List)
+	open, _ := toFile(in.Record, in.Findings.List)
 	if len(open) == 0 || in.Record == nil {
 		return Op{}, false
 	}
