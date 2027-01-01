@@ -151,6 +151,15 @@ func (s State) keeps(w WorkItem) *int {
 	return &n
 }
 
+// archivedLine is what the node keeps of w once it is archived.
+func (s State) archivedLine(w WorkItem, outcome string, at time.Time) Archived {
+	a := Archived{ID: w.ID, Outcome: outcome, At: at, RunsKept: s.keeps(w)}
+	if a.RunsKept != nil && w.Attempts > 0 {
+		a.PlanTask = w.PlanTask
+	}
+	return a
+}
+
 // needsOwner is why only a person may approve w, or nil. A first approval beside
 // a twin that used runs would be a second count for one task.
 func needsOwner(s State, w WorkItem) *RunsSpentError {
@@ -163,6 +172,11 @@ func needsOwner(s State, w WorkItem) *RunsSpentError {
 	}
 	for _, o := range s.WorkItems {
 		if _, ran := countLeft(s, o); ran && o.ID != w.ID && o.Attempts > 0 && samePlanTask(o.PlanTask, w.PlanTask) {
+			return &RunsSpentError{ID: w.ID, Twin: o.ID}
+		}
+	}
+	for _, o := range s.Archived {
+		if samePlanTask(o.PlanTask, w.PlanTask) {
 			return &RunsSpentError{ID: w.ID, Twin: o.ID}
 		}
 	}

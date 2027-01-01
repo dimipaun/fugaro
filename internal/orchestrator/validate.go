@@ -332,6 +332,9 @@ func validateState(s State, sizeCheck bool) error {
 		if a.RunsKept != nil && *a.RunsKept < 0 {
 			return fmt.Errorf("%w: the archived item %q has fewer than no runs left", ErrInvalid, safetext.OneLine(a.ID))
 		}
+		if p := task.PlanTaskProblem(a.PlanTask); a.PlanTask != "" && p != "" {
+			return fmt.Errorf("%w: the plan task of the archived item %q %s", ErrInvalid, safetext.OneLine(a.ID), p)
+		}
 		if a.Outcome == "" {
 			return fmt.Errorf("%w: the archived item %q carries no outcome", ErrInvalid, safetext.OneLine(a.ID))
 		}
@@ -375,7 +378,7 @@ func firstV10Field(s State) string {
 		}
 	}
 	for _, a := range s.Archived {
-		if a.RunsKept != nil {
+		if a.RunsKept != nil || a.PlanTask != "" {
 			return fmt.Sprintf("the runs kept for %q", safetext.OneLine(a.ID))
 		}
 	}

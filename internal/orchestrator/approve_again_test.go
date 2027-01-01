@@ -345,8 +345,71 @@ func TestTheCountOutlivesTheItem(t *testing.T) {
 	s = mustApply(t, s, orchestrator.Session, "owner", kindNow, cancelOp("wi-1", "not now"),
 		orchestrator.Op{Op: orchestrator.OpWorkItemArchive, Archive: &orchestrator.ArchiveOp{ID: "wi-1", Outcome: "stopped"}})
 	s.Intents = nil
+	onlyAPerson(t, mustApply(t, s, orchestrator.Session, "owner", kindNow, file("again")), "again")
 	s, err := approveAs(t, mustApply(t, s, orchestrator.Session, "owner", kindNow, file("wi-1")), orchestrator.Session, "wi-1")
 	if err != nil || left(itemNow(t, s, "wi-1")) != "4" {
 		t.Errorf("filed again: %v, %s left", err, left(itemNow(t, s, "wi-1")))
+	}
+}
+
+// A task archived before it used a run holds no other item of it back.
+func TestAnArchivedTaskThatNeverRanHoldsNothing(t *testing.T) {
+	s := planState(t, kindNow, "demo", "wi-1", "wi-2")
+	s.SchemaVersion = 10
+	s = mustApply(t, s, orchestrator.Session, "owner", kindNow, approveOp("wi-1", orchestrator.SpecDigest(itemNow(t, s, "wi-1"))))
+	s = mustApply(t, s, orchestrator.Session, "owner", kindNow, cancelOp("wi-1", "not now"), archiveOp("wi-1", "stopped"),
+		upsertOp("wi-2", func(op *orchestrator.WorkItemOp) { op.PlanTask = ptr("demo/wi-1") }))
+	if _, err := approveAs(t, s, orchestrator.Session, "wi-2"); err != nil {
+		t.Error(err)
+	}
+}
+
+// A piece that was archived is still no first approval when it is filed again.
+func TestAnArchivedPieceKeepsItsTasksCount(t *testing.T) {
+	s := splitState(t, 5)
+	again := itemNow(t, s, "b")
+	s = mustApply(t, s, orchestrator.Session, "owner", kindNow, cancelOp("b", "not now"), cancelOp("wi-1", "not now"), archiveOp("b", "stopped"))
+	s.Intents = nil
+	s = mustApply(t, s, orchestrator.Session, "owner", kindNow, upsertOp("b", func(op *orchestrator.WorkItemOp) {
+		op.Title, op.Brief, op.Repo, op.Recipe, op.RigorTier = &again.Title, &again.Brief, &again.Repo, &again.Recipe, &again.RigorTier
+	}))
+	onlyAPerson(t, s, "b")
+}
+
+// Both queues' lines of one id come along, so the newest count stands.
+func TestAQueueMoveKeepsTheNewestArchivedCount(t *testing.T) {
+	line := func(runs, hour int) orchestrator.Archived {
+		return orchestrator.Archived{ID: "wi-1", Outcome: "stopped", At: kindNow.Add(time.Duration(hour) * time.Hour), RunsKept: &runs}
+	}
+	again := itemNow(t, limitedState(t, 10, 5), "wi-1")
+	for name, q := range map[string]struct{ from, to []orchestrator.Archived }{
+		"both in one queue": {from: []orchestrator.Archived{line(5, 1), line(0, 2)}},
+		"one in each":       {from: []orchestrator.Archived{line(0, 2)}, to: []orchestrator.Archived{line(5, 1)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newMoveRig(t)
+			for id, lines := range map[string][]orchestrator.Archived{moveFrom: q.from, moveTo: q.to} {
+				n := r.node(id, orchestrator.ShardState)
+				at, etag, err := n.Load(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				at.SchemaVersion, at.WorkItems, at.Intents, at.Archived, at.Rev = 10, nil, nil, lines, at.Rev+1
+				if err := n.Save(t.Context(), at, etag); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, _, err := orchestrator.MoveQueue(t.Context(), rtdbClient(t, r.f), moveFrom, moveTo, orchestrator.RoleOrchestrator, false); err != nil {
+				t.Fatal(err)
+			}
+			got, _, err := r.node(moveTo, orchestrator.ShardState).Load(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = mustApply(t, got, orchestrator.Session, "owner", kindNow, upsertOp("wi-1", func(op *orchestrator.WorkItemOp) {
+				op.Title, op.Brief, op.Repo, op.Recipe, op.RigorTier = &again.Title, &again.Brief, &again.Repo, &again.Recipe, &again.RigorTier
+			}))
+			onlyAPerson(t, got, "wi-1")
+		})
 	}
 }

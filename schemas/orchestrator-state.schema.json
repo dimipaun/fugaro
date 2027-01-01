@@ -363,7 +363,8 @@
         "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
         "outcome": { "type": "string", "minLength": 1, "maxLength": 80, "description": "How it ended, in a line." },
         "at": { "type": "string", "format": "date-time" },
-        "runs_kept": { "type": "integer", "minimum": 0, "description": "Schema 10. The item's own runs_kept, taken over by one filed again under this id." }
+        "runs_kept": { "type": "integer", "minimum": 0, "description": "Schema 10. The item's own runs_kept, taken over by one filed again under this id." },
+        "plan_task": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)+$", "maxLength": 128, "description": "Schema 10. The plan task of an item that used runs, so that another item of it waits for a person." }
       }
     },
     "intent": {

@@ -56,7 +56,7 @@ A `land` intent needs a run ID like every other, so the daemon mints one. No run
 
 A plan whose footprints would take its node over 24 KB is imported without them. A re-import that leaves a footprint out clears the old one; an item already launched keeps what it has.
 
-An `archived` line carries `runs_kept` too, for an item filed again under the same id.
+An `archived` line carries `runs_kept` too, for an item filed again under the same id. One whose item used a run carries its `plan_task` as well, for another item of that task.
 
 ## On an intent
 
@@ -157,9 +157,9 @@ An approval stores the project's published `orchestrator_runs_per_task` in `runs
 - An edit, `clear_approval` and the end of the item set `runs_left` to 0, for its pieces too.
 - An item that waits for a run with none left is blocked once, with the count and what to do.
 - Only a person's approval starts a new count (owner, 2027-01-01, amending D1225 as amended 2026-11-29). An agent's session gives the first approval of a new item, which starts one. Its later approvals, after an edit, a clear or a failed run, go on with the runs left, never more than the project's limit now, and the answer names them. Once the runs are used up a session is refused, and its `plan_approve` skips the item and names it.
-- `runs_left` is 0 once the approval is off, so `runs_kept` holds the rest. An edit, `clear_approval`, a hold, a queue's move, and an archive followed by the same id all keep it; only a person's approval clears it. A piece a session approves again stays on its task's count. An item of the same plan task that nobody approved waits for the owner once another one of that task has used a run.
+- `runs_left` is 0 once the approval is off, so `runs_kept` holds the rest. An edit, `clear_approval`, a hold, a queue's move, and an archive followed by the same id all keep it; only a person's approval clears it. A piece a session approves again stays on its task's count. An item of the same plan task that nobody approved waits for the owner once another one of that task has used a run, also after that one is archived.
 - An approval from before the limit is used up once `spent_approval_at` is set. A version 9 node has no room for `runs_kept`: there a session's approval after an edit, or of an item filed again, still starts two new runs.
-- The limits. The same work under a new id and with no plan task is a new item, and so is an id the node has forgotten: it keeps an intent for a day and a short archive. The CLI tells a person from an agent by the session's environment markers, as `fugaro orchestrator land` does, so an agent that removes them reads as the person.
+- The limits. Two items of one plan task that a session approves before either has run have a count each. The same work under a new id and with no plan task is a new item, and so is an id the node has forgotten: it keeps an intent for a day and a short archive. The CLI tells a person from an agent by the session's environment markers, as `fugaro orchestrator land` does, so an agent that removes them reads as the person.
 - `work_item_inherit` is the daemon's alone. The piece must be new, in the parent's repository, recipe and rigor, and read and publish nothing more. It spends the parent's approval.
 - A piece takes runs only while its parent is split, so the pieces never start more together than the parent had left.
 - The credentials service counts nothing: it admits the run of an intent that is committed, and no intent is committed past the limit.

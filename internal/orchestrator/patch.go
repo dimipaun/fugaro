@@ -1129,7 +1129,7 @@ func applyArchive(s *State, op ArchiveOp, a Actor) error {
 	if err := archivable(s.WorkItems, s.Intents, w); err != nil {
 		return err
 	}
-	s.Archived = append(s.Archived, Archived{ID: w.ID, Outcome: outcome, At: stamp(a.Now), RunsKept: s.keeps(w)})
+	s.Archived = append(s.Archived, s.archivedLine(w, outcome, stamp(a.Now)))
 	s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
 	dropHold(s, w.ID)
 	return nil

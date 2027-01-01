@@ -679,6 +679,9 @@ type Archived struct {
 	At      time.Time `json:"at"`
 	// RunsKept is the item's own (schema 10), for one filed again under its id.
 	RunsKept *int `json:"runs_kept,omitempty"`
+	// PlanTask is the plan task that used those runs (schema 10), so that no
+	// other item of it starts a count of its own.
+	PlanTask string `json:"plan_task,omitempty"`
 }
 
 // Decision is a question the loop could not answer itself. It waits on the
@@ -1397,7 +1400,7 @@ func retainItems(s State, now time.Time) ([]WorkItem, []Archived, int) {
 		kept := make([]WorkItem, 0, len(work))
 		for _, w := range work {
 			if finished > keptTerminal && agedOut(work, s.Intents, s.Decisions, w, now) == nil && !awaitsRetry(s, w) {
-				archived = append(archived, Archived{ID: w.ID, Outcome: string(w.Phase), At: now, RunsKept: s.keeps(w)})
+				archived = append(archived, s.archivedLine(w, string(w.Phase), now))
 				finished--
 				dropped = true
 				continue
@@ -1922,8 +1925,8 @@ func TierKnown(name string) bool { return tier.Known(tier.Tier(name)) }
 // follows it up as it does one it launched itself.
 //
 // What it writes is three ops of the two classes that own them, and the order
-// is the fence's: the declaration as a session (what a run is about is a
-// session's to write), the approval as a session acting for the person, and the
+// is the fence's: the declaration and the approval as the class that launched
+// (a person, or a session acting for one), and the
 // attempt — the phase, the run id, the count — as the daemon, which is the one
 // class applyUpsert leaves those to. Nothing here is a new rule: the item is
 // the shape adoption writes for a run already in flight (adoptedRun), the
@@ -1952,10 +1955,12 @@ type LaunchItem struct {
 	PlanTask string
 	// RunsPerTask is Actor.RunsPerTask, for the approval this launch may be.
 	RunsPerTask projectpolicy.RunsPerTask
-	// By names the person whose launch this is: the approval's By and the
-	// session the declaration and the approval are written as (D1225 as amended
-	// 2026-11-29).
+	// By names the person whose launch this is: the approval's By and the name
+	// the declaration and the approval are written under.
 	By string
+	// Class is who launched: the person, or an agent's Session, whose launch
+	// starts no new count once the item's runs are used up.
+	Class Class
 }
 
 // LaunchShard is the node a launch's item belongs in: the plan's own where the
@@ -2012,7 +2017,7 @@ func RegisterLaunch(s State, in LaunchItem, now time.Time) (State, string, error
 	if err != nil {
 		return s, "", err
 	}
-	person := Actor{Class: Session, Name: cleanLine(in.By, MaxActorNameRunes), Now: now, RunsPerTask: in.RunsPerTask}
+	person := Actor{Class: in.Class, Name: cleanLine(in.By, MaxActorNameRunes), Now: now, RunsPerTask: in.RunsPerTask}
 	w, exists := s.Item(id)
 	if !exists || w.Approved == nil {
 		// The declaration is written for a new item, and for one that stands
