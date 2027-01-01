@@ -70,6 +70,9 @@ func (l *orchestratorLadderLauncher) LaunchLadder(ctx context.Context, req orche
 	if len(w.PublicationsFrom) > 0 {
 		return followUpRefused(userErr("item %s takes publications_from, which the ladder cannot pin", oneLine(w.ID)))
 	}
+	if w.SplitFrom != "" {
+		return followUpRefused(userErr("item %s is a piece of %s, whose brief the ladder cannot read", oneLine(w.ID), oneLine(w.SplitFrom)))
+	}
 	pins, err := l.pins(ctx, w)
 	if err != nil {
 		return err

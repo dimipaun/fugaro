@@ -66,6 +66,9 @@ func runIDsOf(s State, w WorkItem) []string {
 
 // NeedsPerson reports that a stopped item starts nothing until a person acts.
 func (s State) NeedsPerson(w WorkItem) bool {
+	if s.split(w) {
+		return slices.ContainsFunc(s.piecesOf(w.ID), func(p WorkItem) bool { return p.Phase == PhaseCancelled || s.NeedsPerson(p) })
+	}
 	return w.Phase == PhaseBlocked || w.Phase == PhaseFailed && !attemptLeft(s, w)
 }
 

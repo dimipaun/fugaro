@@ -112,7 +112,7 @@ func applyPlanApprove(s *State, op PlanApproveOp, a Actor) error {
 		if Approvable(*s, *w) != nil {
 			continue
 		}
-		approve(*s, w, a)
+		approve(s, w, a)
 	}
 	return nil
 }

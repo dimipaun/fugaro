@@ -262,6 +262,13 @@ func inheritOp(id, from string) orchestrator.Op {
 	return orchestrator.Op{Op: orchestrator.OpWorkItemInherit, Inherit: &orchestrator.InheritOp{ID: id, From: from}}
 }
 
+// splitOp records that id was split at kindNow.
+func splitOp(id string) orchestrator.Op {
+	return upsertOp(id, func(op *orchestrator.WorkItemOp) {
+		op.LastMove = &orchestrator.LastMove{Move: "split", At: kindNow}
+	})
+}
+
 // pieceOp files one piece of wi-1.
 func pieceOp(s orchestrator.State, id string) orchestrator.Op {
 	p := s.WorkItems[0]
@@ -276,7 +283,7 @@ func splitState(t *testing.T, limit projectpolicy.RunsPerTask) orchestrator.Stat
 	t.Helper()
 	s := mustDeclare(t, limitedState(t, 10, limit), "wi-1", orchestrator.IntentRun)
 	return mustApply(t, s, orchestrator.Daemon, "d", kindNow,
-		phaseOp("wi-1", ptr(orchestrator.PhaseQueued), nil), phaseOp("wi-1", ptr(orchestrator.PhaseBlocked), nil),
+		phaseOp("wi-1", ptr(orchestrator.PhaseQueued), nil), phaseOp("wi-1", ptr(orchestrator.PhaseBlocked), nil), splitOp("wi-1"),
 		pieceOp(s, "a"), pieceOp(s, "b"), inheritOp("a", "wi-1"), inheritOp("b", "wi-1"))
 }
 
@@ -383,7 +390,7 @@ func TestPieceWithoutItsApprovalHasNoRuns(t *testing.T) {
 
 func TestOnlyASplitInherits(t *testing.T) {
 	s := mustDeclare(t, limitedState(t, 10, 5), "wi-1", orchestrator.IntentRun)
-	s = mustApply(t, s, orchestrator.Daemon, "d", kindNow, pieceOp(s, "a"))
+	s = mustApply(t, s, orchestrator.Daemon, "d", kindNow, pieceOp(s, "a"), splitOp("wi-1"))
 	for _, class := range []orchestrator.Class{orchestrator.Person, orchestrator.Session, orchestrator.DecisionAgent} {
 		if _, err := applyAs(t, s, class, "owner", kindNow, inheritOp("a", "wi-1")); !errors.Is(err, orchestrator.ErrActorNotAllowed) {
 			t.Errorf("a %s passed an approval on: %v", class, err)
@@ -409,6 +416,7 @@ func TestOnlyASplitInherits(t *testing.T) {
 		"a parent nobody approved": func(p, _ *orchestrator.WorkItem) {
 			p.Approved = nil
 		},
+		"a parent nobody split":     func(p, _ *orchestrator.WorkItem) { p.LastMove = nil },
 		"a parent edited since":     func(p, _ *orchestrator.WorkItem) { p.Brief = "more" },
 		"a parent with no run left": func(p, _ *orchestrator.WorkItem) { p.RunsLeft = new(int) },
 		"an old approval":           func(p, _ *orchestrator.WorkItem) { p.RunsLeft = nil },

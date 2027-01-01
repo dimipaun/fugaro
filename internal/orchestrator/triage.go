@@ -429,7 +429,8 @@ func triageMergeAsIs(in TriageInput) (TriageOutcome, bool) {
 	if !gitprov.SameCommit(in.PR.HeadSHA, rec.PushedHead) {
 		return TriageOutcome{}, false
 	}
-	if sensitivity.Classify(paths.Paths) != sensitivity.Routine {
+	if sensitivity.Classify(paths.Paths) != sensitivity.Routine || in.Item.SplitFrom != "" {
+		// What a piece may touch is the landing step's to ask.
 		return TriageOutcome{}, false
 	}
 	if blocksALanding(in.Findings.List) {

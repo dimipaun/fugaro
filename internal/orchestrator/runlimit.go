@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -80,11 +81,7 @@ func (s *State) revoke(w *WorkItem) {
 	if counted(*w) {
 		w.RunsLeft = new(int)
 	}
-	for i := range s.WorkItems {
-		if p := &s.WorkItems[i]; p.SplitFrom == w.ID {
-			p.Approved, p.RunsLeft = nil, new(int)
-		}
-	}
+	s.endPieces(w, pieceEnded)
 }
 
 // runsUsed is the runs recorded under w's approval, on every item that shares it.
@@ -133,12 +130,19 @@ func applyInherit(s *State, op InheritOp, a Actor) error {
 	w, p := &s.WorkItems[i], &s.WorkItems[j]
 	at, approved := ladderCoveredAt(*p)
 	covered, known := ladderCoveredDigest(*s, *p, at)
+	if s.split(*p) {
+		// The piece before this one spent an approval that may have no run to read
+		// the digest from, and an edit since would have ended the split.
+		covered, known = SpecDigest(*p), true
+	}
 	within := func(a, b []string) bool {
 		return !slices.ContainsFunc(a, func(e string) bool { return !slices.Contains(b, e) })
 	}
 	switch {
 	case p.SplitFrom != "":
 		return fmt.Errorf("%w: %q is a piece, and a piece is never split", ErrInvalid, safetext.OneLine(p.ID))
+	case p.LastMove == nil || p.LastMove.Move != string(runstore.MoveSplit) || p.LastMove.At.Before(at):
+		return fmt.Errorf("%w: %q was not split", ErrInvalid, safetext.OneLine(p.ID))
 	case !approved || !known || covered != SpecDigest(*p) || p.RunsLeft == nil || *p.RunsLeft == 0 || p.Phase.Done():
 		return fmt.Errorf("%w: %q has no approval with a run left to pass on", ErrActorNotAllowed, safetext.OneLine(p.ID))
 	case w.Phase != PhaseQueued || w.Attempts > 0 || w.Approved != nil || w.SpentApprovalAt != nil || w.SplitFrom != "":

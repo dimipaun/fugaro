@@ -101,7 +101,7 @@ func ReadOrchestrator(ctx context.Context, db OrchestratorDB, id string, now tim
 				}
 				s.ApprovedBy[w.ID] = by
 			}
-			if w.NeedsApproval() {
+			if st.NeedsApproval(w) {
 				s.Unapproved++
 			}
 			if !w.Phase.Done() && w.Phase != orchestrator.PhaseFailed {

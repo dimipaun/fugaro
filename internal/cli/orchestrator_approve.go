@@ -315,7 +315,7 @@ func listApprovals(cmd *cobra.Command, o *orchestratorPatchOptions) error {
 			// A teammate's approval starts nothing in this queue. The backlog is
 			// everybody's, and that teammate's own daemon starts the item there.
 			theirs := w.Approved != nil && w.Phase.Startable() && n.Name != orchestrator.BacklogNode && !isOneOf(mine, w.Approved.By)
-			if !w.NeedsApproval() && !theirs {
+			if !n.State.NeedsApproval(w) && !theirs {
 				continue
 			}
 			needs := waits(n.State, w)
@@ -434,7 +434,7 @@ func (o cloudOptions) approvalHints(s orchestrator.State, name, node string) str
 	var b strings.Builder
 	n := 0
 	for _, w := range s.WorkItems {
-		if w.NeedsApproval() {
+		if s.NeedsApproval(w) {
 			n++
 			fmt.Fprintf(&b, "%s waits for approval: %s\n", safetext.Field(w.ID), o.approveCommand(name, node, w.ID))
 		}

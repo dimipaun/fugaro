@@ -366,7 +366,8 @@ func (l stalledLaunch) Launch(ctx context.Context, spec Spec, runID string) (str
 // that cannot be taken back. The pull request is left where it is, and the
 // cycle that follows the release finds the same reading and lands it then.
 func (c *cycle) stalledLand(ctx context.Context, w WorkItem, read StalledReading) error {
-	if c.state.Holds(w.ID) {
+	if c.state.Holds(w.ID) || w.SplitFrom != "" {
+		// Only the landing step knows what a piece may touch.
 		return nil
 	}
 	err := c.tick.Stalled.Land.LandStalled(ctx, w, read.PRNumber, read.Head)

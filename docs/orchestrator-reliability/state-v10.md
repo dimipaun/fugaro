@@ -103,6 +103,25 @@ A refusal carries one of the `intent-…` words of `internal/identitywire/launch
 
 From version 10, `State.CanMove` also allows failed or blocked to review, review to queued, and blocked to done. `Phase.CanMoveTo` does not, so the report of a late run never reopens a stopped item.
 
+## A split
+
+One write files the 2 to 5 pieces and blocks the parent. A piece has the parent's repository, base, recipe, rigor, context and spec; only its title and brief are the judge's. They are quoted, and no run or review is told a person wrote them: a piece's run gets the parent's approved brief first, and its review reads that brief alone.
+
+Nothing is filed, and a person is asked, when the answer does not name 2 to 5 pieces with text, fewer runs are left than pieces, the item publishes or waits for a release, or the node has no room for all of them.
+
+| What happens | The parent |
+| --- | --- |
+| pieces run | `blocked`, and its note says so; nothing of its own starts |
+| every piece is done | `done`, so what depends on it starts, under its own approval |
+| a piece is blocked, or failed with no run left | `blocked`; its note names the piece, and a person is told |
+| a piece is cancelled | `blocked`; a person approves the parent again to run it whole, or cancels it |
+| it is edited, cancelled, loses its approval or is approved again | as for any item; a piece with no run is cancelled, and one with a run ends it, starts nothing more and lands only by hand |
+| it is paused | its pieces are held with it, and resume with it |
+
+- It cannot be approved again while a piece has a run. A piece of a split that ended cannot be approved at all.
+- The parent's pull request stays open. While the split stands the daemon neither pushes to it nor lands it, and the pieces start from the base.
+- A piece lands only when every file it changes, old names included, is inside the parent's `footprint`. That is the plan's globs, whatever the parent's own pull request changed. An unread or cut-short list is outside. Only a person's `land` passes it, and only a person may change the footprint while the split stands.
+
 ## How many runs an approval covers
 
 An approval stores the project's published `orchestrator_runs_per_task` in `runs_left`: 5 where it is unset or cannot be read. A later change of the setting does not reach it. The approval's own `attempts` stays 2, the first run and the one blind retry, whatever the limit: every reader takes only 2 there, and one that does not know the limit ignores `runs_left` and starts no more than those.
@@ -120,4 +139,5 @@ An approval stores the project's published `orchestrator_runs_per_task` in `runs
 - An edit, `clear_approval` and the end of the item set `runs_left` to 0, for its pieces too.
 - An item that waits for a run with none left is blocked once, with the count and what to do. A new approval starts a new count.
 - `work_item_inherit` is the daemon's alone. The piece must be new, in the parent's repository, recipe and rigor, and read and publish nothing more. It spends the parent's approval.
+- A piece takes runs only while its parent is split, so the pieces never start more together than the parent had left.
 - The credentials service counts nothing: it admits the run of an intent that is committed, and no intent is committed past the limit.
