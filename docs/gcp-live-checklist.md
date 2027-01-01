@@ -3588,6 +3588,10 @@ fugaro run "$TASK" --workflow <the sandbox's workflow> --ref master --json --pro
 
 ## Check 50: a Claude senior through a provider route, and whether its cache markers survive (installation fugaro only, never belong; run by you; **NOT PASSED**: the routed call is refused)
 
+### Run of 2027-01-01: not measured (`fugaro` 0.54.0; owner-run)
+
+No run launched: `edgeappinc/fugarosandbox`'s `fugaro.yaml` still said `job_profile`, renamed `job_shape` in 0.53.0. The restore passed. The `switch` row passed anyway: it took `fugaro validate`'s exit 1 for the refusal of a `routing:` key.
+
 ### Run of 2026-12-29: FAIL (`fugaro` 0.52.0; owner-run)
 
 **RUN 2026-12-29: FAIL.** Direct run `20261229-153850-c38a` (3 reviewer calls, `cache_read` 77865). Routed run `20261229-154228-9222`: the credentials service answered its one reviewer call 403 `provider_not_allowed`: `model anthropic/claude-sonnet-5.5 is not pinned for the project's model allow-list` (the list holds `claude-sonnet-5-5`). The script passed `routed-run` on the line's `route` field (#7350). No number was recorded.
