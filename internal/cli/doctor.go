@@ -491,13 +491,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	if names, err := localcfg.KnownProjects(os.Getenv); err == nil && len(names) == 0 && !namesGCP {
 		o.Checks = append(o.Checks, doctorCheck{ID: "installation", OK: false,
 			Problem: "no Fugaro installation is configured",
-<<<<<<< eb06d414ea
-			Fix:     "run fugaro setup, or fugaro login with the link an admin sent you"})
-||||||| b37e84d50f
-			Fix:     "run fugaro setup"})
-=======
-			Fix:     "run fugaro project join <gcp-project>, or fugaro setup for a new project"})
->>>>>>> 5a9cae4bb141e6c5ca42289bcd869a3902f49c05
+			Fix:     "run fugaro login with the link an admin sent you, or with gcloud: fugaro project join <gcp-project>, or fugaro setup for a new one"})
 		o.OK = !checksFail(o.Checks, strict)
 		return emitDoctor(cmd, o, asJSON, view)
 	}

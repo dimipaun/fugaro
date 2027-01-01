@@ -1,12 +1,11 @@
 # Teammates: no setup
 
-<<<<<<< eb06d414ea
 ## Sign in (**per computer**)
 
 An operator or a viewer needs the CLI, a browser and a Google account: no gcloud, no Google Cloud access, no `fugaro setup`.
 
-1. An admin runs `fugaro invite <email> --role operator`, or `--role viewer`, and sends the link it prints.
-2. The person runs `fugaro login "<link>"` at their own terminal and signs in with Google in the browser.
+1. An admin runs `fugaro invite <email> --role operator`, or `--role viewer`, and sends the link it prints. For a person who already has the role, `fugaro user onboarding-instructions <email>` prints every step to send, with a new link.
+2. The person runs `fugaro login "<link>"` at their own terminal and signs in with Google in the browser. It also installs the Claude Code plugin.
 
 The link works for that address only, for 7 days, on one computer and one phone. The session ends after 30 days without use, or with `fugaro logout`; plain `fugaro login` then signs in again. For another computer, ask for a new link. `fugaro doctor` says who is signed in. An admin keeps gcloud, for `fugaro setup` and `fugaro update`.
 
@@ -19,26 +18,21 @@ Only a Google account can sign in. **These still need gcloud** (`gcloud auth app
 
 ## No local config
 
-A launcher or an operator in a checkout of an onboarded repository can run `fugaro run`, `fugaro runs ls`, `fugaro diagnose`, `fugaro logs` and `fugaro watch` on a fresh machine with no local config and no `fugaro setup`. So can `fugaro accounts add`, `fugaro accounts pool add` and `fugaro accounts pool rm` without `--shared`: `fugaro accounts add <name> --claude` stores your own Claude token. Design: [shared-config/spec.md](../shared-config/spec.md).
-||||||| b37e84d50f
-A launcher or an operator in a checkout of an onboarded repository can run `fugaro run`, `fugaro runs ls`, `fugaro diagnose`, `fugaro logs` and `fugaro watch` on a fresh machine with no local config and no `fugaro setup`. So can `fugaro accounts add`, `fugaro accounts pool add` and `fugaro accounts pool rm` without `--shared`: `fugaro accounts add <name> --claude` stores your own Claude token. Design: [shared-config/spec.md](../shared-config/spec.md).
-=======
-Admin: after you grant a teammate the operator or admin role at project scope, run `fugaro update`, then `fugaro user onboarding-instructions <email>` and send them what it prints.
-
 A launcher or an operator who joined the project (`fugaro project join <gcp-project>`), or is in a checkout of an onboarded repository, can run `fugaro run`, `fugaro runs ls`, `fugaro diagnose`, `fugaro logs` and `fugaro watch` on a fresh machine with no local config and no `fugaro setup`. So can `fugaro accounts add`, `fugaro accounts pool add` and `fugaro accounts pool rm` without `--shared`: `fugaro accounts add <name> --claude` stores your own Claude token. Design: [shared-config/spec.md](../shared-config/spec.md).
 
 ## Join a project (**per installation**, on each machine)
+
+This is for an admin, or anyone else with a gcloud login and access to the project. A person who ran `fugaro login` needs no join.
 
 ```bash
 fugaro project join <gcp-project>
 ```
 
-It reads the project's name and published config, saves the name and the GCP project on this machine, and changes nothing in the cloud. It then sets this machine up: the Claude Code plugin and, for an operator or an admin, the login unit of your orchestrator, whose daemon starts what you queue in every joined project. If that part fails the join stands, and `fugaro update` finishes it. A Linux login with no systemd user session gets no unit: `fugaro orchestrator run` drives the queue there. After it, those commands work from any directory. With no access, it says to ask an admin to run `fugaro update`.
+It reads the project's name and published config, saves the name and the GCP project on this machine, and changes nothing in the cloud. It then sets this machine up: the Claude Code plugin and, for an operator or an admin, the login unit of your orchestrator, whose daemon starts what you queue in every joined project. If that part fails the join stands, and `fugaro update` finishes it. A Linux login with no systemd user session gets no unit: `fugaro orchestrator run` drives the queue there. After it, those commands work from any directory. With no access, it says to ask an admin for a sign-in link.
 
 The first project here becomes the default. If you already had one project, that one stays the default: pass `--project <name>`, or run `fugaro project use <name>`. With a second project here, a coding agent's session outside a checkout needs `--project`. A coding agent's session cannot join.
 
-`fugaro project leave <name>` undoes the join on this machine: the join, the default if it names that project, its caches, and its entry among the projects your Google login goes to. Your role and stored token stay in the project. It refuses a project with a local config here, and a coding agent's session.
->>>>>>> 5a9cae4bb141e6c5ca42289bcd869a3902f49c05
+`fugaro project leave <name>` undoes the join or the sign-in on this machine: the session, the config `fugaro login` wrote (a backup stays), the join, the default if it names that project, its caches, and its entry among the projects your Google login goes to. Your role and stored token stay in the project. It refuses a project set up here, and a coding agent's session.
 
 ## The shared file (**per installation**)
 
@@ -50,13 +44,7 @@ It is `fugaro/config.yaml` in `gs://fugaro-runs-<gcp-project>`. It holds the pro
 
 The checkout's `fugaro.yaml` carries `gcp_project: <id>` next to `project:`. It is the trust anchor: the GCP project is never guessed. In a checkout of a project you have not joined, a command without the line refuses and says which line to add, and `fugaro project repos add <owner/name>`, run in the checkout, writes it.
 
-<<<<<<< eb06d414ea
-The first project your machine sends your gcloud login to needs nothing more. A project a sign-in link added here is not one you named, and a checkout whose `fugaro.yaml` has only `project:` does not use it: add the `gcp_project:` line. For another one, name it once, in its checkout: `fugaro runs ls --gcp-project <gcp-project>`. Until then, commands that send that login there refuse and print that line.
-||||||| b37e84d50f
-The first project your machine sends your Google login to needs nothing more. For another one, name it once, in its checkout: `fugaro runs ls --gcp-project <gcp-project>`. Until then, commands that send your login there refuse and print that line.
-=======
-The first project your machine sends your Google login to needs nothing more. For another one, join it, or name it once in its checkout: `fugaro runs ls --gcp-project <gcp-project>`. Until then, commands that send your login there refuse and print that line.
->>>>>>> 5a9cae4bb141e6c5ca42289bcd869a3902f49c05
+The first project your machine sends your gcloud login to needs nothing more. A project a sign-in link added here is not one you named, and a checkout whose `fugaro.yaml` has only `project:` does not use it: add the `gcp_project:` line. For another one, join it, or name it once in its checkout: `fugaro runs ls --gcp-project <gcp-project>`. Until then, commands that send that login there refuse and print that line.
 
 ## A local config on another machine (**per installation**)
 
