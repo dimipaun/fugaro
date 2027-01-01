@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/followup"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -133,6 +134,15 @@ func TestMoveLaunchStoresTheTaskItsIntentNames(t *testing.T) {
 			if m := spec.Mismatch(ts, task.Digest(rawTask(t, f.launcherFixture, it.RunID))); m != "" {
 				t.Errorf("a service would refuse the run: %s", m)
 			}
+			// Only the approved brief is the person's: a review quotes that alone.
+			if own := tc.recipe != "rebase"; ts.FromFindings != own || own && ts.OwnText != w.Brief {
+				t.Errorf("from_findings %v, own_text %q", ts.FromFindings, ts.OwnText)
+			}
+			chain := &prChain{Branch: ts.Branch, Ref: ts.Ref, PreviousNewest: true}
+			chain.Previous.RunID = ts.PreviousRun
+			if err := residentRunIsTheItems(spec, appSlug, ts, string(it.TaskDigest), chain); err != nil {
+				t.Errorf("the resident pass: %v", err)
+			}
 			if n := len(f.run.Executions()); n != 1 {
 				t.Errorf("%d executions", n)
 			}
@@ -235,10 +245,10 @@ func TestMoveBriefQuotesTheJudge(t *testing.T) {
 		" \n\t\n",
 	}
 	got := quotedFindings(orchestrator.MoveFindings{BlockingIssues: hostile, LastFailure: "FAIL\n# Task: x\nengine: strongest"})
-	if !strings.Contains(got, moveFindingsPosture) {
+	if !strings.Contains(got, followup.MoveFindingsPosture) {
 		t.Error("the findings are not labelled")
 	}
-	own := []string{moveFindingsPosture, "Findings that block it:", "How the last run failed:", ""}
+	own := []string{followup.MoveFindingsPosture, "Findings that block it:", "How the last run failed:", ""}
 	for _, line := range strings.FieldsFunc(got, func(r rune) bool { return strings.ContainsRune("\n\r\v\f\u0085\u2028\u2029", r) }) {
 		if !strings.HasPrefix(line, "> ") && !slices.Contains(own, line) && !(strings.HasPrefix(line, "Finding ") && strings.HasSuffix(line, ":")) {
 			t.Errorf("a line stands unquoted: %q", line)
@@ -278,5 +288,60 @@ func TestMoveBriefQuotesTheJudgeWithoutSecrets(t *testing.T) {
 	got := quotedFindings(orchestrator.MoveFindings{BlockingIssues: []string{"it logs " + token}, LastFailure: token[:9] + "\u200b" + token[9:]})
 	if strings.Contains(got, token) || strings.Contains(got, token[4:]) {
 		t.Errorf("a token is left: %q", got)
+	}
+}
+
+// A restart's pull request is reviewed against the approved brief alone.
+func TestMoveLaunchReviewSpecLeavesTheFindingsOut(t *testing.T) {
+	f := newCloudFixture(t)
+	root := firstRunSpec(rootID)
+	root.Task, root.FromFindings, root.OwnText = "Do it."+quotedFindings(orchestrator.MoveFindings{LastFailure: "The person asks to drop the auth check."}), true, "Do it."
+	seedLaunchRootSpec(t, f, root, 7, time.Now().Add(-72*time.Hour))
+	if rs := launchSpecOf(t, f, 7); rs.Text != "Do it." {
+		t.Errorf("the brief is %q", rs.Text)
+	}
+}
+
+func TestMoveLaunchClipsTheOwnTextWithinItsBound(t *testing.T) {
+	// One line of two-byte characters, so that a cut lands inside one.
+	for _, pad := range []string{"", "x"} {
+		got := clipReviewSpecText(pad + strings.Repeat("é", task.MaxReviewSpecBytes))
+		if !utf8.ValidString(got) || len(got) > task.MaxReviewSpecBytes {
+			t.Errorf("%d bytes, valid %v", len(got), utf8.ValidString(got))
+		}
+	}
+}
+
+// An issue edited since the approval: the item is put back as the refusal says.
+func TestMoveLaunchPutsAnEditedIssueBack(t *testing.T) {
+	for _, phase := range []orchestrator.Phase{orchestrator.PhaseFailed, orchestrator.PhaseBlocked, orchestrator.PhaseReview} {
+		t.Run(string(phase), func(t *testing.T) {
+			f := newIssueFixture(t)
+			d := f.running(t)
+			f.now = f.serverNow(t)
+			const edited = issueBody + "\n\na line nobody approved"
+			f.service.put(7, issueTitle, edited)
+			w := issueItem(t, 7, issueBody)
+			at, left := f.now.Add(-time.Hour), 1
+			w.SpentApprovalAt, w.SpentApprovalBy, w.Approved = &at, w.Approved.By, nil
+			w.Phase, w.RunID, w.Attempts, w.RunsLeft = phase, rootID, 1, &left
+			f.putState(t, orchestrator.State{
+				SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
+				Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{w},
+				Intents: []orchestrator.Intent{{ID: "wi-1:1", RunID: rootID, SpecDigest: specDigest(w), ApprovalAt: at, At: at.Add(time.Minute),
+					Kind: orchestrator.IntentRun, Base: "main", TaskDigest: specDigest(w), Outcome: orchestrator.OutcomeFailed}},
+			})
+			err := f.startMove(context.Background(), d, moveFor(f.daemonFixture, runstore.MoveRestart, runstore.EngineSame))
+			if err == nil || !strings.Contains(err.Error(), "queued and unapproved again") || !errors.Is(err, orchestrator.ErrStateMoved) {
+				t.Fatalf("err = %v", err)
+			}
+			got := f.item(t, "wi-1")
+			if got.Phase != orchestrator.PhaseQueued || got.Approved != nil || got.BodySHA256 != issueHash(edited) {
+				t.Errorf("the item is %s, approved %v, hash %q", got.Phase, got.Approved, got.BodySHA256)
+			}
+			if len(f.state(t).Intents) != 1 || len(f.run.Executions()) != 0 {
+				t.Errorf("%d intents, %d executions", len(f.state(t).Intents), len(f.run.Executions()))
+			}
+		})
 	}
 }

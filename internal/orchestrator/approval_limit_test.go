@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -528,4 +529,96 @@ func TestApprovalLimitWaitsForTheLaddersLastRun(t *testing.T) {
 	h, _ = ladderTick(t, s, now)
 	h.tick.Ladder.Enabled = func() (bool, error) { return false, nil }
 	phase(orchestrator.PhaseBlocked, "the ladder is off")
+}
+
+// The ladder itself starts the last run: what it read before that run says
+// nothing about it.
+func TestApprovalLimitWaitsForARunTheLadderStarts(t *testing.T) {
+	now := kindNow.Add(time.Minute)
+	s := mustDeclare(t, limitedState(t, 10, 3), "wi-1", orchestrator.IntentRun)
+	s = mustDeclare(t, s, "wi-1", orchestrator.IntentRun)
+	h, l := ladderTick(t, s, now, "20261108-120000-aaaa")
+	l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
+	h.step()
+	if w := h.state().WorkItems[0]; len(l.launched) != 1 || *w.RunsLeft != 0 {
+		t.Fatalf("the ladder launched %d, %d runs left", len(l.launched), *w.RunsLeft)
+	}
+	running := reading(rigor.Pro, time.Hour, headA)
+	running.Running = l.launched[0].RunID
+	l.reads["wi-1"] = running
+	for range 2 {
+		h.step()
+		if w := h.state().WorkItems[0]; w.Phase != orchestrator.PhaseFailed {
+			t.Fatalf("the item is %s (%s) while its run goes", w.Phase, w.Note)
+		}
+	}
+}
+
+// An item waits a day for a ladder run nobody can read, and then a person is
+// told, once.
+func TestApprovalLimitStopsWaitingForAnUnreadRun(t *testing.T) {
+	start := kindNow.Add(time.Minute)
+	for name, unread := range map[string]func(*orchestrator.State, *ladderStub){
+		"every read fails": func(_ *orchestrator.State, l *ladderStub) { l.readErr = errors.New("no answer") },
+		"its question is resolved": func(s *orchestrator.State, l *ladderStub) {
+			l.reads["wi-1"] = orchestrator.LadderReading{}
+			at := start.Add(-time.Hour)
+			s.Decisions = append(s.Decisions, orchestrator.Decision{ID: "wi-1-escalation", Question: "The ladder cannot read it.",
+				WaitingOn: orchestrator.OnPerson, At: at, ResolvedAt: &at, Answer: "I saw it.", By: orchestrator.Person})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := mustDeclare(t, limitedState(t, 10, 2), "wi-1", orchestrator.IntentRun)
+			s = mustDeclare(t, s, "wi-1", orchestrator.IntentRun)
+			s.WorkItems[0].RunsLeft = new(int)
+			s.WorkItems[0].Escalation = rebased(start, headA, 1)
+			l := &ladderStub{t: t, reads: map[string]orchestrator.LadderReading{}}
+			unread(&s, l)
+			h, _ := ladderTick(t, s, start)
+			h.tick.Ladder = l.seams(escalation.DefaultThresholds())
+			for _, hours := range []int{0, 12, 23} {
+				h.tick.Now = clockAt(start.Add(time.Duration(hours) * time.Hour))
+				h.step()
+				if w := h.state().WorkItems[0]; w.Phase != orchestrator.PhaseFailed {
+					t.Fatalf("after %dh the item is %s (%s)", hours, w.Phase, w.Note)
+				}
+			}
+			for _, hours := range []int{24, 25, 50} {
+				h.tick.Now = clockAt(start.Add(time.Duration(hours) * time.Hour))
+				h.step()
+				if w := h.state().WorkItems[0]; w.Phase != orchestrator.PhaseBlocked {
+					t.Fatalf("after %dh the item is %s", hours, w.Phase)
+				}
+			}
+			told := 0
+			for _, n := range h.sink.got {
+				if n.Kind == orchestrator.NotifyRunsSpent {
+					told++
+				}
+			}
+			if told != 1 {
+				t.Errorf("a person was told %d times: %+v", told, h.sink.got)
+			}
+		})
+	}
+}
+
+// A run that reads as going is waited for however long it goes.
+func TestApprovalLimitWaitsOnForARunItCanRead(t *testing.T) {
+	start := kindNow.Add(time.Minute)
+	s := mustDeclare(t, limitedState(t, 10, 2), "wi-1", orchestrator.IntentRun)
+	s = mustDeclare(t, s, "wi-1", orchestrator.IntentRun)
+	s.WorkItems[0].RunsLeft = new(int)
+	s.WorkItems[0].Escalation = rebased(start, headA, 1)
+	h, l := ladderTick(t, s, start)
+	running := reading(rigor.Pro, time.Hour, headA)
+	running.Running = pieceRunA
+	l.reads["wi-1"] = running
+	for hours := 0; hours < 40; hours += 10 {
+		h.tick.Now = clockAt(start.Add(time.Duration(hours) * time.Hour))
+		h.step()
+		if w := h.state().WorkItems[0]; w.Phase != orchestrator.PhaseFailed {
+			t.Fatalf("after %dh the item is %s (%s)", hours, w.Phase, w.Note)
+		}
+	}
 }
