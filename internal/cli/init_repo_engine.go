@@ -702,6 +702,11 @@ func repoPolicyHoldCause(lc *localcfg.Config, err error) string {
 	return ""
 }
 
+// nothingAppliedError is a state that was read and holds no applied installation.
+type nothingAppliedError struct{ error }
+
+func (e nothingAppliedError) Unwrap() error { return e.error }
+
 // installationOutputs reads the installation root's outputs from its
 // state, which is the repository root's input. It runs in a workdir of its
 // own, leaving the installation's workdir as it is.
@@ -728,7 +733,7 @@ func (r *initRun) installationOutputs(ctx context.Context, lc *localcfg.Config, 
 		return infra.InstallationOutputs{}, remote(err)
 	}
 	if !st.Managed() {
-		return infra.InstallationOutputs{}, userErr("the installation's state in gs://%s manages nothing (the installation was forgotten, by fugaro update --forget): run fugaro setup first", stateBucket)
+		return infra.InstallationOutputs{}, nothingAppliedError{userErr("the installation's state in gs://%s manages nothing (the installation was forgotten, by fugaro update --forget): run fugaro setup first", stateBucket)}
 	}
 	raw, err := t.Output(ctx)
 	if err != nil {
@@ -737,7 +742,7 @@ func (r *initRun) installationOutputs(ctx context.Context, lc *localcfg.Config, 
 	outs, err := infra.DecodeOutputs(raw)
 	switch {
 	case errors.Is(err, infra.ErrNoOutputs):
-		return infra.InstallationOutputs{}, userErr("the installation's state in gs://%s has no outputs: run fugaro setup first", stateBucket)
+		return infra.InstallationOutputs{}, nothingAppliedError{userErr("the installation's state in gs://%s has no outputs: run fugaro setup first", stateBucket)}
 	case err != nil:
 		return infra.InstallationOutputs{}, remote(err)
 	}

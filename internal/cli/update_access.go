@@ -329,18 +329,30 @@ func (e *initEngine) installedOutputs(ctx context.Context) (infra.InstallationOu
 	return e.r.installationOutputs(ctx, e.lc, e.bin, spec.StateBucket)
 }
 
-// refuseNewAdminsNotPeople refuses `fugaro update --admin` with a group, a domain or a
-// service account that is no admin of the installation yet (#7671). Only the applied
-// state says who is one: this machine's config may name anybody, and the grants node
-// holds people alone.
+// refuseNewAdminsNotPeople refuses --admin with a group, a domain or a service account
+// that is no admin of the installation yet (#7671), on `fugaro update` and on a `fugaro
+// setup` over an installation that is there. Only the applied state says who is one:
+// this machine's config may name anybody, and the grants node holds people alone.
 func (e *initEngine) refuseNewAdminsNotPeople(ctx context.Context) error {
+	switch door := e.r.o.doorName(); {
+	case len(legacyMembers(e.r.o.admins)) == 0, door != updateDoor.name && door != setupDoor.name, door == setupDoor.name && e.firstSetup(ctx):
+		return nil
+	}
+	return e.refuseAddedAdmins(ctx)
+}
+
+// refuseAddedAdmins is that refusal where the installation is known to be there.
+func (e *initEngine) refuseAddedAdmins(ctx context.Context) error {
 	named := legacyMembers(e.r.o.admins)
-	if e.r.o.doorName() != updateDoor.name || len(named) == 0 {
+	if len(named) == 0 {
 		return nil
 	}
 	outs, err := e.installedOutputs(ctx)
 	if err == nil && outs.Operators == nil { // an output this installation does not have
-		err = errors.New("its outputs list none")
+		err = nothingAppliedError{errors.New("its outputs list none")}
+	}
+	if e.r.o.doorName() == setupDoor.name && errors.As(err, new(nothingAppliedError)) {
+		return nil
 	}
 	if err != nil {
 		cause, _, _ := strings.Cut(err.Error(), "\n")
@@ -353,6 +365,24 @@ func (e *initEngine) refuseNewAdminsNotPeople(ctx context.Context) error {
 		return userErr(accessAdminNotAPerson, spelledApart(added))
 	}
 	return nil
+}
+
+// firstSetup is whether this setup creates the installation, or resumes one whose first
+// apply never finished: only after that apply is a project marked managed. With no local
+// config it is newMachineConfig that finds out, before it writes one.
+func (e *initEngine) firstSetup(ctx context.Context) bool {
+	if e.old == nil {
+		return true
+	}
+	if g := readUpdateGate(e, e.r); e.lc.SetupPending != "" && g.readErr == nil && !g.managed {
+		return true
+	}
+	if e.c == nil {
+		return false
+	}
+	// A read that fails is reported by the read of the outputs after it.
+	there, err := e.r.installationExists(ctx, e.c, e.spec)
+	return err == nil && !there
 }
 
 // spelledApart lists members as "group eng@example.com": an error's redaction reads

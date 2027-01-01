@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -2755,7 +2756,14 @@ func TestUpdatePolicyRefusalKeepsPersonalGrants(t *testing.T) {
 // TestUpdateAdminAddsPeopleOnly: --admin takes a group or a service account the
 // installation already has as an admin, and no new one, whatever this machine's own list
 // says. A refused run applies nothing and writes no role.
-func TestUpdateAdminAddsPeopleOnly(t *testing.T) {
+func TestUpdateAdminAddsPeopleOnly(t *testing.T) { adminAddsPeopleOnly(t, "update") }
+
+// TestSetupAdminAddsPeopleOnly: setup over an installation that is there holds --admin
+// to the same rule.
+func TestSetupAdminAddsPeopleOnly(t *testing.T) { adminAddsPeopleOnly(t, "setup") }
+
+func adminAddsPeopleOnly(t *testing.T, door string) {
+	t.Helper()
 	const root, person = "user:root@example.com", "user:new@example.com"
 	const held, heldSA = "group:eng@example.com", "serviceAccount:ci@proj-1234.iam.gserviceaccount.com"
 	const group, sa, operator = "group:new@example.com", "serviceAccount:new@proj-1234.iam.gserviceaccount.com", "group:ops@example.com"
@@ -2778,12 +2786,13 @@ func TestUpdateAdminAddsPeopleOnly(t *testing.T) {
 			r, db := accessRig(t, []string{root, operator}, append(slices.Clone(admins), group, sa), append(slices.Clone(admins), operator), admins)
 			db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(root, accesslib.RoleAdmin)))
 			happyInstallation(t, r)
+			r.installationState(t)
 			if tc.unread {
 				r.script["output"] = map[string]any{"exit": 1, "stderr": "no outputs"}
 				r.save(t)
 			}
 			fakeTerminal(t)
-			args := []string{"update"}
+			args := []string{door}
 			for _, m := range tc.named {
 				args = append(args, "--admin", m)
 			}
@@ -2806,5 +2815,76 @@ func TestUpdateAdminAddsPeopleOnly(t *testing.T) {
 				t.Errorf("the refused run applied %d times and left the roles %v", len(r.ran(t, "apply")), got)
 			}
 		})
+	}
+}
+
+// TestSetupAdminTakesAGroupWhereNothingWasApplied: a setup refuses a new group only
+// where the state holds an installation with its admins.
+func TestSetupAdminTakesAGroupWhereNothingWasApplied(t *testing.T) {
+	const root, group = "user:root@example.com", "group:new@example.com"
+	for name, tc := range map[string]struct {
+		set     func(t *testing.T, r *initRig, e *initEngine)
+		refused bool
+	}{
+		"an installation that is there":     {func(*testing.T, *initRig, *initEngine) {}, true},
+		"a stale mark on a managed one":     {func(_ *testing.T, _ *initRig, e *initEngine) { e.lc.SetupPending = "installation" }, true},
+		"--create-project on a managed one": {func(_ *testing.T, _ *initRig, e *initEngine) { e.r.o.createProject = true }, true},
+		"--create-project on an unmarked one": {func(t *testing.T, r *initRig, e *initEngine) {
+			r.unmarkedInstallation(t)
+			e.r.o.createProject = true
+		}, true},
+		"no local config": {func(_ *testing.T, _ *initRig, e *initEngine) { e.old = nil }, false},
+		"a first apply that never finished": {func(t *testing.T, r *initRig, e *initEngine) {
+			r.unmarkedInstallation(t)
+			e.lc.SetupPending = "installation"
+		}, false},
+		"no state bucket": {func(_ *testing.T, r *initRig, _ *initEngine) { r.gcs.RemoveBucket(initStateBucket) }, false},
+		"a state that manages nothing": {func(t *testing.T, r *initRig, _ *initEngine) {
+			r.script["show -json"] = map[string]any{"stdout": `{"format_version":"1.0"}`}
+			r.save(t)
+		}, false},
+		"no outputs": {func(t *testing.T, r *initRig, _ *initEngine) {
+			r.script["output"] = map[string]any{"stdout": `{}`}
+			r.save(t)
+		}, false},
+		"no admins output": {func(t *testing.T, r *initRig, _ *initEngine) {
+			r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"operators": nil})}
+			r.save(t)
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := accessRig(t, []string{root}, []string{root}, []string{root}, []string{root})
+			r.installationState(t)
+			e := rigEngine(t, r, &initOptions{door: setupDoor.name, admins: []string{root, group}, adminsChanged: true})
+			e.old = []byte("name: " + initProjectName + "\n")
+			tc.set(t, r, e)
+			if err := e.refuseNewAdminsNotPeople(t.Context()); (err != nil) != tc.refused {
+				t.Errorf("err = %v, want a refusal: %v", err, tc.refused)
+			}
+		})
+	}
+}
+
+// TestSetupWithNoLocalConfigRecordsNoNewAdminGroup: the run that writes a new machine's
+// config from an installation that is there refuses a new group before it writes one.
+func TestSetupWithNoLocalConfigRecordsNoNewAdminGroup(t *testing.T) {
+	const held, group = "group:eng@example.com", "group:new@example.com"
+	for named, refused := range map[string]bool{held: false, group: true} {
+		r := newInitRig(t)
+		r.installationState(t)
+		r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"operators": []string{held}})}
+		r.script["show -json"] = map[string]any{"stdout": userStateJSON}
+		r.save(t)
+		e := newMachineEngine(t, r, &initOptions{door: setupDoor.name, yes: true, admins: []string{named}, adminsChanged: true})
+		e.lc.Terraform.Admins = []string{named}
+		e.r.w = io.Discard
+		res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}, e.options())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, statErr := os.Stat(e.path)
+		if (res.Failed != nil) != refused || (statErr != nil) != refused {
+			t.Errorf("%s: failed %+v, config: %v, want a refusal: %v", named, res.Failed, statErr, refused)
+		}
 	}
 }

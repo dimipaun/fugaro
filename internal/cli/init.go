@@ -483,10 +483,10 @@ func budgetFlagHelp(d convergeDoor) string {
 	return help + ". On an installation that is already there, the amount replaces the one the creation fact records — the run prints the figure it recorded and the one it records afterwards, and --budget-currency defaults to the currency that fact records. An installation that is not managed is refused: `fugaro managed flag`, run by its owner at their own terminal, is the command that flags it"
 }
 
-// adminFlagPeople is what only `fugaro update` holds --admin to.
+// adminFlagPeople is who --admin may add to an installation that is there.
 func adminFlagPeople(d convergeDoor) string {
 	if d.name != updateDoor.name {
-		return ""
+		return "; on an existing installation a new admin must be a person, user:<email>"
 	}
 	return "; a new admin must be a person, user:<email>"
 }
