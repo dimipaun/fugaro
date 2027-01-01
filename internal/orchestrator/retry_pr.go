@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -28,7 +29,8 @@ func attemptToContinue(s State, itemID string, digest Digest) (Intent, bool) {
 // that it starts as a follow-up there. The attempt stays a fresh one when none
 // was left or it is closed. merged reports a retry whose pull request merged:
 // its item is done. A person who approved the item again after that asked for
-// another run, so that one starts fresh.
+// another run, so that one starts fresh, as it does where the record names a
+// pull request that is not the item's.
 //
 // A pull request that could not be read answers ErrFollowUpBusy before anything
 // is committed: the item stays as it is and the next cycle asks again.
@@ -53,6 +55,17 @@ func (c *cycle) continuePR(ctx context.Context, a Action) (_ Action, merged bool
 		for _, r := range reports {
 			if r.RunID == it.RunID {
 				pr = r.PRNumber
+			}
+		}
+		if pr > 0 && c.tick.Merge.Set() {
+			err := c.ownPR(ctx, c.state, w, it.RunID, pr)
+			if other := (*otherPR)(nil); errors.As(err, &other) {
+				if a.Kind == ActionLaunch {
+					return a, false, nil
+				}
+				return a, false, fmt.Errorf("%w: %w Approve the item again to start over", ErrFollowUpBusy, other)
+			} else if err != nil {
+				return busy(err)
 			}
 		}
 	}

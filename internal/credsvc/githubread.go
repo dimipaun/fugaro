@@ -144,6 +144,9 @@ type GitHubReadResponse struct {
 	Token      string    `json:"token"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	Repository string    `json:"repository"`
+	// AppSlug is the App's name, for the orchestrator alone: it tells Fugaro's own
+	// pull requests by it. Empty where GitHub did not answer.
+	AppSlug string `json:"app_slug,omitempty"`
 }
 
 // The GitHub read mint's own refusals. They are sentinels so a test and a reader
@@ -515,7 +518,16 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		})
 		return
 	}
-	s.answerGitHubRead(ctx, w, path, caller, br.slug, GitHubReadResponse{Token: token, ExpiresAt: expires, Repository: req.Repository})
+	slug := ""
+	if orchestrator && !actions {
+		// A name that cannot be read costs the caller the name, never the token.
+		slugCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if slug, err = github.AppSlug(slugCtx, opts); err != nil {
+			s.log.Warn("credsvc: the GitHub App's name could not be read", "repository", br.slug)
+		}
+	}
+	s.answerGitHubRead(ctx, w, path, caller, br.slug, GitHubReadResponse{Token: token, ExpiresAt: expires, Repository: req.Repository, AppSlug: slug})
 }
 
 // grantRefused reports a 4xx that asking for less may cure: not a rejected

@@ -112,6 +112,7 @@ func newHarness(t *testing.T, s orchestrator.State, now time.Time, runs ...strin
 		Caps:     o6Caps(),
 		Now:      clockAt(now),
 		Notifier: h.sink,
+		Land:     orchestrator.LandSeams{Host: ownHost{&landHost{}, h, 0}},
 	}
 	return h
 }

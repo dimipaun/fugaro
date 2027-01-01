@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
@@ -41,6 +42,15 @@ func TestOrchestratorGitHubReadIsNarrowAndAudited(t *testing.T) {
 	}
 	if want := github.OrchestratorReadTokenPermissions(); !maps.Equal(sent.Permissions, want) {
 		t.Errorf("the orchestrator's mint asked for %v, want %v", sent.Permissions, want)
+	}
+	// It tells Fugaro's own pull requests by the App's name; a person's read needs none.
+	var ans GitHubReadResponse
+	if err := json.Unmarshal(body, &ans); err != nil || ans.AppSlug != ghAppSlug {
+		t.Errorf("the answer names the App %q, %v", ans.AppSlug, err)
+	}
+	other, _ := githubReadSvcWith(t, orchestratorAdmitted(t), testPersonAccount)
+	if _, body := other.readGitHub(t, testRepoPath, testAppID, testPersonAccount); strings.Contains(string(body), "app_slug") {
+		t.Errorf("a person's answer is %s", body)
 	}
 	lines := auditLines(t, s.audit)
 	if len(lines) != 1 || lines[0]["caller"] != testOrchestratorSA || lines[0]["purpose"] != PurposeGitHubRead || lines[0]["status"] != StatusOK {
