@@ -30919,12 +30919,11 @@ date -u
 **Restore.** The App unsuspended. Then:
 
 ```bash
-fugaro orchestrator state --json --project fugaro | jq '{base_rev: .rev, ops: [{op: "work_item_cancel", cancel: {id: "check1620-cutb", reason: "check done"}}]}' | fugaro orchestrator patch -f - --project fugaro
 for n in $(gh pr list --repo dimipaun/fugarosandbox2 --state open --label spec:check1620 --json number --jq '.[].number'); do gh pr close "$n" --repo dimipaun/fugarosandbox2 --delete-branch; done
 for n in $(gh pr list --repo dimipaun/fugarosandbox --state open --label spec:check1620 --json number --jq '.[].number'); do gh pr close "$n" --repo dimipaun/fugarosandbox --delete-branch; done
 ```
 
-Decline the Bitbucket pull request of `check1620-cutb`, if one is open, and delete its branch. A cancel refused because the item is still running: run it again after the run ends. Then put the test command back:
+Decline the Bitbucket pull request of `check1620-cutb`, if one is open, and delete its branch: the daemon then settles the item, which `work_item_cancel` refuses while it waits in review. Then put the test command back:
 
 ```bash
 cd /Users/dimi/git.lattica/fugarosandbox && git switch master && git pull --ff-only
