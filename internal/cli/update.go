@@ -175,27 +175,32 @@ var machineOnlyFlags = map[string]bool{
 	"project": true, "config": true, "json": true, "verbose": true,
 }
 
+// machineOnlyRun is whether cmd asks for nothing the machine-only path leaves out.
+func machineOnlyRun(cmd *cobra.Command) bool {
+	allowed := true
+	cmd.Flags().Visit(func(f *pflag.Flag) { allowed = allowed && machineOnlyFlags[f.Name] })
+	return allowed && refuseHTTP2Debug(os.Getenv) == nil
+}
+
 // runUpdateMachineOnly is `fugaro update` for a caller known to be unable to
 // converge (D5303): this machine's plugin and installed login unit, and no cloud
 // write. done is false whenever that is not known, so an owner's update is never
 // skipped.
 func runUpdateMachineOnly(r *initRun) (done bool, err error) {
 	cmd, o := r.cmd, r.o
-	allowed := true
-	cmd.Flags().Visit(func(f *pflag.Flag) { allowed = allowed && machineOnlyFlags[f.Name] })
-	if !allowed || refuseHTTP2Debug(os.Getenv) != nil {
+	if !machineOnlyRun(cmd) {
 		return false, nil
 	}
 	ctx := cmd.Context()
 	co, err := resolveCheckout(ctx, "")
 	if err != nil {
-		return false, nil // the run refuses it in its own words
+		return o.onSession != nil, err // the converge refuses it in its own words
 	}
 	cloud := o.cloud
 	cloud.sharedOK = true
 	sel, lc, err := selectWith(ctx, cloud, co, false, "")
 	if err != nil || lc == nil {
-		return false, nil
+		return o.onSession != nil, err
 	}
 	// The door's fence reads a local config only.
 	if sel.From == "shared config" {
@@ -207,8 +212,10 @@ func runUpdateMachineOnly(r *initRun) (done bool, err error) {
 	if err := r.refuseOldPublishedNames(ctx, lc); err != nil {
 		return true, err
 	}
-	who := callerRole(ctx, lc)
-	if who.Converges {
+	var who callerRoleAnswer
+	if o.onSession != nil {
+		who = *o.onSession
+	} else if who = callerRole(ctx, lc); who.Converges {
 		return false, nil
 	}
 	o.machineOnly = true

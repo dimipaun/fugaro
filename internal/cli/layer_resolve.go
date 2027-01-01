@@ -15,7 +15,9 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/personsession"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/runner"
 )
@@ -72,8 +74,10 @@ func layerProblemOf(ps []config.Problem) (config.Problem, bool) {
 }
 
 // layerUnreadCause is why a read of gcp's runs bucket failed and what to do.
-func layerUnreadCause(err error, gcp string) (cause, fix string) {
+func layerUnreadCause(err error, lc *localcfg.Config, gcp string) (cause, fix string) {
 	switch {
+	case errors.Is(err, personsession.ErrSignInAgain), googleLoginRefused(err) && needsSignIn(lc):
+		return "no sign-in", "run fugaro login"
 	case googleLoginRefused(err):
 		return "no Google sign-in", googleLoginFix()
 	case isAccessDenied(err):
@@ -295,7 +299,7 @@ func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	}
 	unread := func(err error) (foundLayer, error) {
 		if o.Lenient {
-			cause, fix := layerUnreadCause(err, gcp)
+			cause, fix := layerUnreadCause(err, lc, gcp)
 			return foundLayer{Unknown: true, Cause: cause, Fix: fix, Note: "the repo settings could not be read, " + cause + ": " + fix}, nil
 		}
 		return foundLayer{}, err
@@ -322,9 +326,13 @@ func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	// Looked for before the open: with no login the driver opens anyway, writes
 	// a warning to stdout (into a --json document) and fails the read with an
 	// error about a private key.
-	if strings.HasPrefix(bucketURL, "gs://") && (lc == nil || !lc.Endpoints.NoAuth) {
+	if strings.HasPrefix(bucketURL, "gs://") && (lc == nil || !lc.Endpoints.NoAuth) && googlecred.For(bucketURL) == nil {
 		if err := findGoogleLogin(ctx); err != nil {
-			return unread(remote(fmt.Errorf("reading the repo settings of %s: %w (%s)", project, errNoGoogleLogin, googleLoginFix())))
+			fix := googleLoginFix()
+			if needsSignIn(lc) {
+				fix = "run fugaro login"
+			}
+			return unread(remote(fmt.Errorf("reading the repo settings of %s: %w (%s)", project, errNoGoogleLogin, fix)))
 		}
 	}
 	// Opened with ctx, never a derived, cancellable one: gocloud's gcsblob

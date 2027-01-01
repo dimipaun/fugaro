@@ -199,6 +199,7 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		if !lc.OrchestratorDaemon {
 			continue
 		}
+		registerSession(lc)
 		serving[name] = true
 		loopCtx, stop := context.WithCancel(ctx)
 		if !s.begin(name, stop) {

@@ -17,6 +17,7 @@ import (
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/report"
@@ -806,9 +807,9 @@ func pauseRouteOver(ctx context.Context, serviceURL string, route pauseRoute, re
 		}
 		hreq.Header.Set("Content-Type", "application/json")
 		hreq.Header.Set("Accept", "application/json")
-		hreq.Header.Set("Authorization", "Bearer "+token)
-		// A front end replaces Authorization; the person's own token also travels here.
-		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
+		if err := googlecred.Authorize(hreq, token); err != nil {
+			return nil, err
+		}
 		return cancelPauseClient().Do(hreq)
 	})
 	if err != nil {

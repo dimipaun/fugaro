@@ -70,7 +70,16 @@ func googleLoginFix() string {
 // endpoint that is down or slow says nothing about the login. The gcloud login
 // is never asked, because nothing ADC can serve needs it. A login that works still
 // acts on no project that only a sign-in link names.
+//
+// It is for setup and update, which act as the person's own Google account;
+// checkSignIn is every other command's.
 func checkGoogleLogin(ctx context.Context, lc *localcfg.Config) error {
+	return googleLoginCheck(ctx, lc, noGoogleLogin)
+}
+
+func noGoogleLogin() string { return "not signed in to Google: " + googleLoginFix() }
+
+func googleLoginCheck(ctx context.Context, lc *localcfg.Config, refusal func() string) error {
 	if lc == nil || lc.Endpoints.NoAuth {
 		return nil
 	}
@@ -90,5 +99,5 @@ func checkGoogleLogin(ctx context.Context, lc *localcfg.Config) error {
 	if !googleLoginRefused(err) {
 		return checkLinkedProject(lc)
 	}
-	return userErr("not signed in to Google: %s", googleLoginFix())
+	return userErr("%s", refusal())
 }

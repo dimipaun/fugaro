@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/craft"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -853,6 +854,10 @@ const ownPoolsTimeout = 10 * time.Second
 // launcherPrincipals are whom the service may see this launcher as: its first
 // token's person, and gcloud's, which is presented where that one is refused.
 func launcherPrincipals(ctx context.Context, serviceURL string) []routing.Principal {
+	if s := googlecred.For(serviceURL); s != nil {
+		_, sub := s.Person()
+		return []routing.Principal{{Kind: routing.PrincipalPerson, ID: sub}}
+	}
 	m, err := slipIdentity(ctx, serviceURL)
 	if err != nil {
 		return nil

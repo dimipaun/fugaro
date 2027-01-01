@@ -22,6 +22,8 @@ import (
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/googlecred"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
@@ -62,6 +64,10 @@ func newLoginWorld(t *testing.T) *loginWorld {
 	isolateProjects(t, dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("FUGARO_CONFIG", "")
+	t.Setenv(personADCPathEnv, "")
+	t.Setenv("CLOUDSDK_CONFIG", filepath.Join(dir, "gcloud"))
+	googlecred.Reset()
+	t.Cleanup(googlecred.Reset)
 	t.Chdir(dir)
 	w := &loginWorld{
 		t: t, store: &keychain.Fake{}, answer: url.Values{"assertion": {"signed.by.page"}}, state: func(s string) string { return s },
@@ -506,7 +512,14 @@ func TestACheckoutsProjectNameSelectsNoLinkWrittenConfig(t *testing.T) {
 }
 
 func TestAGcloudLoginNeverReachesALinkWrittenProjectUnnamed(t *testing.T) {
-	_, gcloud, checkout := linkedWorld(t)
+	w, gcloud, checkout := linkedWorld(t)
+	// An admin with both logins, whose commands stay on gcloud's.
+	w.role = accesslib.RoleAdmin
+	if _, _, err := execute(t, "login", loginLink(t, loginEndpointURL)); err != nil {
+		t.Fatal(err)
+	}
+	seamGcloudLogin(t)
+	googlecred.Reset()
 	oldToken, oldOK := googleToken, googleLoginOK.Load()
 	t.Cleanup(func() { googleToken = oldToken; googleLoginOK.Store(oldOK) })
 	googleToken = func(context.Context) error { return nil }
@@ -519,7 +532,13 @@ func TestAGcloudLoginNeverReachesALinkWrittenProjectUnnamed(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, mint = personIdentity(t.Context(), pairInviteCredentialsURL, "a test asks")
-		return mint, checkGoogleLogin(t.Context(), lc)
+		if refused := launchAskRefusal(t, pairInviteCredentialsURL); (refused == nil) != (mint == nil) {
+			t.Errorf("a launch's ask: %v, a mint: %v", refused, mint)
+		}
+		if secret := checkTokenTrust(t.Context(), lc.GCPProject); (secret == nil) != (mint == nil) {
+			t.Errorf("a secret's write: %v, a mint: %v", secret, mint)
+		}
+		return mint, checkSignIn(t.Context(), lc)
 	}
 	for _, yaml := range []string{both, ""} {
 		checkout(yaml)
@@ -558,6 +577,22 @@ func TestAGcloudLoginNeverReachesALinkWrittenProjectUnnamed(t *testing.T) {
 	}
 }
 
+// launchAskRefusal is the trust refusal of a launch's ask, nil where it got as far
+// as its mint.
+func launchAskRefusal(t *testing.T, service string) error {
+	t.Helper()
+	minted := false
+	i := &launchIssuer{service: service, identity: func(context.Context, string) (personMint, error) {
+		minted = true
+		return personMint{}, errors.New("the test mints nothing")
+	}}
+	_, err := i.ask(t.Context(), identitywire.TicketRequest{})
+	if minted {
+		return nil
+	}
+	return err
+}
+
 // A new person with a link and no gcloud works in an ordinary checkout at once.
 func TestASessionNeedsNoTrustInItsOwnProject(t *testing.T) {
 	w, _, checkout := linkedWorld(t)
@@ -577,6 +612,48 @@ func TestASessionNeedsNoTrustInItsOwnProject(t *testing.T) {
 	if tok, err := s.FrontDoorToken(t.Context(), configuredCredentialsServiceURL(lc)); err != nil || tok == "" {
 		t.Errorf("the front door's: %v", err)
 	}
+	if err := checkSignIn(t.Context(), lc); err != nil {
+		t.Errorf("a command: %v", err)
+	}
+	googleLoginOK.Store(true)
+	t.Cleanup(func() { googleLoginOK.Store(false) })
+	if err := checkGoogleLogin(t.Context(), lc); err == nil || !strings.Contains(err.Error(), "only a sign-in link names") {
+		t.Errorf("a session vouched for gcloud's login: %v", err)
+	}
+	if err := checkTokenTrust(t.Context(), lc.GCPProject); err != nil {
+		t.Errorf("a secret's write: %v", err)
+	}
+	personsession.Transport = &seamService{role: accesslib.RoleOperator, door: pairInviteCredentialsURL, lifetime: computersession.AccessTokenLifetime}
+	mints := func(service string) error {
+		t.Helper()
+		_, err := personIdentity(t.Context(), service, "a test asks")
+		if refused := launchAskRefusal(t, service); (refused == nil) != (err == nil) {
+			t.Errorf("a launch's ask of %s: %v, a mint: %v", service, refused, err)
+		}
+		return err
+	}
+	if err := mints(pairInviteCredentialsURL); err != nil {
+		t.Errorf("the session's own project: %v", err)
+	}
+	// Another project in this process, on a link's word and with no session, is
+	// lent nothing, and takes nothing from this one.
+	const other = "https://fugaro-credentials-other-uc.a.run.app"
+	if err := localcfg.NoteLinkWritten(os.Getenv, "other-project"); err != nil {
+		t.Fatal(err)
+	}
+	second := seamConfig("other", "other-project", other)
+	noteLinkedProject(second)
+	registerSession(second)
+	if err := mints(other); err == nil || !strings.Contains(err.Error(), "only a sign-in link names") {
+		t.Errorf("the other project: %v", err)
+	}
+	if err := mints(pairInviteCredentialsURL); err != nil {
+		t.Errorf("the session's own project, after another: %v", err)
+	}
+	if err := checkGoogleLogin(t.Context(), second); err == nil {
+		t.Error("the login check lent the session's skip to another project")
+	}
+	personsession.Transport = w
 	// And signs in again with no link and no flag.
 	if _, _, err := execute(t, "login"); err != nil || len(w.logins) != 2 {
 		t.Errorf("signing in again: %v", err)

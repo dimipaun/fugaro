@@ -58,7 +58,7 @@ func LinkWritten(getenv func(string) string, gcp string) (bool, error) {
 	}
 	d, err := stateDir(getenv, linkProjectsDir)
 	if err != nil {
-		return false, err
+		return false, nil // no config directory, so no link wrote one there
 	}
 	_, err = os.Stat(filepath.Join(d, gcp))
 	if errors.Is(err, fs.ErrNotExist) {

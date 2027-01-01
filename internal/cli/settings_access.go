@@ -108,7 +108,7 @@ func settingsAccessGate(ctx context.Context, lc *localcfg.Config, what string) e
 	if err != nil || !roles {
 		return err
 	}
-	return settingsAccessJudge(ctx, in, nil, accesslib.ActionManageProject, what, settingsAccessNoRepo)
+	return settingsAccessJudge(ctx, lc, in, nil, accesslib.ActionManageProject, what, settingsAccessNoRepo)
 }
 
 // settingsAccessWrite is settingsAccessGate for `settings set` and
@@ -146,7 +146,7 @@ func settingsAccessWrite(ctx context.Context, lc *localcfg.Config, o settingsWri
 			in.ProjectPins = p.BitbucketProjectPins
 		}
 	}
-	return settingsAccessJudge(ctx, in, newBBProjects(lc), accesslib.ActionManageRepo, what, func() (string, error) {
+	return settingsAccessJudge(ctx, lc, in, newBBProjects(lc), accesslib.ActionManageRepo, what, func() (string, error) {
 		return settingsAccessRepo(ctx, lc, o)
 	})
 }
@@ -175,8 +175,8 @@ func settingsAccessNoRepo() (string, error) { return "", nil }
 // and every other failure to read the caller refuses the write rather than
 // letting it through, because a caller that admits whenever it cannot read a
 // credential is one that stops checking as soon as the credential breaks.
-func settingsAccessJudge(ctx context.Context, in accesslib.Input, projects projectpolicy.ProjectResolver, action accesslib.Action, what string, repoOf func() (string, error)) error {
-	caller, err := userCallerLookup(ctx)
+func settingsAccessJudge(ctx context.Context, lc *localcfg.Config, in accesslib.Input, projects projectpolicy.ProjectResolver, action accesslib.Action, what string, repoOf func() (string, error)) error {
+	caller, err := callerOf(ctx, lc, userCallerLookup)
 	switch {
 	case errors.Is(err, accesslib.ErrServiceAccount):
 		return nil

@@ -537,6 +537,7 @@ func selectWith(ctx context.Context, o cloudOptions, co *localcfg.Checkout, crea
 	if o.sharedOK {
 		noteLinkedProject(lc)
 	}
+	registerSession(lc)
 	return sel, lc, nil
 }
 

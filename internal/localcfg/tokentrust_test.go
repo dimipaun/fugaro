@@ -82,3 +82,10 @@ func TestALinkWrittenProjectIsNotTrusted(t *testing.T) {
 		t.Errorf("trust erased how the config got here: %v, %v", linked, err)
 	}
 }
+
+// With nowhere to keep a config, no link has written one.
+func TestNoConfigDirectoryIsNotLinked(t *testing.T) {
+	if linked, err := LinkWritten(func(string) string { return "" }, "proj-1234"); err != nil || linked {
+		t.Errorf("linked = %v, %v", linked, err)
+	}
+}

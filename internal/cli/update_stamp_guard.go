@@ -95,7 +95,13 @@ func refuseUpdateBelowTheStamp(cmd *cobra.Command, o *initOptions, d stampDoor) 
 	// project at all, or a project whose config names no database, has no stamp
 	// to be below and no installation to fence.
 	lc := stampDoorProject(cmd.Context(), o, d)
-	if err := checkGoogleLogin(cmd.Context(), lc); err != nil {
+	login := checkGoogleLogin
+	if o.doorName() == updateDoor.name {
+		// One who cannot converge updates this machine alone, with no gcloud.
+		login = checkSignIn
+		o.onSession = updateOnSession(cmd, lc)
+	}
+	if err := login(cmd.Context(), lc); err != nil {
 		return err
 	}
 	err := refuseBelowStampOf(cmd, lc)

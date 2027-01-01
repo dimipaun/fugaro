@@ -744,7 +744,7 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 		return err
 	}
 	// The value goes to Secret Manager with no mint to refuse it (#6691).
-	if err := checkTokenProjects(); err != nil {
+	if err := checkTokenTrust(ctx, lc.GCPProject); err != nil {
 		return err
 	}
 	// A key credential's own derived name is a bundle key of this command's

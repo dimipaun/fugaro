@@ -31,6 +31,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/routing"
@@ -160,9 +161,9 @@ func accountsPoolDesignateOver(ctx context.Context, serviceURL string, req creds
 		}
 		hreq.Header.Set("Content-Type", "application/json")
 		hreq.Header.Set("Accept", "application/json")
-		hreq.Header.Set("Authorization", "Bearer "+token)
-		// A front end replaces Authorization; the person's own token also travels here.
-		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
+		if err := googlecred.Authorize(hreq, token); err != nil {
+			return nil, err
+		}
 		return designateClient().Do(hreq)
 	})
 	if err != nil {

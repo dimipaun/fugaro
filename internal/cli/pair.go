@@ -207,7 +207,7 @@ func runPair(cmd *cobra.Command, o *pairOptions) error {
 		return pairRefuse(ev, o, pairRefusalCode(err, pairRefusedMismatch), err)
 	}
 
-	me, err := pairMeLookup(ctx)
+	me, err := callerOf(ctx, lc, pairMeLookup)
 	if err != nil {
 		return pairRefuse(ev, o, pairRefusalCode(err, pairRefusedIdentity), err)
 	}

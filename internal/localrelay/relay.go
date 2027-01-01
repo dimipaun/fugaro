@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -126,7 +127,9 @@ func (d door) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, errMint
 	}
-	present(req, tok)
+	if err := googlecred.Authorize(req, tok); err != nil {
+		return nil, errMint
+	}
 	resp, err := d.base.RoundTrip(req)
 	if err != nil || (resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != credsvc.StatusUnverified) || runEnded(resp) {
 		return resp, err
@@ -144,7 +147,9 @@ func (d door) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	resp.Body.Close()
-	present(again, alt)
+	if err := googlecred.Authorize(again, alt); err != nil {
+		return nil, errMint
+	}
 	return d.base.RoundTrip(again)
 }
 
@@ -160,13 +165,6 @@ func runEnded(resp *http.Response) bool {
 	}
 	e, err := credsvc.ReadWireError(resp.StatusCode, head)
 	return err == nil && e.Error == credsvc.ErrorRunEnded
-}
-
-// present sends the token twice: behind Cloud Run the service cannot read the
-// person from Authorization, which arrives rewritten.
-func present(r *http.Request, token string) {
-	r.Header.Set("Authorization", "Bearer "+token)
-	r.Header.Set(credsvc.HeaderPersonIdentity, token)
 }
 
 // Key names the one relay of a service URL and a person.
