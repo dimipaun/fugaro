@@ -52,6 +52,7 @@ Code: `internal/orchestrator/move_step.go`, in each cycle before the landing ste
 - A `restart` and a `split` leave the old pull request open. A person is told once to close it: Fugaro closes no pull request.
 - A split's own pull request that somebody merges by hand ends the task, and its pieces are stopped.
 - A pull request closed without merging waits for a person: an approval starts over.
+- The pull request number in a run's record is the run's own word. Before it finishes, fails, retries or bumps an item, the host must show that pull request on the item's own branch. Another one finishes and starts nothing, and a merged or closed one asks a person once. An adopted item is not checked: a person launched it, on any pull request.
 - `fugaro orchestrator state` names the last move and why an item waits; `fugaro watch` lists the waits under `next move`.
 
 ## The answer

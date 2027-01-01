@@ -74,6 +74,11 @@ func TestOrchestratorBumpEndToEnd(t *testing.T) {
 	d, out := f.daemon(t)
 	d.env.lc.Repos["acme/lib"] = localcfg.Repo{Provider: "github", GitHubAppID: labelAppID}
 	f.open(t, d)
+	f.service.hosts[labelRepo].State.PRs[0].Spec = gitprov.PRSpec{Branch: "fugaro/" + rootID, Base: "main"}
+	upstream.State.PRs[0].Spec = gitprov.PRSpec{Branch: "fugaro/" + upstreamRun, Base: "main"}
+	d.tick.Triage.Read.(*orchestratorTriage).open = func(_ context.Context, _, repo string) (gitprov.Provider, []string, error) {
+		return f.service.hosts[repo], nil, nil
+	}
 	d.launcher.pullRequest = func(context.Context, string, int) (gitprov.PRInfo, error) {
 		return gitprov.PRInfo{State: gitprov.PROpen, SourceBranch: "fugaro/" + rootID}, nil
 	}

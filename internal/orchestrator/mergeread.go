@@ -35,7 +35,9 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -293,6 +295,7 @@ func (c *cycle) mergeWaits(states []State) []mergeGroup {
 type mergeItem struct {
 	node   int
 	id     string
+	runID  string
 	number int
 }
 
@@ -336,11 +339,70 @@ func (c *cycle) mergeRepo(ctx context.Context, seams *MergeWaitSeams, states []S
 			warnMergeRead(ctx, seams, g.repo, err)
 			continue
 		}
+		if state == MergeMerged || state == MergeClosed {
+			w, _ := states[it.node].Item(it.id)
+			if err := c.ownPR(ctx, states[it.node], w, it.runID, it.number); err != nil {
+				c.noteReview(states[it.node], it.id, err)
+				if !errors.As(err, new(*otherPR)) {
+					warnMergeRead(ctx, seams, g.repo, err)
+				}
+				continue
+			}
+		}
 		if op, ok := c.mergeOp(states[it.node], it, state); ok {
 			ops = append(ops, op)
 		}
 	}
 	return ops
+}
+
+// notOwnPR marks the reason of an otherPR, in an error and in a wait.
+const notOwnPR = "is not this item's own work"
+
+// otherPR is a pull request that a run's record names and that is not its item's.
+type otherPR struct {
+	number int
+	why    string
+}
+
+func (e *otherPR) Error() string {
+	return fmt.Sprintf("pull request %d %s: %s", e.number, notOwnPR, e.why)
+}
+
+// ownPR refuses pull request number, which the record of run names, where the
+// host shows that it is not w's own: the record is the run's to rewrite (F12).
+// *otherPR is that answer; any other error is a read to try again.
+func (c *cycle) ownPR(ctx context.Context, s State, w WorkItem, run string, number int) error {
+	if w.Adopted {
+		// A person launched it, on any pull request, and the state does not say which.
+		return nil
+	}
+	if c.tick.Land.Host == nil {
+		return errors.New("nothing can check whose pull request it is")
+	}
+	f, err := c.tick.Land.Host.LandFacts(ctx, w.Repo, run)
+	if err != nil {
+		return err
+	}
+	pr := f.Read.PR
+	if pr.Number != number {
+		return cmp.Or(f.ReadErr, errors.New("its pull request could not be read from its host"))
+	}
+	f.State = s
+	if len(f.Authors) == 0 {
+		// Nobody recorded Fugaro's own account: a fork and the branch still tell.
+		f.Read.PR.AuthorID = cmp.Or(pr.AuthorID, "unknown")
+		f.Authors = []string{f.Read.PR.AuthorID}
+	}
+	it := landRun(s, w.ID)
+	if it.Base == "" {
+		// Its run is from before the base was recorded.
+		it.Base = pr.Base
+	}
+	if why := notTheItems(f, w, it); why != "" {
+		return &otherPR{number, why}
+	}
+	return nil
 }
 
 // mergeItems is the pull request each item of one group waits on: the number
@@ -369,7 +431,7 @@ func (c *cycle) mergeItems(ctx context.Context, g mergeGroup) ([]mergeItem, erro
 	var out []mergeItem
 	for _, it := range g.items {
 		if r, ok := byRun[it.runID]; ok && r.PRNumber > 0 {
-			out = append(out, mergeItem{node: it.node, id: it.id, number: r.PRNumber})
+			out = append(out, mergeItem{node: it.node, id: it.id, runID: it.runID, number: r.PRNumber})
 		}
 	}
 	return out, nil
