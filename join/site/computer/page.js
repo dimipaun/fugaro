@@ -50,7 +50,7 @@ export async function start(window, { apiKey, assertionUrl }) {
   const at = (id) => document.getElementById(id)
   const say = (notice) => { at('notice').textContent = notice }
 
-  /** The answer's body. It throws the name of the notice for any other end. */
+  /** The answer's body. It throws the name of the notice for any other end, or `{ reason }` for a refusal. */
   async function post(url, fields, headers = {}) {
     let response
     try {
@@ -68,7 +68,11 @@ export async function start(window, { apiKey, assertionUrl }) {
       throw 'UNAVAILABLE'
     }
     if (response.status === 429 || response.status >= 500) throw 'UNAVAILABLE'
-    if (response.status !== 200) throw 'REFUSED'
+    if (response.status !== 200) {
+      const body = await response.json().catch(() => null)
+      // Firebase may add a sentence after its code; the identity service sends only a sentence.
+      throw { reason: String(body?.error?.message ?? '').split(' : ')[0] }
+    }
     try {
       return await response.json()
     } catch {
@@ -90,8 +94,11 @@ export async function start(window, { apiKey, assertionUrl }) {
       } catch {
         // A browser that refuses storage kept nothing.
       }
-      say(NOTICES[name])
-      answer(request, { error: name.toLowerCase() })
+      // An address can carry a reason too, so only a bare code goes on, for a person to read.
+      const reason = thrown?.reason
+      const told = /^[A-Za-z_]{3,60}$/.test(reason ?? '')
+      say(told ? NOTICES[name].replace('.', ` (${reason}).`) : NOTICES[name])
+      answer(request, { error: name.toLowerCase(), ...(told && { reason }) })
     }
   }
 
@@ -115,7 +122,7 @@ export async function start(window, { apiKey, assertionUrl }) {
 
   async function comeBack(request, sessionId, returned) {
     const error = new URL(returned).searchParams.get('error')
-    if (error) throw error === 'access_denied' ? 'CANCELLED' : 'REFUSED'
+    if (error) throw error === 'access_denied' ? 'CANCELLED' : { reason: error }
     const { idToken, needConfirmation } = await ask('signInWithIdp', { requestUri: returned, sessionId, returnSecureToken: true })
     // Google has just proved the address is this person's, so they may hear of its account.
     if (typeof idToken !== 'string' || !idToken) throw needConfirmation === true ? 'OTHER_SIGN_IN' : 'REFUSED'
