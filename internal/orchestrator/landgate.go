@@ -10,6 +10,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator/sensitivity"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -69,11 +70,14 @@ type LandFacts struct {
 
 	// RepoSecurity is the security: block of fugaro.yaml at Read.BaseSHA, and
 	// Layer the project's published layer; nil is "writes none". SecurityRead
-	// says both were read. A fugaro.yaml the host cannot confirm is missing, as
-	// on Bitbucket, was not read.
+	// says both were read.
 	RepoSecurity *config.Security
 	Layer        *config.ProjectRepos
 	SecurityRead bool
+	// Rigor is the level of the change: what fugaro.yaml at Read.BaseSHA and the
+	// project's layer say for Read.Paths, which the tasks of TaskPins and the run's
+	// record may only raise. Empty where the files or a task could not be read.
+	Rigor rigor.Rigor
 
 	// Review is the signed review, nil for none.
 	Review *LandReview
@@ -168,7 +172,7 @@ func LandGate(f LandFacts) (LandVerdict, string) {
 	}
 
 	word := item.Land != nil && item.Land.By != "" && item.Land.HeadSHA == pr.HeadSHA
-	// Under every policy, and before a review is paid for (D5461).
+	// Under every policy, and before a review is paid for (D2037, D5461).
 	what, asks := personReads(f)
 	if asks && !word {
 		say := "fugaro orchestrator land"
@@ -341,10 +345,17 @@ func launchedReview(s State, itemID, runID string) bool {
 	})
 }
 
-// personReads is what in the change only a person may land (D5461), in words. A
+// personReads is why only a person may land the change, in words: a critical task
+// (D2037), or a path (D5461). A rigor that could not be read counts as critical. A
 // path no row can be held against counts, and so does a list of paths that the
 // host may have cut.
 func personReads(f LandFacts) (what string, asks bool) {
+	switch f.Rigor {
+	case rigor.Critical:
+		return "Its rigor is critical", true
+	case "":
+		return "Its rigor could not be read, or its task was changed", true
+	}
 	if !f.Read.PathsComplete || len(f.Read.Paths) == 0 {
 		return "The host may not have listed every changed file", true
 	}

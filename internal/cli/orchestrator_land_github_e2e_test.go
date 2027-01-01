@@ -33,6 +33,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
@@ -541,6 +542,38 @@ func TestGitHubLandsAReadyPullRequest(t *testing.T) {
 	}
 	if w.df.item(t, "wi-2").RunID == "" {
 		t.Errorf("the dependent did not start\n%s", w.out)
+	}
+}
+
+// A lower level for some files hides no critical one from the landing, nor does a
+// record that names none.
+func TestGitHubLandsNoCriticalPullRequest(t *testing.T) {
+	named := "    areas:\n      - name: docs\n        members:\n          - repo: acme/app\n            paths: ['docs/**']\n        level: poc\n"
+	const docs = "    areas:\n      - name: docs\n        match: 'docs/**'\n        level: poc\n"
+	critical := &runstore.RigorRecord{Level: rigor.Critical, From: rigor.FromRequest, At: runstore.RigorAtBootstrap}
+	for name, tc := range map[string]struct {
+		rigor string
+		code  func(*signedWorld)
+	}{
+		"the repository's level, and a file of a lower area": {"    repos:\n      acme/app: critical\n" + named, (*signedWorld).code},
+		"the project's level, and a file of a lower area":    {"    default: critical\n" + docs, (*signedWorld).code},
+		// As `fugaro run --pr 7 --mode critical` leaves it before the next run.
+		"a level that an earlier run was given": {"    default: pro\n", func(w *signedWorld) {
+			if w.followed(func(rec *runstore.Record) { rec.Rigor = critical }) == "" {
+				w.t.Fatalf("no follow-up started\n%s", w.out)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, g := newGitHubWorld(t, projectpolicy.LandingInJob)
+			publishedLayer(t, w.df.cloudFixture, strings.Replace(pauseLayer(), "defaults:\n", "defaults:\n  rigor:\n"+tc.rigor, 1))
+			w.also = map[string]string{"docs/a.md": "a\n"}
+			tc.code(w)
+			w.ticks(4)
+			if it := w.df.item(t, "wi-1"); len(g.wrote()) != 0 || it.Landing == nil || it.Landing.Step != orchestrator.LandStepPerson || !strings.Contains(w.out.String(), "Its rigor is critical") {
+				t.Errorf("wrote %v, %+v\n%s", g.wrote(), it.Landing, w.out)
+			}
+		})
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/redact"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -594,7 +595,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, d
 		{ts.AB != nil, "an A/B arm"},
 		{ts.Mutate != nil, "a mutation list"},
 		{ts.Paths != nil, "declared paths"},
-		{ts.Rigor != "", "a requested rigor mode"},
+		{ts.Rigor != "" && !(ts.Rigor == rigor.Critical && chain != nil && chain.Rigor == ts.Rigor), "a requested rigor mode"},
 		{ts.Promote != nil, "a promote pass"},
 		{ts.Batch != "", "a batch label"},
 		{ts.ReviewLevels != nil, "review levels"},

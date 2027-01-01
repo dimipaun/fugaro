@@ -64,6 +64,8 @@ type signedWorld struct {
 	prompt string
 	// base is the branch the runs' pull requests go to.
 	base string
+	// also are files that every run changes beside its own.
+	also map[string]string
 	// ahead is how far the database's clock runs before this machine's.
 	ahead time.Duration
 }
@@ -227,6 +229,7 @@ func (w *signedWorld) works(run string, edit func(*runstore.Record)) {
 	}
 	seed := filepath.Join(t.TempDir(), "seed")
 	testutil.Git(t, filepath.Dir(seed), "clone", "--quiet", "--branch", from, w.remote, seed)
+	testutil.WriteFiles(t, seed, w.also)
 	testutil.WriteFiles(t, seed, map[string]string{"fetch.sh": "echo retry " + run + "\n"})
 	testutil.Git(t, seed, "add", "-A")
 	testutil.Git(t, seed, "commit", "--quiet", "-m", "retry the fetch")
@@ -708,7 +711,7 @@ func TestForgedReviewNeverLands(t *testing.T) {
 			if run, _ := w.newest(); run != w.coding {
 				w.runs()
 			}
-		}, "was changed after its launch"},
+		}, "its task was changed"},
 
 		"a follow-up's own task rewritten": {func(t *testing.T, w *signedWorld) {
 			second := w.followed(nil)
@@ -717,7 +720,7 @@ func TestForgedReviewNeverLands(t *testing.T) {
 			}
 			w.rewrites(second)
 			w.reviews()
-		}, "was changed after its launch"},
+		}, "its task was changed"},
 
 		"a record that names another item's branch": {func(_ *testing.T, w *signedWorld) {
 			w.beside()

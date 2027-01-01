@@ -14,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -153,6 +154,20 @@ func TestLandReviewNoneWhereAPersonReads(t *testing.T) {
 	h.turn(0)
 	h.started("after the word", 0)
 	h.wants("after the word", "wi-1", orchestrator.PhaseDone, "", 1)
+}
+
+func TestLandReviewNoneForACriticalTask(t *testing.T) {
+	h := needsReview(t, 4)
+	h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Rigor = rigor.Critical })
+	for range 20 {
+		h.turn(11 * time.Minute)
+	}
+	h.started("hours later", 0)
+	h.asks("hours later", "Its rigor is critical", "`fugaro orchestrator land wi-1`")
+	h.wants("hours later", "wi-1", orchestrator.PhaseReview, orchestrator.LandStepPerson, 0)
+	if len(h.sink.got) != 1 {
+		t.Errorf("told %d times", len(h.sink.got))
+	}
 }
 
 func TestLandReviewLaunchedOnceNotUnderManual(t *testing.T) {

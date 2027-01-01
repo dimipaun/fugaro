@@ -814,6 +814,7 @@ Permissions only the owner can grant on the host. `fugaro update` and `doctor` n
 For the release notes:
 
 - **Landing is on by default** (`signed-sensitive`), also where the key was never published. To stay manual, set `landing_policy` before `fugaro update`.
+- A pull request whose rigor is `critical` always waits for a person, under every `landing_policy`.
 - `landing_policy` decides what merges. `merge:` in `fugaro.yaml` and `escalation.merge_rules` no longer do.
 - `escalation.cost_ceiling` is gone: `orchestrator_runs_per_task` and the budget caps limit a task now.
 - `escalation.ready_drafts: false` is gone: the daemon may make a draft ready when it lands it. `landing_policy: manual` stops that.

@@ -94,7 +94,7 @@ func (h *landHost) LandReview(_ context.Context, ask orchestrator.ReviewAsk) (or
 	return orchestrator.LandReview{RunID: ask.RunID, HeadSHA: ask.HeadSHA, Base: ask.Base, Verdict: runstore.VerdictShip, Clean: true}, nil
 }
 
-func (h *landHost) LandFacts(_ context.Context, _, runID string) (orchestrator.LandFacts, error) {
+func (h *landHost) LandFacts(_ context.Context, _, runID string, _ ...orchestrator.TaskPin) (orchestrator.LandFacts, error) {
 	h.reads = append(h.reads, runID)
 	if h.before != nil {
 		h.before(len(h.reads))
@@ -141,7 +141,7 @@ func landPR(run string, number int) orchestrator.LandFacts {
 	f.Read.PR.Number, f.Read.PR.SourceBranch = number, "fugaro/"+run+"--a-title"
 	f.PushedAt = o6Now().Add(-time.Hour)
 	return orchestrator.LandFacts{Outcome: f.Outcome, PushedHead: f.PushedHead, PushedAt: f.PushedAt, TestsPassed: true,
-		Read: f.Read, Authors: f.Authors, SecurityRead: true}
+		Read: f.Read, Authors: f.Authors, SecurityRead: true, Rigor: f.Rigor}
 }
 
 // readyItem is an item in review whose run left its pull request ready.

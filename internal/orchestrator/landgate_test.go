@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/orchestrator/sensitivity"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -55,7 +56,7 @@ func landFacts() orchestrator.LandFacts {
 			Checks: gitprov.LandChecksNone, BaseWithoutChecks: true,
 		},
 		Authors:      []string{"99", "{f}"},
-		SecurityRead: true,
+		SecurityRead: true, Rigor: rigor.Pro,
 	}
 }
 
@@ -380,6 +381,11 @@ func TestLandGatePersonPaths(t *testing.T) {
 		{"a path no row can be held against", paths("src/é.go"), "src/"},
 		{"a long path", paths(strings.Repeat("deep/", 60) + "CLAUDE.md"), "deep/CLAUDE.md"},
 		{"no path at all", paths(), "every changed file"},
+		{"a critical task", func(f *F) { f.Rigor = rigor.Critical }, "rigor is critical"},
+		{"a critical task's release bump", func(f *F) {
+			f.Rigor, f.State.Intents[0].ReleaseBump = rigor.Critical, []orchestrator.ReleaseBump{{Name: "lib"}}
+		}, "rigor is critical"},
+		{"a rigor that could not be read", func(f *F) { f.Rigor = "" }, "rigor could not be read"},
 		{"a list cut short, or a merge commit on the branch", func(f *F) { f.Read.PathsComplete = false }, "every changed file"},
 	} {
 		for _, p := range policies {
@@ -499,7 +505,7 @@ func TestLandGateZeroInputNeverLands(t *testing.T) {
 		walk("", func(f *orchestrator.LandFacts) reflect.Value { return reflect.ValueOf(f).Elem() })
 	}
 	for _, path := range []string{"Now", "Running", "State", "ItemID", "Cross", "Policy", "RunID", "Outcome", "PushedHead", "PushedAt", "TestsPassed",
-		"Read", "Authors", "SecurityRead", "Review", "Review.RunID", "Read.Paths", "Read.PathsComplete", "Read.BaseWithoutChecks",
+		"Read", "Authors", "SecurityRead", "Rigor", "Review", "Review.RunID", "Read.Paths", "Read.PathsComplete", "Read.BaseWithoutChecks",
 		"NoOpenMajor", "HeadReviewed", "Judged", "Judged.RunID", "Judged.HeadSHA", "Judged.Base"} {
 		if !seen[path] {
 			t.Errorf("%s at its zero value was never refused", path)
@@ -522,5 +528,26 @@ func TestLandGateZeroInputNeverLands(t *testing.T) {
 		if got, why := orchestrator.LandGate(f); got != wait && got != person {
 			t.Errorf("state %+v: %q, %q", f.State, got, why)
 		}
+	}
+}
+
+// A later run's task names no level that the run that opened the pull request had,
+// so both are read, each by the digest the daemon recorded.
+func TestTaskPinsNameTheOpenerAndTheNewestRun(t *testing.T) {
+	run := func(n int, kind orchestrator.IntentKind, pr int) orchestrator.Intent {
+		return orchestrator.Intent{ID: fmt.Sprintf("wi-1:%d", n), RunID: fmt.Sprintf("r%d", n), Kind: kind, PR: pr, Base: "main", TaskDigest: orchestrator.Digest(fmt.Sprintf("d%d", n))}
+	}
+	s := orchestrator.State{Intents: []orchestrator.Intent{run(1, orchestrator.IntentRun, 0)}}
+	if got := orchestrator.TaskPins(s, "wi-1"); !slices.Equal(got, []orchestrator.TaskPin{{RunID: "r1", Digest: "d1"}}) {
+		t.Errorf("one run: %v", got)
+	}
+	s.Intents = append(s.Intents, run(2, orchestrator.IntentFollowUp, 7), run(3, orchestrator.IntentRebase, 7), run(4, orchestrator.IntentJudge, 7))
+	if got := orchestrator.TaskPins(s, "wi-1"); !slices.Equal(got, []orchestrator.TaskPin{{RunID: "r3", Digest: "d3"}, {RunID: "r1", Digest: "d1"}}) {
+		t.Errorf("after a follow-up, a rebase and a judge: %v", got)
+	}
+	// Without the run that opened it, nothing says what it was asked for.
+	s.Intents = s.Intents[1:]
+	if got := orchestrator.TaskPins(s, "wi-1"); !slices.Contains(got, orchestrator.TaskPin{}) {
+		t.Errorf("with no opener: %v", got)
 	}
 }
