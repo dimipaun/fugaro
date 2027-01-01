@@ -139,7 +139,7 @@ func (c *cycle) landError(w WorkItem, err error) {
 func (c *cycle) landsItself(w WorkItem) bool {
 	l := &c.tick.Land
 	return l.Host != nil && c.state.SchemaVersion >= 10 && w.Phase == PhaseReview && c.tick.Caps.notMine(w) == "" &&
-		(l.Policy.Effective() != projectpolicy.LandingManual || w.Land != nil)
+		(!landsByHand(l.Policy) || w.Land != nil)
 }
 
 // landRun is the run whose work would land: the item's newest that is no review,
@@ -277,7 +277,7 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 			return nil
 		}
 		f.Policy = policy
-		if policy.Effective() == projectpolicy.LandingManual && w.Land == nil {
+		if landsByHand(policy) && w.Land == nil {
 			// Nobody is asked: the pull request is in review again, as under manual.
 			if open {
 				return c.callOffLanding(ctx, w, it, f, "the landing policy went back to manual")

@@ -329,6 +329,12 @@ func validateState(s State, sizeCheck bool) error {
 		if !idRE.MatchString(a.ID) {
 			return fmt.Errorf("%w: the archived id %q is not a name", ErrInvalid, safetext.OneLine(a.ID))
 		}
+		if a.RunsKept != nil && *a.RunsKept < 0 {
+			return fmt.Errorf("%w: the archived item %q has fewer than no runs left", ErrInvalid, safetext.OneLine(a.ID))
+		}
+		if p := task.PlanTaskProblem(a.PlanTask); a.PlanTask != "" && p != "" {
+			return fmt.Errorf("%w: the plan task of the archived item %q %s", ErrInvalid, safetext.OneLine(a.ID), p)
+		}
 		if a.Outcome == "" {
 			return fmt.Errorf("%w: the archived item %q carries no outcome", ErrInvalid, safetext.OneLine(a.ID))
 		}
@@ -367,8 +373,13 @@ func validateState(s State, sizeCheck bool) error {
 // node for, or "".
 func firstV10Field(s State) string {
 	for _, w := range s.WorkItems {
-		if w.Landing != nil || w.LastMove != nil || w.RunsLeft != nil || w.SplitFrom != "" || w.Land != nil || len(w.Footprint) > 0 {
+		if w.Landing != nil || w.LastMove != nil || w.RunsLeft != nil || w.RunsKept != nil || w.SplitFrom != "" || w.Land != nil || len(w.Footprint) > 0 {
 			return fmt.Sprintf("a landing or move field of %q", safetext.OneLine(w.ID))
+		}
+	}
+	for _, a := range s.Archived {
+		if a.RunsKept != nil || a.PlanTask != "" {
+			return fmt.Sprintf("the runs kept for %q", safetext.OneLine(a.ID))
 		}
 	}
 	for _, it := range s.Intents {
@@ -390,7 +401,7 @@ func validateV10(w WorkItem) error {
 	if m := w.LastMove; m != nil && (!runstore.MoveName(m.Move).Valid() || m.At.IsZero() || m.HeadSHA != "" && !headRE.MatchString(m.HeadSHA)) {
 		return bad("last move")
 	}
-	if w.RunsLeft != nil && *w.RunsLeft < 0 {
+	if w.RunsLeft != nil && *w.RunsLeft < 0 || w.RunsKept != nil && *w.RunsKept < 0 {
 		return bad("number of runs left")
 	}
 	if w.SplitFrom != "" && (!idRE.MatchString(w.SplitFrom) || w.SplitFrom == w.ID) {

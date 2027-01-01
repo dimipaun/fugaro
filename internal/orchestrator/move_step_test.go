@@ -870,3 +870,47 @@ func TestStalledItemMovesLeaveAnUnknownPullRequestToTheGates(t *testing.T) {
 		}
 	}
 }
+
+// The judge is not paid to land what only a person may (D5461); a rework is fine.
+// A ready one goes to the landing gates, which ask the person.
+func TestStalledItemMovesOfferNoLandingOfAPersonsFile(t *testing.T) {
+	for _, path := range []string{"CLAUDE.md", "fugaro.yaml", ".fugaro/a.md", ".github/workflows/ci.yml", "CODEOWNERS", "SECURITY.md"} {
+		h := stopped(t, 4)
+		h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.Paths = []string{"src/a.go", path} })
+		h.turn(time.Minute)
+		h.going(orchestrator.IntentJudge)
+		if got := fmt.Sprint(h.brief(0).Offered); strings.Contains(got, "land") || !strings.Contains(got, "rework") {
+			t.Errorf("%s: offered %s", path, got)
+		}
+		h = ready(t)
+		h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.Paths = []string{"src/a.go", path} })
+		for range 3 {
+			h.turn(11 * time.Minute)
+		}
+		if h.asks(path, "It changes "+path); h.starts() != 1 || len(h.host.merges) != 0 {
+			t.Errorf("%s: %d runs, %d merges", path, h.starts(), len(h.host.merges))
+		}
+	}
+}
+
+// No move starts a new count: the run that a move used stays used when a session
+// approves again, and once none is left only a person may.
+func TestStalledItemMovesKeepTheCount(t *testing.T) {
+	h := stopped(t, 2)
+	h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.Conflict = gitprov.LandConflictFound })
+	h.turn(time.Minute)
+	h.over(orchestrator.IntentRebase, orchestrator.OutcomeFailed)
+	h.tick.Caps.MaxRunning = 0
+	h.turn(time.Minute)
+	again := func(class orchestrator.Class) error {
+		return h.apply(class, approveOp("wi-1", orchestrator.SpecDigest(h.item())))
+	}
+	if err := again(orchestrator.Session); err != nil || *h.item().RunsLeft != 1 {
+		t.Fatalf("%v, %+v", err, h.item())
+	}
+	h.tick.Caps.MaxRunning = 8
+	h.turn(time.Minute)
+	if err := again(orchestrator.Session); *h.item().RunsLeft != 0 || err == nil {
+		t.Errorf("a session starts a new count: %v, %+v", err, h.item())
+	}
+}

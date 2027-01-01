@@ -5,6 +5,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -15,6 +16,12 @@ const maxInfraRetries = 2
 // landingByItself are the landing policies that let the judge offer a landing.
 // Anything else, unset and unreadable included, reads as manual (D4980).
 var landingByItself = []string{"in-job", "signed-sensitive", "signed-all"}
+
+// landsByHand reports whether p lands nothing without a person's word. The
+// default is the caller's to fill in, who knows that the policy was read.
+func landsByHand(p projectpolicy.LandingPolicy) bool {
+	return !slices.Contains(landingByItself, string(p))
+}
 
 // RunsAgain reports whether class is an infrastructure failure, which the same
 // run again may not meet.

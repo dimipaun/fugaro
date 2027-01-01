@@ -118,9 +118,11 @@ func TestLandReviewLaunchedOnceWhereThePolicyAsks(t *testing.T) {
 		path   string
 		want   int
 	}{
-		"in-job":                             {projectpolicy.LandingInJob, "SECURITY.md", 0},
+		"in-job":                             {projectpolicy.LandingInJob, "internal/creds/a.go", 0},
 		"signed-sensitive, an ordinary path": {projectpolicy.LandingSignedSensitive, "src/a.go", 0},
-		"signed-sensitive, a security path":  {projectpolicy.LandingSignedSensitive, "SECURITY.md", 1},
+		"signed-sensitive, a security path":  {projectpolicy.LandingSignedSensitive, "internal/creds/a.go", 1},
+		"signed-sensitive, a person's path":  {projectpolicy.LandingSignedSensitive, "SECURITY.md", 0},
+		"signed-all, a person's path":        {projectpolicy.LandingSignedAll, "a/CLAUDE.md", 0},
 	} {
 		h := needsReview(t, 4)
 		h.tick.Land.Policy, h.host.policy = tc.policy, tc.policy
@@ -128,6 +130,29 @@ func TestLandReviewLaunchedOnceWhereThePolicyAsks(t *testing.T) {
 		h.turn(0)
 		h.started(name, tc.want)
 	}
+}
+
+// No review is paid for where a person reads the change anyway: they are asked
+// once, with the path, and their word lands it.
+func TestLandReviewNoneWhereAPersonReads(t *testing.T) {
+	h := needsReview(t, 4)
+	h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.Paths = []string{"src/a.go", "a/CLAUDE.md"} })
+	h.turn(0)
+	h.asks("at first", "wi-1", "a/CLAUDE.md", "`fugaro orchestrator land wi-1`")
+	for range 20 {
+		h.turn(11 * time.Minute)
+	}
+	h.started("hours later", 0)
+	h.asks("hours later", "a/CLAUDE.md")
+	h.wants("hours later", "wi-1", orchestrator.PhaseReview, orchestrator.LandStepPerson, 0)
+	if len(h.sink.got) != 1 {
+		t.Errorf("told %d times", len(h.sink.got))
+	}
+	h.clock.at = h.clock.at.Add(time.Minute)
+	h.writes(orchestrator.Person, orchestrator.Op{Op: orchestrator.OpWorkItemLand, Land: &orchestrator.LandOp{ID: "wi-1", HeadSHA: gateHead}})
+	h.turn(0)
+	h.started("after the word", 0)
+	h.wants("after the word", "wi-1", orchestrator.PhaseDone, "", 1)
 }
 
 func TestLandReviewLaunchedOnceNotUnderManual(t *testing.T) {
@@ -465,7 +490,7 @@ func TestLandReviewCountsAgainstTheLimitOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		s, err = orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{approveOp("wi-1", orchestrator.SpecDigest(s.WorkItems[0]))}},
-			orchestrator.Actor{Class: orchestrator.Session, Name: "owner", Now: h.clock.at, RunsPerTask: 3})
+			orchestrator.Actor{Class: orchestrator.Person, Name: "owner", Now: h.clock.at, RunsPerTask: 3})
 		if err != nil {
 			t.Fatal(err)
 		}

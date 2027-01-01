@@ -1336,7 +1336,11 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	// leaves a run the daemon's own adoption still takes over (D2702) instead
 	// of an item whose run never started.
 	if firstRun && o.continues == "" && res.Status == "launched" {
-		registerLaunchItem(ctx, o, spec, cmd.ErrOrStderr())
+		class := orchestrator.Person
+		if agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())) != "" {
+			class = orchestrator.Session
+		}
+		registerLaunchItem(ctx, o, spec, class, cmd.ErrOrStderr())
 	}
 	if o.asJSON {
 		// One document, and the step above went to stderr with it (G2). The
@@ -1364,7 +1368,7 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 // so what a failure costs is the follow-up and not the run, and the daemon's
 // adoption of the runs already in flight is what folds the run in at its next
 // start (D2702).
-func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, warn io.Writer) {
+func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, class orchestrator.Class, warn io.Writer) {
 	if warn == nil {
 		warn = io.Discard
 	}
@@ -1419,7 +1423,7 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 	}
 	item := orchestrator.LaunchItem{
 		RunID: spec.RunID, Title: spec.TitleLine(), Repo: spec.Repo, Brief: spec.Task,
-		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: by,
+		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: by, Class: class,
 		RunsPerTask: publishedRunsPerTask(ctx, t.lc),
 	}
 	next, itemID, err := orchestrator.RegisterLaunch(state, item, now)

@@ -66,10 +66,8 @@ func (l *orchestratorLand) LandStanding(ctx context.Context, repo string) (proje
 		return "", "", fmt.Errorf("the project's policy could not be read: %w", err)
 	case !published.OrchestratorOn():
 		return "", "the orchestrator's own switch", nil
-	case published == nil:
-		return "", "", nil
 	}
-	return published.LandingPolicy, "", nil
+	return published.Landing(), "", nil
 }
 
 func (l *orchestratorLand) LandFacts(ctx context.Context, repo, runID string) (orchestrator.LandFacts, error) {

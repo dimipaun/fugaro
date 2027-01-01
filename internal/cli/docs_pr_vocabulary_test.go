@@ -84,7 +84,8 @@ var prVocabularyCopies = []struct {
 		"**Land** is an action, not a sixth state",
 		"to land a pull request is to merge it as-is, with the findings it still carries recorded as follow-up tasks",
 		"never for failing tests on the final commit",
-		"never on a security path without the person's explicit word (the `landing` skill)",
+		"never on a security path without the person's explicit word (the `landing` skill). Those limits are for a landing by hand.",
+		"waits for that word under every value",
 	}},
 	{"plugin/skills/working/SKILL.md", []string{
 		"**The state of an open pull request.**",

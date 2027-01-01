@@ -3,6 +3,8 @@ package cli
 //fugaro:labels orchestrator,project
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -72,7 +75,7 @@ func TestSettingsLandingPolicyLoosensInAnAgentSession(t *testing.T) {
 func TestSettingsLandingPolicyLoosensOnPublish(t *testing.T) {
 	for name, tc := range map[string]struct{ old, new *projectpolicy.Policy }{
 		"raised":        {landingNode("signed-all"), landingNode("in-job")},
-		"from unset":    {landingNode(""), landingNode("signed-all")},
+		"from unset":    {landingNode(""), landingNode("in-job")},
 		"first publish": {nil, landingNode("in-job")},
 		"dropped":       {landingNode("manual"), landingNode("")},
 	} {
@@ -94,9 +97,12 @@ func TestSettingsLandingPolicyLoosensOnPublish(t *testing.T) {
 
 func TestUnsetIsTheDefaultWhenLoosening(t *testing.T) {
 	if got := policyLoosening(landingNode(""), landingNode("manual")); len(got) != 0 {
+		t.Errorf("tightening the default = %v", got)
+	}
+	if got := policyLoosening(landingNode(""), landingNode("signed-sensitive")); len(got) != 0 {
 		t.Errorf("stating the default = %v", got)
 	}
-	if got := policyLoosening(landingNode(""), landingNode("signed-all")); len(got) != 1 {
+	if got := policyLoosening(landingNode(""), landingNode("in-job")); len(got) != 1 {
 		t.Errorf("above the default = %v", got)
 	}
 }
@@ -198,6 +204,158 @@ func TestLandingPolicyManagedAgentPublishTightens(t *testing.T) {
 		t.Fatal("a loosening was admitted")
 	}
 	gateRefusal(t, err, policyCapRule)
+}
+
+// A `manual` that only this machine's file states is no agent's to loosen, and
+// any publish puts it on the node.
+func TestLandingPolicyUnpublishedManualStays(t *testing.T) {
+	f := newProjectFixture(t, "")
+	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
+	if out, _, err := execute(t, "settings", "set", "landing_policy", "manual", "--no-apply"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	t.Setenv("CLAUDECODE", "1")
+	for _, args := range [][]string{{"set", "landing_policy", "signed-sensitive"}, {"unset", "landing_policy"}} {
+		if out, _, err := execute(t, append([]string{"settings"}, args...)...); err == nil || !strings.Contains(err.Error(), "owner's to decide") {
+			t.Errorf("%v: %v\n%s", args, err, out)
+		}
+	}
+	t.Setenv("CLAUDECODE", "")
+	// The command `fugaro update` names: a second `settings set` of the same value
+	// publishes nothing.
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := publishedPolicy(t, f).LandingPolicy; got != "manual" {
+		t.Errorf("landing_policy = %q", got)
+	}
+}
+
+// `fugaro update` says that landing is on where nobody ever said whether it may
+// be, and what to run to keep it off.
+func TestUpdateNamesTheLandingDefault(t *testing.T) {
+	const on, off = "Ready pull requests now land by themselves. To keep landing by hand: `", " settings set landing_policy manual`"
+	for name, tc := range map[string]struct {
+		node   any
+		raised any
+		mine   projectpolicy.LandingPolicy
+		want   []string
+	}{
+		"never published":               {node: map[string]any{}, raised: 10, want: []string{on, off}},
+		"the daemon cannot land yet":    {node: map[string]any{}, raised: 9},
+		"never raised":                  {node: map[string]any{}},
+		"the orchestrator switched off": {node: map[string]any{"orchestrator_enabled": false}, raised: 10},
+		"published":                     {node: map[string]any{"landing_policy": "signed-sensitive"}, raised: 10},
+		"published by hand":             {node: map[string]any{"landing_policy": "manual"}, raised: 10},
+		"no node, which is manual":      {raised: 10},
+		"manual in this file alone":     {node: map[string]any{}, raised: 10, mine: "manual", want: []string{"landing_policy: manual is in your file only", " project policy publish`"}},
+		"signed-all in this file alone": {node: map[string]any{}, raised: 10, mine: "signed-all", want: []string{"landing_policy: signed-all is in your file only"}},
+		"in-job in this file alone":     {node: map[string]any{}, raised: 10, mine: "in-job", want: []string{on, off}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, db := stampRig(t)
+			db.Set(projectpolicy.PathRulesMarker(), projectpolicy.PolicyRulesVersion)
+			db.Set(projectpolicy.PathShared(), nil)
+			if extra, ok := tc.node.(map[string]any); ok {
+				node := staleBudgetNode()
+				maps.Copy(node, extra)
+				db.Set(projectpolicy.PathShared(), node)
+			}
+			db.Set(orchestrator.RaisedPath, tc.raised)
+			e := stampEngine(t, r, &initOptions{door: updateDoor.name})
+			e.lc.LandingPolicy = tc.mine
+			var out bytes.Buffer
+			e.r.w = &out
+			e.nameLandingDefault(t.Context())
+			if got := out.String(); (got == "") != (tc.want == nil) || strings.Count(got, "\n") > 1 || len(got) > 141 {
+				t.Errorf("said %q", got)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("said %q, want %q", out.String(), want)
+				}
+			}
+		})
+	}
+}
+
+// The whole update says it, and the two commands it and the release notes name
+// publish the word: `settings set` a new value, here and below, and `project
+// policy publish` one the file holds already (TestLandingPolicyUnpublishedManualStays).
+func TestUpdateSaysLandingIsOnUntilTheWordIsPublished(t *testing.T) {
+	node := staleNode(t)
+	node["version"] = projectpolicy.Version
+	r := newConvergeRig(t, node)
+	publishCredentialsImage(t, r.imagesRig, convergeRelease)
+	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(), "intake": intakeServiceOutput(),
+	})}
+	r.save(t)
+	r.db.Set(orchestrator.RaisedPath, 10)
+	currentRelease(t)
+	fakeTerminal(t)
+	const line = "Ready pull requests now land by themselves."
+	run := func(args ...string) string {
+		t.Helper()
+		out, errOut, err := executeStdin(t, "", args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s%s", args, err, out, errOut)
+		}
+		return out + errOut
+	}
+	if s := run("update"); !strings.Contains(s, line) {
+		t.Errorf("the update does not say it:\n%s", s)
+	}
+	published := func() any {
+		n, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any)
+		return n["landing_policy"]
+	}
+	if got := published(); got != nil {
+		t.Fatalf("the update published %v", got)
+	}
+	run("settings", "set", "landing_policy", "manual")
+	if got := published(); got != "manual" {
+		t.Errorf("`settings set` left %v published", got)
+	}
+	if s := run("update"); strings.Contains(s, line) {
+		t.Errorf("said again after the word was published:\n%s", s)
+	}
+}
+
+// Set between `brew upgrade` and `fugaro update`, on the node of the release
+// behind, `manual` is published before landing can turn on.
+func TestLandingPolicySetBeforeTheUpdateIsPublished(t *testing.T) {
+	r := newConvergeRig(t, staleNode(t))
+	currentRelease(t)
+	fakeTerminal(t)
+	if out, errOut, err := executeStdin(t, "", "settings", "set", "landing_policy", "manual"); err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if n, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any); n["landing_policy"] != "manual" {
+		t.Errorf("published %v", n["landing_policy"])
+	}
+}
+
+// With nothing published the daemon is at manual, and that is what is shown.
+func TestSettingsShowLandingOfAMissingNode(t *testing.T) {
+	f := newProjectFixture(t, "")
+	shows := func(when, want string) {
+		t.Helper()
+		out, _, err := execute(t, "settings", "get", "landing_policy", "--json")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		var doc struct {
+			Settings []struct{ Value string }
+		}
+		if err := json.Unmarshal([]byte(out), &doc); err != nil || len(doc.Settings) != 1 || !strings.Contains(doc.Settings[0].Value, want) {
+			t.Errorf("%s: %v, want %q:\n%s", when, err, want, out)
+		}
+	}
+	shows("no node", "manual")
+	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
+	shows("a node without the key", "signed-sensitive")
 }
 
 // A file silent about the key is measured against the published value.
