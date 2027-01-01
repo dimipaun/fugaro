@@ -59,7 +59,15 @@ curl -sSi https://join.fugaro.dev/computer/
 
 ## The account page
 
-`https://join.fugaro.dev/delete-account/` signs a person in with their email address and password, asks once, then deletes their saved project list and their account ([R17](pairing-rules.md#rules)). It keeps the session in memory only. Its own `Content-Security-Policy` lets its script reach two addresses: Google's sign-in API, and the identity service's `/paired-list`. The invitation page keeps its policy, which allows no script. The app opens only `/` on this host, so the page opens in a browser on a phone too.
+`https://join.fugaro.dev/delete-account/` signs a person in with Google, or with their email address and password, asks once, then deletes their saved project list and their account ([R17](pairing-rules.md#rules)). It keeps the session in memory only. Its own `Content-Security-Policy` lets its script reach two addresses: Google's sign-in API, and the identity service's `/paired-list`. The invitation page keeps its policy, which allows no script. The app opens only `/` on this host, so the page opens in a browser on a phone too.
+
+**Sign in with Google** is for an account made by `fugaro login`, which has no password. It goes to Google and back as [the computer page](#the-computer-page) does, and keeps only the session id in `sessionStorage`, until the page next opens in that tab. Coming back deletes nothing: the person still presses **Delete account**. The page asks Firebase to make no account (`autoCreate: false`, described only in Google's reference of the method's older version). If one is made all the same, the page deletes it at once and says there was none. An address whose account has a password is told to use it.
+
+**Before the next deploy**, which adds **Sign in with Google**:
+
+1. In the Google Cloud console, project `fugaro-identity`, **Google Auth Platform → Clients**, open the **Web** client whose id is `google_client_id` in `identity.tfvars`. Under **Authorized redirect URIs**, add exactly `https://join.fugaro.dev/delete-account/`, with the last slash. Keep the others. Google says a change can take from five minutes to a few hours.
+2. Check that steps 2 to 5 of [the computer page](#the-computer-page) are done: both pages need them.
+3. Export the two values and [deploy](#deploy).
 
 **Before the first deploy of it**, in this order:
 
@@ -72,6 +80,9 @@ curl -sSi https://join.fugaro.dev/computer/
 
 - `curl -sSi` on the page shows one `Content-Security-Policy`, the one with `script-src 'self'`. Checked live on 2026-12-29: the later of two matching header rules wins, which Google does not document. If the page ever shows the invitation page's policy instead, it does nothing: move its rule first in `join/firebase.json`.
 - A wrong password, and an address with no account, get the same sentence.
+- **Sign in with Google**, with an account made by `fugaro login`, comes back to the question naming it. If Google shows `redirect_uri_mismatch`, the redirect URI is wrong.
+- **Sign in with Google**, with an address that has no account, says so, and the Firebase console shows no new account.
+- **Cancel** at Google, and Back from Google, each give one sentence and the sign-in form.
 - Delete the account. In the Firebase console it is gone from **Authentication**, and `paired/<its uid>` is gone from the Realtime Database.
 
 **Known limit.** Another phone of the same account can save its list again for up to an hour, until its ID token ends. The list is sealed, and nobody can read it afterwards.
@@ -111,7 +122,7 @@ Only a person who has just signed in to Google as that address is told.
 
 ## Still to do
 
-- **Accounts from Google, Microsoft or Apple** (task S5) need their own sign-in on the account page, at `signIn` in `join/site/delete-account/page.js`, and in the app, at `deletable` in `mobile/src/accounts-screen/controller.js`. Apple also requires its token to be revoked. The sign-in sheets need separate messages for a cancel, a duplicate account and a different person.
+- **Accounts from Microsoft or Apple** (task S5) need their own sign-in on the account page, at `signIn` in `join/site/delete-account/page.js`. Those and Google's need one in the app, at `deletable` in `mobile/src/accounts-screen/controller.js`. Apple also requires its token to be revoked. The sign-in sheets need separate messages for a cancel, a duplicate account and a different person.
 
 - **Store links.** The page says the app is in neither store. When it is, replace that sentence in `join/site/index.html` with the two links. They must carry nothing from the invitation.
 - **The app's builds.** The next iOS build needs the Associated Domains capability on the app's identifier. EAS adds it when it manages the credentials; otherwise turn it on at developer.apple.com and make a new provisioning profile.
