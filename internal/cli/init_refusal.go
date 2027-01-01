@@ -50,7 +50,7 @@ const refusalShown = 5
 func (r *initRun) guardRefusalBlock(plan *tf.Plan, facts tf.RemovalFacts, advice string, namesNext bool) string {
 	refused := tf.Refused(plan, facts)
 	var b strings.Builder
-	fmt.Fprintf(&b, "this run would delete or replace %d %s, and nothing was applied.\n",
+	fmt.Fprintf(&b, "this plan would delete or replace %d %s, and it was not applied.\n",
 		len(refused), plural(len(refused), "resource", "resources"))
 	if w := tf.Removals(plan, 3); w != "" {
 		fmt.Fprintf(&b, "what goes: %s.\n", w)
@@ -99,12 +99,12 @@ func (r *initRun) nextAfterRefusal() string {
 // instruction to a reader who is neither the owner nor able to take the step,
 // and it is what the owner read about their own project on 2026-11-24. The
 // owner is told the fact that is true of their own run instead, in the one
-// sentence a managed refusal is allowed (Task 3.2): nothing was applied and the
+// sentence a managed refusal is allowed (Task 3.2): this plan was not applied and the
 // decision is the owner's. It names no flag — none admits an irreplaceable
 // removal any more (D3431) — and the block it ends names no way past itself at
 // all, which is what the managed refusal says in every project and at every
 // call site.
-const managedDeleteAdviceTerminal = "This is a managed project: deleting or replacing fugaro's own resources in it is its owner's decision, and nothing was applied."
+const managedDeleteAdviceTerminal = "This is a managed project: deleting or replacing fugaro's own resources in it is its owner's decision, and this plan was not applied."
 
 // managedReadFailedTerminal is the sentence the refusal above ends with when
 // whether the project is managed could not be read at all. It keeps the fact

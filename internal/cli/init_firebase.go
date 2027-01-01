@@ -1168,7 +1168,11 @@ func (r *initRun) adoptBudgetDatabase(ctx context.Context, c *infra.Clients, t *
 		return false, initErr(err)
 	}
 	next := *lc
-	if ok, why := r.budgetDatabaseFromState(ctx, c, bin, spec.StateBucket, fp, &next); !ok {
+	if ok, why, fix := r.budgetDatabaseFromState(ctx, c, bin, spec.StateBucket, fp, &next); fix != "" {
+		// Not through oneLineCLI, which would cut the command; both parts are clean.
+		r.declined = "no budget database was recorded: " + why + ". A project owner runs " + fix
+		return true, nil
+	} else if !ok {
 		r.declined = oneLineCLI("no budget database was recorded: " + why + "; this machine creates none over a Firebase root this installation already has, so a project owner runs " + selfCommand() + " " + r.o.doorName() + " once")
 		return true, nil
 	}

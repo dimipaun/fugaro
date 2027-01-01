@@ -245,6 +245,79 @@ func TestAStateNamingAForeignProjectIsNotAdopted(t *testing.T) {
 	}
 }
 
+// TestAForeignFirebaseStateIsMovedAside: update and doctor name the same move,
+// and once it is made a plain update builds the installation's own database.
+func TestAForeignFirebaseStateIsMovedAside(t *testing.T) {
+	r := alwaysRig(t)
+	mayCreate(t, r)
+	noDatabaseYet(t, r)
+	r.appendConfig(t, "budget:\n  firebase_project: other-fp\n")
+	outputs := map[string]any{}
+	for k, v := range map[string]string{
+		"rtdb_url": "https://other-fp-default-rtdb.firebaseio.com", "firebase_api_key": fpAPIKey,
+		"token_signer": "fugaro-token-signer@other-fp.iam.gserviceaccount.com", "firebase_project": "other-fp",
+	} {
+		outputs[k] = map[string]any{"value": v}
+	}
+	state, err := json.Marshal(map[string]any{"outputs": outputs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const object = infra.StatePrefixFirebase + "/default.tfstate"
+	bucket := r.gcs.Bucket(t, initStateBucket)
+	if err := bucket.WriteAll(t.Context(), object, state, nil); err != nil {
+		t.Fatal(err)
+	}
+	own := r.script["output@firebase"]
+	r.script["output@firebase"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"rtdb_url": "https://other-fp-default-rtdb.firebaseio.com", "firebase_api_key": fpAPIKey,
+		"token_signer": "fugaro-token-signer@other-fp.iam.gserviceaccount.com", "firebase_project": "other-fp",
+	})}
+	r.save(t)
+	fakeTerminal(t)
+
+	out, err := updateRun(t, r.initRig, "update")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	move := "gcloud storage mv gs://" + initStateBucket + "/" + object + " gs://" + initStateBucket + "/" + infra.StatePrefixFirebase + ".old"
+	if !strings.Contains(out, move) {
+		t.Errorf("update does not name %q on the screen:\n%s", move, out)
+	}
+	if got := r.applies(t); slices.Contains(got, "firebase") {
+		t.Errorf("the run applied over another project's state: %v", got)
+	}
+	lc := r.localConfig(t)
+	if other, fix := foreignFirebaseState(t.Context(), lc); other != "other-fp" || !strings.Contains(fix, move) {
+		t.Errorf("doctor reads project %q and the fix %q", other, fix)
+	}
+	if got := doctorPolicyChecks(t.Context(), lc, nil, doctorRoutingLayer{}); !strings.Contains(got[0].Fix, move) {
+		t.Errorf("the policy check: %+v", got[0])
+	}
+	c, err := newInitClients(t.Context(), lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := doctorFirebasePeople(t.Context(), lc, c.CRM); len(got) != 1 || !strings.Contains(got[0].Fix, move) || !strings.Contains(got[0].Problem, "other-fp") {
+		t.Errorf("the people check: %+v", got)
+	}
+
+	if err := bucket.WriteAll(t.Context(), infra.StatePrefixFirebase+".old", state, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := bucket.Delete(t.Context(), object); err != nil {
+		t.Fatal(err)
+	}
+	r.script["output@firebase"] = own
+	r.save(t)
+	if out, err := updateRun(t, r.initRig, "update"); err != nil {
+		t.Fatalf("the update after the move: %v\n%s", err, out)
+	}
+	if b := r.localConfig(t).Budget; b == nil || b.FirebaseProject != fpID || b.RTDBURL != r.db.URL {
+		t.Errorf("the local config records budget %+v, want %s and %s", b, fpID, r.db.URL)
+	}
+}
+
 // TestAnUpdateThatCannotCreateTheDatabaseSaysWhoMust is R2's other arm: the
 // credential may not make the project's IAM changes, or the project has no
 // billing to hold a database at all. The stage changes nothing, says in one

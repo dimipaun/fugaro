@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -236,39 +238,43 @@ func roleNotes(outs infra.InstallationOutputs, door string) []string {
 //
 // None of the four is a secret (the API key is restricted by design) and nothing
 // the outputs do not hold is written: not the mode, not the caps. ok is whether
-// the block was filled; why says why it was not, in one line ready to print.
-func (r *initRun) budgetDatabaseFromState(ctx context.Context, c *infra.Clients, bin, stateBucket, fp string, next *localcfg.Config) (ok bool, why string) {
+// the block was filled; why says why it was not, in one line ready to print, and
+// fix is set only where `fugaro update` cannot fill it either.
+func (r *initRun) budgetDatabaseFromState(ctx context.Context, c *infra.Clients, bin, stateBucket, fp string, next *localcfg.Config) (ok bool, why, fix string) {
 	switch exists, err := infra.StateExists(ctx, c, stateBucket, infra.StatePrefixFirebase); {
 	case err != nil:
-		return false, "the Firebase root's state could not be listed: " + oneLineCLI(err.Error())
+		return false, "the Firebase root's state could not be listed: " + oneLineCLI(err.Error()), ""
 	case !exists:
-		return false, "there is no Firebase root state in gs://" + stateBucket + ", so the budget backend was not deployed with --firebase-project"
+		return false, "there is no Firebase root state in gs://" + stateBucket + ", so the budget backend was not deployed with --firebase-project", ""
 	}
 	fdir, err := infra.FirebaseWorkdir(os.Getenv, next.GCPProject)
 	if err != nil {
-		return false, oneLineCLI(err.Error())
+		return false, oneLineCLI(err.Error()), ""
 	}
 	fwd, ft, err := r.terraform(bin, fdir, "firebase")
 	if err != nil {
-		return false, oneLineCLI(err.Error())
+		return false, oneLineCLI(err.Error()), ""
 	}
 	backend, err := fwd.WriteBackend(stateBucket, infra.StatePrefixFirebase)
 	if err != nil {
-		return false, oneLineCLI(err.Error())
+		return false, oneLineCLI(err.Error()), ""
 	}
 	if err := ft.Init(ctx, backend); err != nil {
-		return false, "terraform init in the Firebase root failed: " + oneLineCLI(err.Error())
+		return false, "terraform init in the Firebase root failed: " + oneLineCLI(err.Error()), ""
 	}
 	raw, err := ft.Output(ctx)
 	if err != nil {
-		return false, "the Firebase root's outputs could not be read: " + oneLineCLI(err.Error())
+		return false, "the Firebase root's outputs could not be read: " + oneLineCLI(err.Error()), ""
 	}
 	fo, err := infra.DecodeFirebaseOutputs(raw)
 	if err != nil {
-		return false, oneLineCLI(err.Error())
+		return false, oneLineCLI(err.Error()), ""
+	}
+	if fo.FirebaseProject != fp {
+		return false, "the Firebase state is project " + pluginwire.Printable(fo.FirebaseProject) + "'s, not " + fp + "'s", foreignFirebaseStateFix(stateBucket)
 	}
 	if err := infra.CheckFirebaseOutputsFor(fo, fp, next.Endpoints.NoAuth); err != nil {
-		return false, oneLineCLI(err.Error())
+		return false, oneLineCLI(err.Error()), ""
 	}
 	b := localcfg.Budget{}
 	if next.Budget != nil {
@@ -280,9 +286,9 @@ func (r *initRun) budgetDatabaseFromState(ctx context.Context, c *infra.Clients,
 	// The outputs come from state anyone with the state bucket can write: each
 	// goes through the config's own validation before it is kept.
 	if data, err := trial.Marshal(); err != nil {
-		return false, oneLineCLI(err.Error())
+		return false, oneLineCLI(err.Error()), ""
 	} else if _, err := localcfg.Parse(data); err != nil {
-		return false, "an output of the Firebase root is not valid: " + oneLineCLI(err.Error())
+		return false, "an output of the Firebase root is not valid: " + oneLineCLI(err.Error()), ""
 	}
 	next.Budget = &b
 	// The Firebase root's outputs are this run's too, and not only the copy of
@@ -291,7 +297,38 @@ func (r *initRun) budgetDatabaseFromState(ctx context.Context, c *infra.Clients,
 	// is composed from the adopted root's outputs (firebaseHistory refuses to
 	// run without them).
 	r.fb = &fo
-	return true, ""
+	return true, "", ""
+}
+
+// foreignFirebaseStateFix is the one way past a Firebase state that names another
+// project: no command adopts it or applies over it. The new name does not end in
+// .tfstate, which `project destroy` would refuse as a root it does not know.
+func foreignFirebaseStateFix(stateBucket string) string {
+	return fmt.Sprintf("`gcloud storage mv gs://%[1]s/%[2]s/default.tfstate gs://%[1]s/%[2]s.old`, then `fugaro update`", stateBucket, infra.StatePrefixFirebase)
+}
+
+// foreignFirebaseState is the other project lc's Firebase state names and the
+// fix, or "" for a state that is lc's own, absent or unreadable: `fugaro update`
+// is the advice for those.
+func foreignFirebaseState(ctx context.Context, lc *localcfg.Config) (project, fix string) {
+	c, err := newInitClients(ctx, lc)
+	if err != nil {
+		return "", ""
+	}
+	bucket := cmp.Or(lc.Terraform.StateBucket, managedmode.InstallationsStateBucket(lc.GCPProject))
+	raw, err := infra.ReadStateObject(ctx, c, bucket, infra.StatePrefixFirebase+"/default.tfstate")
+	if err != nil {
+		return "", ""
+	}
+	values, err := stateOutputValues(raw)
+	if err != nil {
+		return "", ""
+	}
+	fo, err := infra.DecodeFirebaseOutputs(values)
+	if err != nil || fo.FirebaseProject == lc.GCPProject {
+		return "", ""
+	}
+	return fo.FirebaseProject, foreignFirebaseStateFix(bucket)
 }
 
 // newMachineBudget fills next's budget section from the Firebase root's outputs
@@ -299,7 +336,11 @@ func (r *initRun) budgetDatabaseFromState(ctx context.Context, c *infra.Clients,
 // backend without an owner's update --firebase-project. What it cannot read
 // leaves the section as it is, saying why; the config is still written.
 func (r *initRun) newMachineBudget(ctx context.Context, e *initEngine, next *localcfg.Config) {
-	ok, why := r.budgetDatabaseFromState(ctx, e.c, e.bin, e.spec.StateBucket, e.lc.GCPProject, next)
+	ok, why, fix := r.budgetDatabaseFromState(ctx, e.c, e.bin, e.spec.StateBucket, e.lc.GCPProject, next)
+	if fix != "" {
+		fmt.Fprintf(r.w, "the budget section of the local config was left empty: %s. A project owner runs %s\n", why, fix)
+		return
+	}
 	if !ok {
 		fmt.Fprintf(r.w, "the budget section of the local config was left empty (%s); watch and the budget commands need it: an owner's fugaro update --firebase-project %s fills it, or rerun this once the Firebase root's state can be read\n", why, e.spec.Project)
 		return

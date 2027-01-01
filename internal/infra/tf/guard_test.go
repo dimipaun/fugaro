@@ -98,7 +98,7 @@ func TestGuardPassesRecreatable(t *testing.T) {
 
 // TestGuardRefusesIrreplaceable: an apply cannot put these back, so the plan is
 // refused whatever it says and whichever command runs it. The refusal is two
-// sentences — how much is refused and that nothing was applied, then that
+// sentences — how much is refused and that this plan was not applied, then that
 // `update` never deletes one — and each change is one line naming the resource
 // and the reason, with no flag anywhere in it (D3431).
 func TestGuardRefusesIrreplaceable(t *testing.T) {
