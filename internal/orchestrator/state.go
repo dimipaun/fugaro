@@ -194,7 +194,8 @@ func (p Phase) Known() bool {
 	return false
 }
 
-// Done reports whether p is a phase a work item never leaves.
+// Done reports whether p is a phase a work item never leaves, but for a cancelled
+// one whose pull request turns out to have merged (CanMove).
 func (p Phase) Done() bool { return p == PhaseDone || p == PhaseCancelled }
 
 // terminal reports whether p is a phase a run has stopped in: done, cancelled
@@ -262,6 +263,9 @@ func (s State) CanMove(from, to Phase) bool {
 		return to == PhaseReview || to == PhaseDone
 	case PhaseReview:
 		return to == PhaseQueued
+	case PhaseCancelled:
+		// Cancelled while it was landing, and the merge was faster.
+		return to == PhaseDone
 	}
 	return false
 }

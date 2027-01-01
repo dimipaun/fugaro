@@ -7238,7 +7238,8 @@ daemon or the decision agent: the daemon's bookkeeping is the daemon's.
 --plan and --backlog land work_item_cancel and work_item_archive ops on one
 imported plan's node or the standing backlog's; `fugaro orchestrator state`
 takes the same flags and prints the revision to build on. A running item is
-cancelled only when its run never started or has ended.
+cancelled only when its run never started or has ended. One that is landing
+is cancelled too, and reads done if its pull request had merged already.
 
 --name lands the document on one of the project's named orchestrators instead of
 your own: `--name night` writes `<project>~night`'s nodes.

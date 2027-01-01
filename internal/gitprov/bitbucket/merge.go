@@ -32,6 +32,7 @@ const (
 	MergeOtherAuthor  = "other-author"  // none of Fugaro's own accounts opened it
 	MergeQueued       = "merge-queue"   // the base has a merge queue, which merges later
 	MergeHostRefused  = "host-refused"  // Bitbucket answered the merge with a refusal
+	MergeRateLimited  = "rate-limited"  // Bitbucket's own limit, which passes; the service's word for its own
 	MergeNotPermitted = "not-permitted" // the token may not merge
 	MergeUnrecorded   = "unaudited"     // MergeWant.Record failed
 )
@@ -123,6 +124,8 @@ func (p *Provider) MergeRechecked(ctx context.Context, w MergeWant) (gitprov.Mer
 		return gitprov.MergeUnknown, nil
 	case se.Status == http.StatusUnauthorized || se.Status == http.StatusForbidden:
 		return refuse(MergeNotPermitted, err)
+	case se.Status == http.StatusTooManyRequests:
+		return refuse(MergeRateLimited, err)
 	}
 	return refuse(MergeHostRefused, err)
 }

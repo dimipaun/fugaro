@@ -122,7 +122,7 @@ func (c *cycle) landError(w WorkItem, err error) {
 	n := landNote{reason: brief(err.Error()), held: c.heldBy(w.Repo, err)}
 	var a *httpjson.ServiceAnswer
 	if errors.As(err, &a) && a.Reason == reasonRateLimited {
-		n.held, n.asks = "the hourly limit of merges", true
+		n.held, n.asks = "a limit on merges", true
 	}
 	var room *LaunchHeld
 	n.asks = n.asks || errors.As(err, &room) && room.AskPerson || errors.Is(err, ErrReviewUnread) || errors.Is(err, ErrJudgeUnread)
@@ -339,11 +339,20 @@ func (c *cycle) landHeld(w WorkItem) string {
 
 // saidSince reports whether a person gave the word to land, or answered a
 // question about the landing, after t.
-func (c *cycle) saidSince(w WorkItem, t time.Time) bool {
-	return w.Land != nil && w.Land.At.After(t) ||
-		slices.ContainsFunc(c.nodes[0].state.Decisions, func(d Decision) bool {
-			return d.Resolved() && d.By != Daemon && d.ResolvedAt.After(t) && asksAbout(d.ID, c.state.AgentID, w)
-		})
+func (c *cycle) saidSince(w WorkItem, t time.Time) bool { return c.saidAt(w).After(t) }
+
+// saidAt is when a person last did, zero for never.
+func (c *cycle) saidAt(w WorkItem) time.Time {
+	var at time.Time
+	if w.Land != nil {
+		at = w.Land.At
+	}
+	for _, d := range c.nodes[0].state.Decisions {
+		if d.Resolved() && d.By != Daemon && d.ResolvedAt.After(at) && asksAbout(d.ID, c.state.AgentID, w) {
+			at = *d.ResolvedAt
+		}
+	}
+	return at
 }
 
 // landFacts is the host's part of the facts, with what the state says beside it.
@@ -381,19 +390,30 @@ func (c *cycle) landGate(f LandFacts, w WorkItem) (LandVerdict, string) {
 }
 
 // landingInto names another item whose landing into base of w's repository is
-// not settled. One past the landing deadline no longer holds the others up.
+// not settled. One that a person has no longer holds the others up.
 func (c *cycle) landingInto(w WorkItem, base string) string {
 	for _, s := range c.states() {
 		for _, it := range s.Intents {
-			if it.Kind != IntentLand || it.Outcome != "" || it.Base != base || c.now.Sub(it.At) >= c.tick.Deadlines.LandingDeadline() {
+			if it.Kind != IntentLand || it.Outcome != "" || it.Base != base {
 				continue
 			}
-			if o, ok := s.Item(IntentItem(it.ID)); ok && strings.EqualFold(o.Repo, w.Repo) {
+			if o, ok := s.Item(IntentItem(it.ID)); ok && strings.EqualFold(o.Repo, w.Repo) && !c.personHas(s, o, it) {
 				return clip(o.ID)
 			}
 		}
 	}
 	return ""
+}
+
+// personHas reports whether a begun landing waits on a person: a question asked
+// since it began is open, or it is old and stopped by what nobody is asked about.
+func (c *cycle) personHas(s State, w WorkItem, it Intent) bool {
+	if c.now.Sub(it.At) >= c.tick.Deadlines.LandingDeadline() && (s.Holds(w.ID) || OverCap(s) || c.tick.Caps.notMine(w) != "") {
+		return true
+	}
+	return slices.ContainsFunc(c.nodes[0].state.Decisions, func(d Decision) bool {
+		return !d.Resolved() && d.At.After(it.At) && asksAbout(d.ID, s.AgentID, w)
+	})
 }
 
 // beginLanding commits the intent. It reports whether the node took it.
@@ -508,16 +528,25 @@ func (c *cycle) landed(ctx context.Context, w WorkItem, it Intent, f LandFacts) 
 
 // closeLanding settles a landing of an item that left review, or whose policy
 // went back to manual: no merge is asked for, only what became of the last one.
+// A cancelled item must not stay so once it merged, so it waits for the host.
 func (c *cycle) closeLanding(ctx context.Context, w WorkItem, it Intent) error {
 	f, err := c.landFacts(ctx, w)
+	step, cancelled := landingOf(c.state, w), w.Phase == PhaseCancelled
+	asked := it.At
+	if last := c.tick.Land.memory().merged[sweepKey(c.state.AgentID, w)]; last.After(asked) {
+		asked = last
+	}
+	late := func(since time.Time) bool { return c.now.Sub(since) >= c.tick.Deadlines.LandingDeadline() }
 	switch {
 	case err == nil && f.Read.PR.State == gitprov.PRMerged:
 		return c.landed(ctx, w, it, f)
-	case err == nil && f.Read.PR.Number > 0, c.now.Sub(it.At) >= c.tick.Deadlines.LandingDeadline() && !markedReady(landingOf(c.state, w)):
+	case err == nil && cancelled && f.Read.PR.State == gitprov.PROpen && step.Step != LandStepReadying && !late(asked):
+		c.noteLanding(w, landNote{reason: "it was cancelled, and a merge may still be under way", held: "the host's last answer"})
+	case err == nil && f.Read.PR.Number > 0, late(it.At) && !markedReady(step) && !cancelled:
 		return c.callOffLanding(ctx, w, it, f, "the landing was called off")
 	case err != nil:
 		c.landError(w, err)
-	case markedReady(landingOf(c.state, w)):
+	case cancelled, markedReady(step):
 		c.landError(w, errors.New("its pull request could not be read from its host"))
 	}
 	return nil
@@ -528,6 +557,10 @@ func (c *cycle) endLanding(ctx context.Context, w WorkItem, it Intent, outcome O
 	op := WorkItemOp{ID: w.ID, Landing: step, Intent: &IntentOp{ID: it.ID, Outcome: &outcome}}
 	if done := PhaseDone; merged && w.Phase != PhaseDone && c.state.CanMove(w.Phase, done) {
 		op.Phase = &done
+		if w.Phase == PhaseCancelled {
+			note := fmt.Sprintf("Pull request %d merged before the cancel reached it.", it.PR)
+			op.Note = &note
+		}
 	}
 	ok, err := c.writeLanding(ctx, op)
 	if !ok {
@@ -590,7 +623,15 @@ func (c *cycle) landWait(w WorkItem, was map[string]WaitingItem) wait {
 	}
 	x.Reason, x.HeldBy, x.asks = n.reason, n.held, n.asks || markedReady(at)
 	id, why := safetext.Field(w.ID), strings.TrimSuffix(brief(n.reason), ".")
+	said := c.saidAt(w)
+	// answered is a person's answer to this step that no later question follows.
+	answered := handed(at) && said.After(at.At) && !said.Before(prev.Since)
+	if !handed(at) && !prev.Since.IsZero() && said.After(prev.Since) {
+		x.base, x.fixed = said, true
+	}
 	switch {
+	case w.Phase == PhaseCancelled:
+		x.ask = id + " was cancelled while it landed, and whether it merged cannot be read yet. Look at its pull request."
 	case why == "" && at.Step == LandStepRefused:
 		// The step was stored and its reason was not: a cycle may end between them.
 		x.deadline = 0
@@ -603,7 +644,7 @@ func (c *cycle) landWait(w WorkItem, was map[string]WaitingItem) wait {
 	case why == "":
 	case handed(at):
 		x.deadline, x.HeldBy, x.asks = 0, "", false
-		if prev.Reason != "" && (prev.Reason != brief(n.reason) || read && c.saidSince(w, prev.Since)) {
+		if prev.Reason != "" && prev.Reason != brief(n.reason) || read && answered && (said.After(prev.Since) || !prev.Overdue) {
 			// Another reason is another question, and so is one an answer did not change.
 			x.base, x.fixed = c.now, true
 		}
@@ -613,6 +654,14 @@ func (c *cycle) landWait(w WorkItem, was map[string]WaitingItem) wait {
 		}
 	default:
 		x.ask = fmt.Sprintf("%s has not landed: %s. It lands by itself once that clears.", id, why)
+	}
+	if answered && !read {
+		// It only waits now, which is no reason to ask at once, nor never again.
+		x.base, x.fixed, x.deadline = said, true, d.LandingDeadline()
+		x.ask = id + " has not landed since the last answer. Look at its pull request, then answer to try again."
+		if c.landHeld(w) != "" {
+			x.ask = ""
+		}
 	}
 	return x
 }

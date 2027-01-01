@@ -86,7 +86,8 @@ func newOrchestratorPatchCmd() *cobra.Command {
 			"--plan and --backlog land work_item_cancel and work_item_archive ops on one\n" +
 			"imported plan's node or the standing backlog's; `fugaro orchestrator state`\n" +
 			"takes the same flags and prints the revision to build on. A running item is\n" +
-			"cancelled only when its run never started or has ended.\n\n" +
+			"cancelled only when its run never started or has ended. One that is landing\n" +
+			"is cancelled too, and reads done if its pull request had merged already.\n\n" +
 			"--name lands the document on one of the project's named orchestrators instead of\n" +
 			"your own: `--name night` writes `<project>~night`'s nodes.",
 		Args: cobra.NoArgs,
