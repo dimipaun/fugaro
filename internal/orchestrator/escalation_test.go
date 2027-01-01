@@ -327,8 +327,8 @@ func TestStateV1MigratesToV2(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a node from the release before this one did not decode: %v", err)
 	}
-	if raised.SchemaVersion != orchestrator.SchemaVersion {
-		t.Fatalf("the node came back at schema version %d, want %d", raised.SchemaVersion, orchestrator.SchemaVersion)
+	if raised.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Fatalf("the node came back at schema version %d, want %d", raised.SchemaVersion, orchestrator.HeldSchemaVersion)
 	}
 
 	// Nothing but the version moved: the ledger on the item is the one that was
@@ -395,8 +395,8 @@ func TestStateV3MigratesToV4(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a node from the release before this one did not decode: %v", err)
 	}
-	if raised.SchemaVersion != orchestrator.SchemaVersion {
-		t.Fatalf("the node came back at schema version %d, want %d", raised.SchemaVersion, orchestrator.SchemaVersion)
+	if raised.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Fatalf("the node came back at schema version %d, want %d", raised.SchemaVersion, orchestrator.HeldSchemaVersion)
 	}
 	w := raised.WorkItems[0]
 	if w.Escalation == nil {
@@ -712,8 +712,8 @@ func TestStatePreviousVersionConverges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a node from the previous release did not decode: %v", err)
 	}
-	if converged.SchemaVersion != orchestrator.SchemaVersion {
-		t.Fatalf("the node came back at schema version %d, want %d", converged.SchemaVersion, orchestrator.SchemaVersion)
+	if converged.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Fatalf("the node came back at schema version %d, want %d", converged.SchemaVersion, orchestrator.HeldSchemaVersion)
 	}
 	for i, w := range converged.WorkItems {
 		if w.Escalation != nil {
@@ -740,7 +740,7 @@ func TestStatePreviousVersionConverges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the node this release writes is not one it reads: %v", err)
 	}
-	if _, changed := orchestrator.Migrate(again); changed {
+	if again.SchemaVersion != converged.SchemaVersion {
 		t.Fatal("a node this release wrote is still being migrated, so every start-up would rewrite it")
 	}
 	rewritten, err := orchestrator.EncodeState(again)

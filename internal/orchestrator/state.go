@@ -39,8 +39,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/tier"
 )
 
-// SchemaVersion is the state schema this release writes. A node carrying an
-// older one is raised by Migrate before it is used; one carrying a newer one
+// SchemaVersion is the newest state schema this release writes, once `fugaro
+// update` has raised it (RaisedPath); HeldSchemaVersion until then. A node
+// carrying an older one is raised before it is used; one carrying a newer one
 // is refused, because this release cannot know what a later one meant by it.
 //
 // It goes up whenever a field is added, and not only whenever one changes
@@ -50,7 +51,12 @@ import (
 // the version is what tells it to stop instead (F20 of docs/outer-loop-
 // escalation, where the ladder's ledger bought the same bump, and E12 of the
 // same plan, where the block's repo and run id did).
-const SchemaVersion = 9
+const SchemaVersion = 10
+
+// HeldSchemaVersion is what is written until `fugaro update` has deployed a
+// credentials service that reads SchemaVersion: the one before it refuses a
+// field it does not know, and with it every launch of the daemon.
+const HeldSchemaVersion = 9
 
 // ApprovalAttempts is what one approval covers: the attempt the person
 // approved and at most one automatic retry of that same spec (the owner's
@@ -123,6 +129,7 @@ const (
 	MaxIntents   = 64
 	MaxArchived  = 64
 	MaxDependsOn = 32
+	MaxFootprint = 64
 
 	// MaxEscalationTransitions bounds the ladder's ledger on one item. The
 	// transitions are append-only, so the bound is what keeps the ledger from
@@ -145,6 +152,7 @@ const (
 	MaxAnswerRunes    = 600
 	MaxOutcomeRunes   = 80
 	MaxActorNameRunes = 100
+	MaxFootprintRunes = 200
 )
 
 // Phase is where a work item stands. It is the item's own vocabulary and not
@@ -232,6 +240,27 @@ func (p Phase) CanMoveTo(next Phase) bool {
 		return next == PhaseDone || next == PhaseFailed || next == PhaseBlocked || next == PhaseCancelled
 	case PhaseFailed, PhaseBlocked:
 		return next == PhaseQueued || next == PhaseCancelled
+	}
+	return false
+}
+
+// CanMove is CanMoveTo with the moves landing and the next-move step make, which
+// wait for schema 10. They are not in CanMoveTo because the folds ask that one
+// whether a late report may move an item, and it may not reopen a stopped one.
+func (s State) CanMove(from, to Phase) bool {
+	if from.CanMoveTo(to) {
+		return true
+	}
+	if s.SchemaVersion < 10 {
+		return false
+	}
+	switch from {
+	case PhaseFailed:
+		return to == PhaseReview
+	case PhaseBlocked:
+		return to == PhaseReview || to == PhaseDone
+	case PhaseReview:
+		return to == PhaseQueued
 	}
 	return false
 }
@@ -504,7 +533,60 @@ type WorkItem struct {
 	// Bump is where the item's release bump stands. It is bookkeeping: the
 	// daemon moves it on each try, which must not revoke the approval.
 	Bump *BumpState `json:"bump,omitempty"`
+
+	// The fields below are schema 10's, and bookkeeping
+	// (docs/orchestrator-reliability/state-v10.md).
+
+	// Landing is the step the item's landing has reached.
+	Landing *Landing `json:"landing,omitempty"`
+	// LastMove is the last move picked for the item.
+	LastMove *LastMove `json:"last_move,omitempty"`
+	// RunsLeft is what is left of the task's limit: 0 is spent, absent unknown.
+	RunsLeft *int `json:"runs_left,omitempty"`
+	// SplitFrom is the item this one is a piece of.
+	SplitFrom string `json:"split_from,omitempty"`
+	// Land is a person's word to land the pull request at one head.
+	Land *LandWord `json:"land,omitempty"`
+	// Footprint is the paths the plan expects the task to touch. Absent is
+	// unknown, never "nothing".
+	Footprint []string `json:"footprint,omitempty"`
 }
+
+// Landing is where an item's landing stands, and since when.
+type Landing struct {
+	Step string    `json:"step"`
+	At   time.Time `json:"at"`
+}
+
+// LastMove is one picked move, when, and the head it was picked for.
+type LastMove struct {
+	Move    string    `json:"move"`
+	At      time.Time `json:"at"`
+	HeadSHA string    `json:"head_sha,omitempty"`
+}
+
+// LandWord is a person's word to land, good for HeadSHA and no other head.
+type LandWord struct {
+	By      string    `json:"by"`
+	At      time.Time `json:"at"`
+	HeadSHA string    `json:"head_sha"`
+}
+
+// IntentKind is what an intent starts.
+type IntentKind string
+
+const (
+	IntentRun      IntentKind = "run"
+	IntentFollowUp IntentKind = "follow-up"
+	IntentRebase   IntentKind = "rebase"
+	IntentReview   IntentKind = "review"
+	IntentJudge    IntentKind = "judge"
+	IntentLand     IntentKind = "land"
+)
+
+// IntentKinds is the whole vocabulary. An intent with no kind is from before
+// schema 10: a run, or a follow-up where it names a pull request.
+var IntentKinds = []IntentKind{IntentRun, IntentFollowUp, IntentRebase, IntentReview, IntentJudge, IntentLand}
 
 // BumpState counts the tries at replacing an upstream's prerelease pin.
 type BumpState struct {
@@ -536,6 +618,12 @@ type Intent struct {
 	PR int `json:"pr,omitempty"`
 	// ReleaseBump names the inputs this attempt replaces with a released version.
 	ReleaseBump []ReleaseBump `json:"release_bump,omitempty"`
+	// The fields below are schema 10's. Base is the base branch, and TaskDigest
+	// the digest of the task the daemon wrote.
+	Kind       IntentKind `json:"kind,omitempty"`
+	Engine     string     `json:"engine,omitempty"`
+	Base       string     `json:"base,omitempty"`
+	TaskDigest Digest     `json:"task_digest,omitempty"`
 }
 
 // isBump reports whether the intent is a bump, which spends none of an
@@ -731,6 +819,23 @@ func (w WorkItem) clone() WorkItem {
 		b := *w.Bump
 		w.Bump = &b
 	}
+	if w.Landing != nil {
+		l := *w.Landing
+		w.Landing = &l
+	}
+	if w.LastMove != nil {
+		m := *w.LastMove
+		w.LastMove = &m
+	}
+	if w.RunsLeft != nil {
+		n := *w.RunsLeft
+		w.RunsLeft = &n
+	}
+	if w.Land != nil {
+		l := *w.Land
+		w.Land = &l
+	}
+	w.Footprint = slices.Clone(w.Footprint)
 	w.DependsOn = copyOf(w.DependsOn)
 	// Nil when empty, unlike DependsOn: the wire omits these, and SpecDigest
 	// must read an empty list and an absent one as one spec.
@@ -873,7 +978,8 @@ func DecisionCalls(s State, now time.Time) Counters {
 // brief in front of them, and a digest that covered the mark would make "a
 // run the daemon took over" and "the work that was read" one question
 // (D2702).
-var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "spent_approval_by", "attempts", "note", "approved", "escalation", "adopted", "bump"}
+var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "spent_approval_by", "attempts", "note", "approved", "escalation", "adopted", "bump",
+	"landing", "last_move", "runs_left", "split_from", "land", "footprint"}
 
 // SpecDigest is the digest of everything a person approves when they approve
 // a work item: every field but the bookkeeping list, hashed in declaration
@@ -1007,13 +1113,18 @@ var digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 //     gone from such a node, so the stamp is the whole step.
 //   - 8 is the node from before a brief could live outside it. An item without
 //     brief_sha256 digests as it did, so the stamp is the whole step.
+//   - 9 is the node from before landing and the next move. Nothing it added is
+//     digested, so the stamp is the whole step, and `fugaro update` is what
+//     allows it (RaisedPath).
 //
 // A state newer than this release is left exactly as it is and reported as
 // unchanged: the caller's validator refuses it, which is the fail-closed
 // answer for a document a later release wrote.
-func Migrate(s State) (State, bool) {
+func Migrate(s State) (State, bool) { return migrateTo(s, SchemaVersion) }
+
+func migrateTo(s State, version int) (State, bool) {
 	changed := false
-	for s.SchemaVersion >= 0 && s.SchemaVersion < SchemaVersion {
+	for s.SchemaVersion >= 0 && s.SchemaVersion < version {
 		switch s.SchemaVersion {
 		case 0:
 			s.SchemaVersion = 1
@@ -1037,6 +1148,8 @@ func Migrate(s State) (State, bool) {
 			s.SchemaVersion = 8
 		case 8:
 			s.SchemaVersion = 9
+		case 9:
+			s.SchemaVersion = 10
 		default:
 			// A version with no step of its own is one this release cannot
 			// place — the chain has a hole in it, which is a bug here rather

@@ -336,12 +336,13 @@ func TestAHeldNodeIsTheDocumentTheReleaseBehindWrites(t *testing.T) {
 	prevState := compileSchema(t, "testdata/prev-release/state.schema.json")
 	now := o6Now()
 	s := o6Node(t, now, o6Item("wi-1", orchestrator.PhaseQueued, now.Add(-time.Hour)))
+	s.SchemaVersion = orchestrator.HeldSchemaVersion
 	held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("wi-1", true))
 	if !held.Holds("wi-1") {
 		t.Fatal("the session's hold did not land")
 	}
-	if held.SchemaVersion != orchestrator.SchemaVersion {
-		t.Fatalf("the held node is at schema version %d, want %d, the version this release already wrote", held.SchemaVersion, orchestrator.SchemaVersion)
+	if held.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Fatalf("the held node is at schema version %d, want %d, the version this release already wrote", held.SchemaVersion, orchestrator.HeldSchemaVersion)
 	}
 
 	raw, err := orchestrator.EncodeState(held)
@@ -379,7 +380,7 @@ func TestAHeldNodeIsTheDocumentTheReleaseBehindWrites(t *testing.T) {
 	if !back.Holds("wi-1") {
 		t.Fatal("the hold did not survive the write and the read")
 	}
-	if _, changed := orchestrator.Migrate(back); changed {
+	if back.SchemaVersion != held.SchemaVersion {
 		t.Fatal("a node this release wrote is still being migrated, so every start-up would rewrite it")
 	}
 }

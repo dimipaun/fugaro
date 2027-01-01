@@ -227,7 +227,7 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		if n.Tier != nil {
 			t = string(*n.Tier)
 		}
-		in.Nodes = append(in.Nodes, orchestrator.PlanImportNode{ID: n.ID, Title: n.Title, Kind: n.Kind, Tier: t})
+		in.Nodes = append(in.Nodes, orchestrator.PlanImportNode{ID: n.ID, Title: n.Title, Kind: n.Kind, Tier: t, Footprint: n.Footprint.Paths})
 	}
 	for _, e := range doc.Edges {
 		in.Edges = append(in.Edges, orchestrator.PlanImportEdge{Task: e.Task, Needs: e.Needs})

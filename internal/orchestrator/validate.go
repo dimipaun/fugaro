@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -113,7 +114,7 @@ func DecodeState(raw []byte) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	s, _ = Migrate(s)
+	s, _ = migrateTo(s, HeldSchemaVersion)
 	if err := ValidateState(s); err != nil {
 		return State{}, err
 	}
@@ -151,7 +152,7 @@ func decodeStateForStore(raw []byte) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	s, _ = Migrate(s)
+	s, _ = migrateTo(s, HeldSchemaVersion)
 	if err := validateState(s, false); err != nil {
 		return State{}, err
 	}
@@ -237,8 +238,13 @@ func ValidateState(s State) error { return validateState(s, true) }
 // the patch compacted the node strictly smaller or wrote nothing but what a
 // fold writes (foldWrite).
 func validateState(s State, sizeCheck bool) error {
-	if s.SchemaVersion != SchemaVersion {
+	if s.SchemaVersion != SchemaVersion && s.SchemaVersion != HeldSchemaVersion {
 		return fmt.Errorf("%w: the document says %d, this release writes %d", ErrSchemaVersion, s.SchemaVersion, SchemaVersion)
+	}
+	if s.SchemaVersion < 10 {
+		if name := firstV10Field(s); name != "" {
+			return fmt.Errorf("%w: %s needs schema version 10 and the document says %d: run fugaro update", ErrInvalid, name, s.SchemaVersion)
+		}
 	}
 	if s.Rev < 0 {
 		return fmt.Errorf("%w: the revision is %d", ErrInvalid, s.Rev)
@@ -356,7 +362,58 @@ func validateState(s State, sizeCheck bool) error {
 	return nil
 }
 
+// firstV10Field names a field the reader of schema 9 would refuse the whole
+// node for, or "".
+func firstV10Field(s State) string {
+	for _, w := range s.WorkItems {
+		if w.Landing != nil || w.LastMove != nil || w.RunsLeft != nil || w.SplitFrom != "" || w.Land != nil || len(w.Footprint) > 0 {
+			return fmt.Sprintf("a landing or move field of %q", safetext.OneLine(w.ID))
+		}
+	}
+	for _, it := range s.Intents {
+		if it.Kind != "" || it.Engine != "" || it.Base != "" || it.TaskDigest != "" {
+			return fmt.Sprintf("the kind, engine, base or task digest of %q", safetext.OneLine(it.ID))
+		}
+	}
+	return ""
+}
+
+// validateV10 is the shape of the fields schema 10 added to an item.
+func validateV10(w WorkItem) error {
+	bad := func(what string) error {
+		return fmt.Errorf("%w: the %s of %q is not one this release reads", ErrInvalid, what, safetext.OneLine(w.ID))
+	}
+	if l := w.Landing; l != nil && (!idRE.MatchString(l.Step) || l.At.IsZero()) {
+		return bad("landing step")
+	}
+	if m := w.LastMove; m != nil && (!idRE.MatchString(m.Move) || m.At.IsZero() || m.HeadSHA != "" && !headRE.MatchString(m.HeadSHA)) {
+		return bad("last move")
+	}
+	if w.RunsLeft != nil && *w.RunsLeft < 0 {
+		return bad("number of runs left")
+	}
+	if w.SplitFrom != "" && (!idRE.MatchString(w.SplitFrom) || w.SplitFrom == w.ID) {
+		return bad("split_from")
+	}
+	if l := w.Land; l != nil && (l.By == "" || l.At.IsZero() || !headRE.MatchString(l.HeadSHA)) {
+		return bad("land word")
+	}
+	if !validFootprint(w.Footprint) {
+		return bad("footprint")
+	}
+	return nil
+}
+
+func validFootprint(paths []string) bool {
+	return len(paths) <= MaxFootprint && !slices.ContainsFunc(paths, func(p string) bool {
+		return p == "" || over(p, MaxFootprintRunes) || safetext.OneLine(p) != p
+	})
+}
+
 func validateItem(s State, w WorkItem) error {
+	if err := validateV10(w); err != nil {
+		return err
+	}
 	if b := w.Bump; b != nil && (b.Tries < 0 || b.NextAt < 0) {
 		return fmt.Errorf("%w: the bump of %q counts below zero", ErrInvalid, safetext.OneLine(w.ID))
 	}
@@ -656,6 +713,18 @@ func validateIntent(it Intent) error {
 	if it.PR < 0 {
 		return fmt.Errorf("%w: the intent %q names pull request %d", ErrInvalid, safetext.OneLine(it.ID), it.PR)
 	}
+	if it.Kind != "" && !slices.Contains(IntentKinds, it.Kind) {
+		return fmt.Errorf("%w: the intent %q is of kind %q", ErrInvalid, safetext.OneLine(it.ID), safetext.OneLine(string(it.Kind)))
+	}
+	if it.Engine != "" && !task.EngineNameRE.MatchString(it.Engine) {
+		return fmt.Errorf("%w: the engine of the intent %q is not an engine's name", ErrInvalid, safetext.OneLine(it.ID))
+	}
+	if it.Base != "" && !config.ValidBranchName(it.Base) {
+		return fmt.Errorf("%w: the base of the intent %q is not a branch name", ErrInvalid, safetext.OneLine(it.ID))
+	}
+	if it.TaskDigest != "" && !DigestKnown(it.TaskDigest) {
+		return fmt.Errorf("%w: the task digest of the intent %q is not a digest", ErrInvalid, safetext.OneLine(it.ID))
+	}
 	for _, in := range it.PublicationInputs {
 		if in.PR < 0 || in.Repo != "" && (strings.Contains(in.Repo, "@") || task.ContextEntryProblem(in.Repo) != "") {
 			return fmt.Errorf("%w: the intent %q: the publication input %q names no repository and pull request", ErrInvalid, safetext.OneLine(it.ID), safetext.OneLine(in.Name))
@@ -862,6 +931,9 @@ func validateUpsert(op WorkItemOp) error {
 		if p := task.PlanTaskProblem(*op.PlanTask); p != "" {
 			return fmt.Errorf("%w: the plan task %s", ErrInvalid, p)
 		}
+	}
+	if op.Footprint != nil && !validFootprint(*op.Footprint) {
+		return fmt.Errorf("%w: a footprint is at most %d paths of %d characters", ErrInvalid, MaxFootprint, MaxFootprintRunes)
 	}
 	if op.Phase != nil && !op.Phase.Known() {
 		return fmt.Errorf("%w: %q is not a phase", ErrInvalid, safetext.OneLine(string(*op.Phase)))
