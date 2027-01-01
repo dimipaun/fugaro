@@ -343,7 +343,7 @@ func TestLandGateSecurityPaths(t *testing.T) {
 	for _, p := range []string{
 		"bitbucket-pipelines.yml", "internal/gitprov/landread.go", "internal/projectpolicy/landing.go", "internal/identitywire/launch.go",
 		"internal/cli/orchestrator_run.go", "internal/cli/orchestrator.go", "internal/runner/reviewartifact.go", "internal/runner/mergejudge.go",
-		"internal/runner/merge_reading.go", "internal/orchestrator/landgate.go",
+		"internal/runner/merge_reading.go", "internal/orchestrator/landgate.go", "internal/orchestrator/move_land.go",
 	} {
 		cases = append(cases, landCase{p, paths("src/a.go", p), review, ""})
 	}
@@ -366,9 +366,11 @@ func TestLandGateZeroInputNeverLands(t *testing.T) {
 		"Read.PR.URL": "not a fact", "Read.PR.Title": "not a fact", "Read.PR.Body": "not a fact", "Read.PR.Draft": "false already",
 		"Read.PR.SourceRepo": "Read.Fork answers it",
 		"Review":             "no security path", "SecurityRead": "reviewed", "Read.Paths": "reviewed", "Read.PathsComplete": "reviewed",
+		"NoOpenMajor": "the run left it ready", "Judged": "the run left it ready", "JudgeErr": "no error", "DraftsByHand": "false already",
+		"Judged.FollowUps": "nothing left to do",
 	}
 	seen := map[string]bool{}
-	for _, base := range []func() orchestrator.LandFacts{landFacts, reviewedFacts} {
+	for _, base := range []func() orchestrator.LandFacts{landFacts, reviewedFacts, judgedFacts} {
 		var walk func(path string, at func(*orchestrator.LandFacts) reflect.Value)
 		walk = func(path string, at func(*orchestrator.LandFacts) reflect.Value) {
 			probe := base()
@@ -400,7 +402,8 @@ func TestLandGateZeroInputNeverLands(t *testing.T) {
 		walk("", func(f *orchestrator.LandFacts) reflect.Value { return reflect.ValueOf(f).Elem() })
 	}
 	for _, path := range []string{"Now", "Running", "State", "ItemID", "Cross", "Policy", "RunID", "Outcome", "PushedHead", "PushedAt", "TestsPassed",
-		"Read", "Authors", "SecurityRead", "Review", "Review.RunID", "Read.Paths", "Read.PathsComplete", "Read.BaseWithoutChecks"} {
+		"Read", "Authors", "SecurityRead", "Review", "Review.RunID", "Read.Paths", "Read.PathsComplete", "Read.BaseWithoutChecks",
+		"NoOpenMajor", "Judged", "Judged.RunID", "Judged.HeadSHA", "Judged.Base"} {
 		if !seen[path] {
 			t.Errorf("%s at its zero value was never refused", path)
 		}
