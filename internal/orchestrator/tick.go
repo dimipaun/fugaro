@@ -2,8 +2,8 @@
 //
 // A tick is level-triggered (D1229). It reads the node, reads what the runs
 // behind the node's intents reported, folds the finished ones into the items,
-// plans (O6), carries the plan out (O6's starter, intent first), triages the
-// runs the ladder's threshold has passed (O14b) and commits. There is no
+// plans (O6), carries the plan out (O6's starter, intent first), lands and moves
+// what ended on a pull request, and commits. There is no
 // cursor and no replay: a tick derives its whole answer from the node as it
 // now stands, so a tick that ran twice over one node is the same as one that
 // ran once (TestTickIsIdempotentOnRepeat), and a daemon that crashed mid-cycle
@@ -28,7 +28,6 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/escalation"
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -119,44 +118,19 @@ type Tick struct {
 	// that may start all the same, and stopped is whether it may have been told to
 	// stop. Nil is a daemon with no runs bucket.
 	Fence func(ctx context.Context, repo, runID string) (stopped bool, err error)
+	// Replace is Fence for a run another is about to take the place of. It may be
+	// asked again, and answers runstore.ErrCancelled once anyone cancelled the
+	// run. Without it no task is replaced.
+	Replace func(ctx context.Context, repo, runID string) (stopped bool, err error)
 	// Notifier is where a finished run and a question for a person go, or nil
 	// for a daemon that tells nobody.
 	Notifier Notifier
-	// Triage is what this cycle acts on the long-run rule through (O14b): the
-	// readings, the two actions an outcome can ask for that are not a state
-	// write, and the audit log every outcome leaves a line in. Left unset the
-	// cycle triages nothing at all, which is the direction a daemon that was
-	// given no host, no run storage and no log fails in.
-	Triage TriageSeams
-	// Ladder is what this cycle walks the escalation ladder through (E10a):
-	// the readings the decision's facts are gathered from, the launcher a rung
-	// starts its run through, the comment a move posts and the log every move
-	// leaves a line in. Left unset the cycle escalates nothing at all, which is
-	// the direction a daemon that was given no run store, no provider and no
-	// log fails in.
-	Ladder LadderSeams
 	// ClearSince is the instant since which launches of repo have not been on
 	// hold: now while they are, zero when they never were. Nil is never. Time on
 	// hold counts towards no limit.
 	ClearSince func(repo string) time.Time
-	// ladderBusy is since when each item's ladder launch has answered busy.
-	ladderBusy map[string]time.Time
-	// ladderGoing is the items a run with no intent was going on when the ladder
-	// last read them, and when that was: they count against max_running
-	// (ladderCount).
-	ladderGoing map[string]time.Time
-	// Stalled is what this cycle does about an item whose pull request is
-	// stalled (SF4 of docs/stalled-pr-follow-up): the reading its runs and paths
-	// are gathered through, the launcher its follow-up is started by, and the
-	// lander its pull request is merged by. Left unset the cycle follows nothing
-	// up, lands nothing and records no stop, which is the direction a seam that
-	// was never wired fails in.
-	//
-	// No production caller sets it yet: newTick builds every other seam and none
-	// of these, so a daemon follows nothing up until a task implements the three
-	// and wires them. The launcher is where that is not plumbing — the pull
-	// request an item's follow-up pushes forward is not a fact its Spec carries.
-	Stalled StalledSeams
+	// Judge is what this cycle asks the next-move judge through (judge.go).
+	Judge JudgeSeams
 	// Decide is what this cycle reaches the decision agent through (O13): the
 	// agent itself and the log the fence is read from. Left unset the cycle
 	// judges nothing, which is where a daemon that was not started with
@@ -187,6 +161,8 @@ type Tick struct {
 	// an item whose pull request is never read stays in `review`, and nothing
 	// about a merge fails a cycle.
 	Merge MergeWaitSeams
+	// Land is the landing step's: what it asks, and through what it merges.
+	Land LandSeams
 	// Issues is what this cycle ingests the project's open issues through
 	// (B4, D2718–D2720, D2728, D2742): the repositories `issue_sync` names,
 	// read at most once per cadence, as the items the standing backlog's node
@@ -289,6 +265,8 @@ type Report struct {
 	// request is still open, or because the read did not happen, is not
 	// counted.
 	Merged int
+	// Landed is the items whose pull request the landing step merged.
+	Landed int
 	// Carried is how many of the plan's actions the starter carried out — a
 	// launch, a retry, a re-issue or an abandonment.
 	Carried int
@@ -326,34 +304,6 @@ type Report struct {
 	// It is a write like any other and it is counted like one: a cycle whose
 	// only news is the deadlock it found has done something.
 	Blocked int
-	// Triaged is how many runs the cycle judged past the threshold and acted
-	// on. A run the rule was read about but did not have an outcome for — one
-	// under the threshold — is not counted, and neither is one whose line the
-	// log already carries.
-	Triaged int
-	// Escalated is how many moves the cycle's ladder made: a rung a run was
-	// started for, and a rung recorded for the hook the rungs past rung 2
-	// attach through. The floor, rung 1, is not a move — the item's own loop
-	// is what resumes it — and neither is an item the ladder asked a person
-	// about, nor a wait a hook retried (Waited).
-	Escalated int
-	// Waited is how many waits the cycle retried: a ladder run that has not
-	// reported, a rung 3 hook that read a
-	// reading still moving and left the item where it stands for the next cycle
-	// to read again (LadderWaiting, MergeOutcome.Retry), or one that found the
-	// item held and waits on the person's own release, or a stalled step that
-	// found the item waiting on an upstream. It is not a move and
-	// it is not a question — nothing was launched, landed or asked — and it is
-	// what keeps such a cycle from being read as one that did nothing: the
-	// daemon is waiting on something the reading says is going, and the item's
-	// own question ends the wait (D1228, mergeRetryWindow).
-	Waited int
-	// Stalled is how many of the cycle's items a stalled pull request was acted
-	// on for: the follow-up started, the landing made, the stop recorded. All
-	// three are work — the stop is a write, and it is the write that keeps the
-	// cycle from reading the same stalled pull request again — so a cycle whose
-	// only news is one of them is not a cycle that did nothing (outcome).
-	Stalled int
 	// Swept is how many times the sweep ended an attempt, asked a person or
 	// closed its own question.
 	Swept int
@@ -371,22 +321,14 @@ type Report struct {
 	// NotifyErr is a notification a sink would not take. It never fails the
 	// cycle: what a cycle must not lose is the write behind the notification.
 	NotifyErr error
-	// LadderErr is what the ladder could not do for some items: a read, a
-	// launch, a hook or a comment. None fails the cycle.
-	LadderErr error
+	// LandErr is what the landing step could not do for an item. It ends no cycle.
+	LandErr error
 	// ResumeErr is the pauses the cycle would not resume and why: a node this
 	// release cannot read, and a pause a launcher would not start. It never
 	// fails the cycle — the pause is still due at the next tick, and one pause
 	// that cannot be resumed must not hold the daemon's other work back — and
 	// it is what the loop's log reads.
 	ResumeErr error
-	// StalledErr is a reading the stalled step could not make, or a landing it
-	// could not carry out, for one item. It never fails the cycle: one item's
-	// reading is that item's turn, and the other items of the node and the plan
-	// and nodes beside it carry on — the direction a repository's own merge read
-	// takes, where a read that did not happen warns rather than ending the
-	// cadence. It is what the loop's log reads.
-	StalledErr error
 	// PinErr is every item this cycle left alone because its context could not
 	// be pinned (ErrContextPin). It never fails the cycle.
 	PinErr error
@@ -606,6 +548,8 @@ type cycle struct {
 	refused    string
 	refusedRun string
 	now        time.Time
+	// landing is what the landing step learned this cycle, by sweepKey.
+	landing map[string]landNote
 	// counts is what the caps are read against: the intents of every node as
 	// this cycle's folds and merge left them. It is read once and not per node,
 	// so that a launch this cycle has already decided is counted by the tally
@@ -633,9 +577,6 @@ type cycle struct {
 	held map[string]bool
 	// offered is the items this cycle has already tried to bump, by claim path.
 	offered map[string]bool
-	// waiting is the items the stalled step found waiting on an upstream, by
-	// claim path: the ladder starts nothing for them.
-	waiting map[string]bool
 	// unreadable is every repository this cycle has found its own configuration
 	// unreadable for, by repository: the repositories whose items the plan now
 	// leaves out, kept so that one repository's read failure adds one line to
@@ -644,8 +585,8 @@ type cycle struct {
 	// sit in several of the nodes this cycle works.
 	unreadable map[string]bool
 	// cross is what this cycle's own items' cross references resolved to
-	// (D3208), read once for the whole cycle: the plan and the ladder of every
-	// node read it, and it is the reading the cycle's own writes leave alone —
+	// (D3208), read once for the whole cycle: the plan of every
+	// node reads it, and it is the reading the cycle's own writes leave alone —
 	// a reference is another orchestrator's item, and nothing here writes one.
 	cross crossPhases
 	// reports is what the runs said, by run id; nil until they were read.
@@ -664,8 +605,6 @@ type cycle struct {
 	// sweepKey, and indexErr why the run index does not say how far it goes.
 	unreadUpstream map[string]error
 	indexErr       error
-	// ladderSince is the busy clock of the item the ladder is on.
-	ladderSince time.Time
 }
 
 // skipUnreadableRepo records one repository whose own configuration a launch
@@ -717,7 +656,7 @@ func (c *cycle) holdLaunch(err error) bool {
 }
 
 // newRunsHeld is holdLaunch for a hold on new runs alone. Any other wait of a
-// follow-up or a ladder launch is the item's own, and is said with its ID.
+// follow-up is the item's own, and is said with its ID.
 func (c *cycle) newRunsHeld(err error) bool {
 	var held *LaunchHeld
 	return errors.As(err, &held) && held.NewRuns && c.holdLaunch(err)
@@ -750,7 +689,7 @@ func (c *cycle) blockTwins(ctx context.Context) error {
 			if !c.fresh || OverCap(c.state) {
 				break
 			}
-			if _, open := openIntentOf(c.state, w.ID); open || !w.Phase.Startable() || w.Approved == nil && !LadderMayRun(c.state, w) {
+			if _, open := openIntentOf(c.state, w.ID); open || !w.Phase.Startable() || w.Approved == nil && !SpentMayRun(c.state, w) {
 				continue
 			}
 			var held *LaunchHeld
@@ -1612,6 +1551,7 @@ func (c *cycle) run(ctx context.Context) error {
 	for _, r := range reports {
 		c.reports[r.RunID] = r
 	}
+	c.readLadders(ctx)
 	// The end of a teammate's backlog run is their daemon's to record and to tell
 	// them. Past the run's own limit anybody's daemon records it, so that an
 	// approver whose daemon is off keeps nothing open for good.
@@ -1656,7 +1596,7 @@ func (c *cycle) run(ctx context.Context) error {
 	// request has since merged is `done` before the plan is made, so the work
 	// that depends on it starts in this cycle rather than the next one (D2735).
 	// The state node's own turn follows, in the order it has always had: what it
-	// launches, then the ladder, the long-run rule, the decision agent and the
+	// launches, then the landings, the next moves, the decision agent and the
 	// labels.
 	c.bind(0)
 	if err := c.merge(ctx); err != nil {
@@ -1673,6 +1613,11 @@ func (c *cycle) run(ctx context.Context) error {
 	if err := c.syncIssues(ctx); err != nil {
 		return c.settled(err)
 	}
+	// Before the references are read, so what waits for a split task starts in the
+	// cycle that finishes it.
+	if err := c.settleSplits(ctx); err != nil {
+		return c.settled(err)
+	}
 	// The cross-orchestrator references follow: the items of the other
 	// orchestrators this cycle's own items name (D3208), read once each, and the
 	// cycles among them, which are what D3220 blocks. It lands after the fold and
@@ -1685,6 +1630,9 @@ func (c *cycle) run(ctx context.Context) error {
 	if err := c.blockTwins(ctx); err != nil {
 		return c.settled(err)
 	}
+	if err := c.blockSpent(ctx); err != nil {
+		return c.settled(err)
+	}
 	// The counts are read once, here, and held for every node the cycle plans —
 	// the state node and the plan and backlog nodes after it. Reading them again
 	// per node would count the launches this cycle has itself committed, which
@@ -1693,7 +1641,7 @@ func (c *cycle) run(ctx context.Context) error {
 	// cycle is what this reading leaves out.
 	own := c.tick.Caps.own(c.states())
 	c.counts = CountsOfAll(own, c.now)
-	c.counts.Running += len(c.tick.ladderGoing) - waitingBumps(view, own...)
+	c.counts.Running += c.laddersGoing() - waitingBumps(view, own...)
 	// And the pause is read with them, over the same nodes: the question that
 	// stops the daemon is on the state node whatever node the run behind it
 	// belonged to, so a plan node or the backlog that read the pause off its own
@@ -1701,18 +1649,14 @@ func (c *cycle) run(ctx context.Context) error {
 	// D2022 (a)) — and a workspace's refusal folded above is one this same cycle
 	// has to stop on, which is why the reading is here and not at the load.
 	c.paused = c.anyNode(func(s State) bool { return BreakerOpen(s, c.now) })
-	if err := c.upstream(ctx); err != nil {
+	if err := c.moves(ctx); err != nil {
 		return c.settled(err)
 	}
-	// The stalled pull requests come before the plan, and that order is the whole
-	// of why the step can act: the follow-up the rule asks for is the attempt the
-	// plan would start itself (nextAttempt), so a step that ran after the plan
-	// would find the item's allowance already spent by a retry the runs' own
-	// class never reached, and a stop would be written beside a launch it was
-	// there to prevent. The step commits the intent before it starts anything, so
-	// the plan this cycle makes afterwards reads the room as spent and does not
-	// start the same follow-up a second time (stalledFollowUp).
-	if err := c.stalled(ctx); err != nil {
+	// Before the launches, so what waited for a landing starts in this cycle.
+	if err := c.land(ctx); err != nil {
+		return c.settled(err)
+	}
+	if err := c.upstream(ctx); err != nil {
 		return c.settled(err)
 	}
 	if err := c.carry(ctx, view); err != nil {
@@ -1725,12 +1669,6 @@ func (c *cycle) run(ctx context.Context) error {
 	// project's, so a plan node or the backlog that resumed the same pause again
 	// would be a second resumer of one node (D3185).
 	if err := c.resume(ctx); err != nil {
-		return c.settled(err)
-	}
-	if err := c.escalate(ctx); err != nil {
-		return c.settled(err)
-	}
-	if err := c.triage(ctx); err != nil {
 		return c.settled(err)
 	}
 	if err := c.decide(ctx, view); err != nil {
@@ -1746,9 +1684,6 @@ func (c *cycle) run(ctx context.Context) error {
 	for i := 1; i < len(c.nodes); i++ {
 		c.bind(i)
 		if err := c.upstream(ctx); err != nil {
-			return c.settled(err)
-		}
-		if err := c.stalled(ctx); err != nil {
 			return c.settled(err)
 		}
 		if err := c.carry(ctx, view); err != nil {
@@ -2011,7 +1946,7 @@ func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 	// fold is the only way out of a corner the compaction alone cannot leave.
 	// A write that still will not land is named (Overflow) and the cycle
 	// carries on.
-	ops, folded, notes, err := foldOps(c.state, reports, c.now)
+	ops, folded, notes, err := foldOps(c.state, reports, c.now, c.waitedOn)
 	if err != nil {
 		return err
 	}
@@ -2067,7 +2002,7 @@ func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 // it does not already carry are refused and named (Overflow) rather than ending
 // the cycle (X4: a node over its cap stops that node alone).
 func (c *cycle) foldNode(ctx context.Context, reports []RunReport) error {
-	ops, folded, notes, err := foldOps(c.state, reports, c.now)
+	ops, folded, notes, err := foldOps(c.state, reports, c.now, c.waitedOn)
 	if err != nil {
 		return err
 	}
@@ -2216,6 +2151,14 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			if asked[a.ItemID] {
 				continue
 			}
+			if w, ok := c.state.Item(a.ItemID); ok && slot && a.Kind != ActionReissue && runsLeft(c.state, w) == 0 && (!bump || counted(w)) {
+				// A piece started in this cycle took the last run they share.
+				asked[a.ItemID] = true
+				c.held[claimKey(c.state.AgentID, w)] = true
+				c.planned--
+				skipped = true
+				continue
+			}
 			if c.repoIsUnreadable(a) {
 				// This repository's read already failed in this cycle, and the
 				// plan was made before that was known: its other items are the
@@ -2258,8 +2201,15 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				skipped = true
 				continue
 			}
+			start := func() (State, error) {
+				next, err := starter.Start(ctx, c.state, a, c.now)
+				if errors.Is(err, ErrStaleTask) {
+					return c.renew(ctx, starter, next, a, err)
+				}
+				return next, err
+			}
 			if err == nil {
-				next, err = starter.Start(ctx, c.state, a, c.now)
+				next, err = start()
 			}
 			if errors.Is(err, ErrItemClaimed) || errors.Is(err, ErrContextPin) {
 				ticket.Done(err)
@@ -2303,7 +2253,7 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 					return cerr
 				}
 				if moved {
-					next, err = starter.Start(ctx, c.state, a, c.now)
+					next, err = start()
 				}
 				if errors.Is(err, ErrTooLarge) {
 					ticket.Release()
@@ -2453,11 +2403,11 @@ func (c *cycle) resume(ctx context.Context) error {
 // the intent its refused launch left is not a run (openIntentElsewhere).
 func (c *cycle) outcome() CycleOutcome {
 	switch {
-	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Stalled > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0 || c.rep.Closed > 0 || c.rep.Swept > 0:
+	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Landed > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0 || c.rep.Closed > 0 || c.rep.Swept > 0:
 		return CycleProgress
 	case c.rep.DecideOutcome != "":
 		return c.rep.DecideOutcome
-	case c.anyNode(func(s State) bool { return c.openIntentElsewhere(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0 || c.rep.Held > 0:
+	case c.anyNode(func(s State) bool { return c.openIntentElsewhere(s) || hasReviewWait(s) }) || c.rep.Skipped > 0 || c.rep.Held > 0:
 		return CycleInFlight
 	case c.rep.ResumeErr == nil && !c.anyActionable():
 		return CycleIdle
@@ -2477,10 +2427,9 @@ func (c *cycle) anyActionable() bool {
 }
 
 // hasActionableWork reports whether the node holds an item the daemon could
-// start or is waiting on: one a run is moving through, one the ladder still
-// carries and has not handed to a person, or one the plan would start
+// start or is waiting on: one a run is moving through, or one the plan would start
 // (nextAttempt). A held item, a drifted spec, a spent allowance or an open
-// ladder question waits on a person, not on the daemon.
+// question waits on a person, not on the daemon.
 func hasActionableWork(s State, other crossPhases, caps Caps) bool {
 	for _, w := range s.WorkItems {
 		switch {
@@ -2488,19 +2437,12 @@ func hasActionableWork(s State, other crossPhases, caps Caps) bool {
 			return true
 		case caps.notMine(w) != "":
 			continue
-		case w.Escalation != nil && w.Phase != PhaseDone && w.Phase != PhaseCancelled && !s.Holds(w.ID) && !ladderAsked(s, w.ID):
-			return true
 		}
 		if _, ok := nextAttempt(s, other, w); ok {
 			return true
 		}
 	}
 	return false
-}
-
-func ladderAsked(s State, itemID string) bool {
-	d, ok := s.Decision(ladderQuestionID(itemID))
-	return ok && !d.Resolved()
 }
 
 // commit writes a state this cycle derived — to the node the cycle is working
@@ -2548,30 +2490,6 @@ func saveNode(ctx context.Context, store Store, next State, etag ETag) (ETag, er
 			ErrStateMoved, back.Rev, next.Rev)
 	}
 	return left, nil
-}
-
-// reread takes the node as it now stands after a write this cycle did not make.
-//
-// The rung 3 hook lands its moves through its own seam (BeyondSeams.Node), with
-// the store's own conditional write, and the ETag that leaves is not the one
-// this cycle holds: the state it derived and the ETag it read are both older
-// than the document the hook left, so the next write it makes in the same Step
-// — another item's question, the triage, the decision — would be refused under
-// a revision that is already gone. Reading the node back is what gives the
-// cycle the document its next write derives from, and it is the same read the
-// seam could not make for it: the hook is handed the store and not the cycle.
-//
-// A read that fails leaves the cycle with nothing it may write rather than with
-// a state it can no longer place (fresh), which is the direction the breaker's
-// own question and the triage already decline in.
-func (c *cycle) reread(ctx context.Context) error {
-	back, etag, err := c.tick.Store.Load(ctx)
-	if err != nil {
-		c.fresh = false
-		return err
-	}
-	c.state, c.etag = back, etag
-	return nil
 }
 
 // closeRetiredQuestion closes an open question of an earlier release's cycle
@@ -2638,73 +2556,11 @@ func (c *cycle) say(ctx context.Context, n Notification) {
 	}
 }
 
-// TriageSeams is what one cycle acts on the long-run rule through (O14b): the
-// read that gathers the rule's input, the two things an outcome can ask for
-// that are not a state write, and the log every outcome leaves a line in. All
-// three or none — a Tick built with none triages nothing, which is where a
-// daemon with no host, no run storage or no audit log stands.
-type TriageSeams struct {
-	Read TriageReader
-	Act  TriageActor
-	Log  TriageLog
-}
-
-// Set reports whether every seam is there.
-func (s TriageSeams) Set() bool { return s.Read != nil && s.Act != nil && s.Log != nil }
-
-// TriageTarget is one run this cycle is due to judge: the item waiting on it,
-// the run id its attempt recorded, how long that attempt has been going and
-// the threshold it passed.
-type TriageTarget struct {
-	Item      WorkItem
-	RunID     string
-	Age       time.Duration
-	Threshold time.Duration
-}
-
-// TriageReader gathers the rule's input for one run: the record, the pull
-// request, the CI state and the findings file, each from where it lives. A
-// reading that could not be made is reported inside the input — the rule's own
-// unreadable inputs, which it fails closed on — and an error is a read that
-// did not happen, which ends the cycle instead of judging a run on nothing.
+// TriageAfter is the age at which the long-run rule is due, which `fugaro runs
+// watch` prints against: the default ceiling for the mode (D2032). Zero when the
+// table carries no row for the mode, which the rule reads as not due.
 //
-// The age and the threshold are not the reader's: the cycle overwrites them
-// from the target, so a run is due by the daemon's clock and the ladder's
-// figure and by nothing else.
-type TriageReader interface {
-	TriageInput(ctx context.Context, target TriageTarget) (TriageInput, error)
-}
-
-// TriageActor carries out the two things an outcome can ask for beside a state
-// write: landing the pull request the rule judged, and stopping the run it
-// judged. A merge is at the head the rule read — a host that refuses it is a
-// refusal the cycle reports to a person — and a cancel is the run's own cancel
-// path, so the runner it stops still finalizes what it has.
-type TriageActor interface {
-	Merge(ctx context.Context, target TriageTarget, pr gitprov.PRInfo) error
-	Cancel(ctx context.Context, target TriageTarget) error
-}
-
-// TriageLog is O3's audit log as one cycle writes it. Triaged answers whether
-// this run's line is already there, which is what makes a repeated cycle
-// append nothing and act on nothing; Append writes one line under the id the
-// entry derives from its subject and transition.
-type TriageLog interface {
-	Triaged(ctx context.Context, run string) (bool, error)
-	Append(ctx context.Context, entry Entry) error
-}
-
-// TriageAfter is the age at which the long-run rule is due: the ladder's own
-// ceiling for the mode, `escalation.r3_after_hours` — the moment its rung 3,
-// this rule's MergeAsIs, applies — and never a key of its own, because the
-// local key this slice was once planned around was never built and is retired
-// with the ladder's own figure (D2032). Zero when the ladder carries no row
-// for the mode, which the rule reads as not due.
-//
-// A work item carries a rigor *tier* and the ladder is keyed by rigor *mode*,
-// and nothing maps one to the other yet (the mode is gathered per run, which
-// no release does): every item is therefore judged under the default mode's
-// row. The critical-path factor is not applied here either — it scales the
+// The critical-path factor is not applied here either — it scales the
 // review rounds a mode gets, not the age at which a long run is judged.
 func TriageAfter(mode rigor.Rigor) time.Duration {
 	row, ok := escalation.DefaultThresholds().Rows[mode]
@@ -2712,82 +2568,6 @@ func TriageAfter(mode rigor.Rigor) time.Duration {
 		return 0
 	}
 	return time.Duration(row.CeilingHours * float64(time.Hour))
-}
-
-// triage is one cycle's turn at the rule: every item with a run recorded whose
-// attempt has passed the threshold, the rule read about each of them, and what
-// it answered carried out — unless the log already carries the run's line, in
-// which case the cycle leaves it alone, which is the whole of the idempotence.
-//
-// A cycle that no longer holds the node does not triage at all: the outcomes
-// act on the world (a merge, a cancel) and file work, and one read from a node
-// this cycle cannot write is not a state to act from.
-func (c *cycle) triage(ctx context.Context) error {
-	if !c.tick.Triage.Set() || !c.fresh || OverCap(c.state) {
-		return nil
-	}
-	for _, target := range triageDue(c.state, c.now, TriageAfter(rigor.Default)) {
-		// A run is judged once: a paused one not before it could resume.
-		if c.reports[target.RunID].Pause != nil {
-			it, _ := attemptOf(c.state, target.RunID)
-			if target.Age = c.now.Sub(waitedSince(c.tick.ClearSince, it.At, target.Item.Repo)); target.Age < target.Threshold {
-				continue
-			}
-		}
-		done, err := c.tick.Triage.Log.Triaged(ctx, target.RunID)
-		if err != nil {
-			return err
-		}
-		if done {
-			continue
-		}
-		in, err := c.tick.Triage.Read.TriageInput(ctx, target)
-		if err != nil {
-			return err
-		}
-		in.Elapsed, in.Threshold = target.Age, target.Threshold
-		in.State, in.Item = c.state, target.Item
-		out := Triage(in)
-		if !out.Due() {
-			// A run the rule read no outcome for is left undocumented: it is
-			// judged again next cycle, which is what makes a threshold that
-			// comes due later one the daemon still reaches.
-			continue
-		}
-		if err := c.triaged(ctx, target, in, out); err != nil {
-			return err
-		}
-		c.rep.Triaged++
-	}
-	return nil
-}
-
-// triageDue is the runs a cycle's triage is about: every item with a run
-// recorded whose attempt for that run has been going at least the threshold.
-// The attempt is found by the run id the item names rather than by whether it
-// has reported: the rule has an outcome for a run that has ended (the merge
-// gate reads a terminal record) and one for a run still going, so both are
-// judged here.
-func triageDue(s State, now time.Time, threshold time.Duration) []TriageTarget {
-	if threshold <= 0 {
-		return nil
-	}
-	var out []TriageTarget
-	for _, w := range s.WorkItems {
-		if w.RunID == "" {
-			continue
-		}
-		it, ok := attemptOf(s, w.RunID)
-		if !ok {
-			continue
-		}
-		age := now.Sub(it.At)
-		if age < threshold {
-			continue
-		}
-		out = append(out, TriageTarget{Item: w, RunID: w.RunID, Age: age, Threshold: threshold})
-	}
-	return out
 }
 
 // attemptOf is the intent recorded for one run id, reported or not.
@@ -2798,217 +2578,6 @@ func attemptOf(s State, runID string) (Intent, bool) {
 		}
 	}
 	return Intent{}, false
-}
-
-// triaged carries one outcome out and writes the line that fences it.
-//
-// The order is the rule's: the act first — the merge the rule judged with
-// every input read, the cancel that stops the run — then the state the outcome
-// demands, then the line. A line is therefore only ever written for something
-// that happened, and a cycle that died in the act leaves the run unfenced for
-// the next one, which is the direction a lost write has to fail in.
-func (c *cycle) triaged(ctx context.Context, target TriageTarget, in TriageInput, out TriageOutcome) error {
-	text := triageLine(out)
-	var (
-		ops  []Op
-		told []Notification
-	)
-	switch out.Kind {
-	case MergeAsIs:
-		// The one outcome that asks for a merge without a person, and the
-		// only merge this package ever asks for: the head is the one the
-		// rule judged, and the actor's own implementation is what refuses a
-		// head that moved or a diff nothing corroborates.
-		//
-		// An item the daemon adopted at start-up is the one this rule may not
-		// hand the host at all (D2702): adoption writes it for a run in
-		// flight with no approval of a person's, and the ladder's rung 3 —
-		// the other place in this package that lands work — refuses an
-		// adopted item for exactly that reason (adoptedMergeRefused). The
-		// rule cannot see this: it reads the run's inputs and never the item,
-		// so the refusal is here, in the shape an actor's own refusal is
-		// recorded in, and the person the approval belongs to is asked.
-		if adoptedMergeRefused(target.Item, escalation.R3) {
-			text = triageLine(out) + " " + string(ReasonMergeRefused) + " (" + codeUnapproved + ")"
-			if op, question, ok := c.askPerson(target, mergeRefusedQuestion(target, codeUnapproved)); ok {
-				ops, told = append(ops, op), append(told, question)
-			}
-			break
-		}
-		err := c.tick.Triage.Act.Merge(ctx, target, *in.PR)
-		code := mergeRefusalCode(err)
-		switch {
-		case err == nil:
-			text = triageLine(out) + " (merged)"
-			if op, ok := c.followUp(target, in); ok {
-				ops = append(ops, op)
-			}
-		case code != "":
-			// A refusal is not an outage: the host said no to this merge —
-			// the head moved, its merge cannot be bound to one, it holds no
-			// merge credential — and what the rule judged is not what lands.
-			// That is a person's to read, and the line below fences the run
-			// for it. The line carries both: the outcome and its evidence,
-			// then the refusal and its closed code, so the log is never read
-			// as a merge that landed.
-			text = triageLine(out) + " " + string(ReasonMergeRefused) + " (" + code + ")"
-			if op, question, ok := c.askPerson(target, mergeRefusedQuestion(target, code)); ok {
-				ops, told = append(ops, op), append(told, question)
-			}
-		default:
-			return err
-		}
-	case Escalate:
-		if err := c.tick.Triage.Act.Cancel(ctx, target); err != nil {
-			return err
-		}
-		if op, question, ok := c.askPerson(target, escalateQuestion(target, out)); ok {
-			ops, told = append(ops, op), append(told, question)
-		}
-	case Restart:
-		// A run that is going nowhere is stopped here, and the smaller scopes
-		// the rule named are filed for a person to approve: the daemon files
-		// them unapproved, and only a person's own approval starts them
-		// (D1226).
-		if err := c.tick.Triage.Act.Cancel(ctx, target); err != nil {
-			return err
-		}
-		ops = append(ops, c.smallerScopes(target, out)...)
-	case RecommendOnly:
-		// The outcome that raises nothing, files nothing, merges nothing and
-		// cancels nothing: what it does is the line below, which names the
-		// input nobody could read.
-	}
-	if len(ops) > 0 {
-		// The triage is a write like the fold's: a node whose size fence refuses
-		// it is compacted and the ops applied once more (applyOrCompact), and a
-		// node that still will not take them is named (Overflow) and the triage
-		// is left for the next cycle — the line below is not written for a move
-		// that did not land, and one write that cannot land must not end the
-		// cycle (requirement 3).
-		next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return nil
-		}
-		if err := c.commit(ctx, next); err != nil {
-			return err
-		}
-	}
-	if err := c.tick.Triage.Log.Append(ctx, Entry{Subject: target.RunID, Transition: triageTransition, Text: text}); err != nil {
-		return err
-	}
-	for _, n := range told {
-		c.say(ctx, n)
-	}
-	return nil
-}
-
-// ErrTriageUncorroborated is how a triage actor refuses a merge the rule
-// judged: the paths the merge gate classified are the run's own account of its
-// diff, and nothing the actor can read corroborates them at the judged head.
-//
-// The job writes that record from inside the container it shares with the
-// agent (design §6.1), so a run can describe its diff as one of audit-safe
-// paths while carrying a sensitive one, and a merge taken on it would land
-// work nobody was asked about. The read that lifts this refusal is the host's
-// changed files at the head under judgement; until a provider answers one, no
-// merge lands unattended, and the outcome becomes a person's question.
-var ErrTriageUncorroborated = errors.New("the changed paths are not corroborated at the judged head")
-
-// codeUncorroborated is that refusal's closed code in the log and the question.
-const codeUncorroborated = "uncorroborated"
-
-// codeUnapproved is the closed code of the other merge this file refuses: the
-// item the rule judged was adopted from a run the daemon did not start, and no
-// person has approved it (D2702). It is not an error an actor answers with — the
-// item is not the actor's to see — so it is written where the refusal is made
-// rather than mapped from one, and it is a closed code of the same vocabulary
-// for the same reason: the line and the question carry no untrusted text.
-const codeUnapproved = "unapproved"
-
-// mergeRefusalCode is the closed code of a merge the actor refused, or ""
-// when the error is not a refusal at all. A refusal is a person's: the head
-// moved under the call, the provider's merge cannot be bound to an expected
-// head at all, it holds no merge credential, the pull request is no longer
-// open, or the diff under judgement is nobody's but the run's own word.
-// Everything else is an outage — a host that did not answer — which the next
-// cycle retries.
-//
-// The codes are this file's own vocabulary and never the provider's message:
-// O3's line carries closed codes and no untrusted text, and two providers
-// spell one refusal two ways.
-func mergeRefusalCode(err error) string {
-	for code, sentinel := range map[string]error{
-		codeUncorroborated:      ErrTriageUncorroborated,
-		"head_moved":            gitprov.ErrHeadMoved,
-		"no_head_precondition":  gitprov.ErrMergeNoHeadPrecondition,
-		"no_merge_mint":         gitprov.ErrNoMergeMint,
-		"pull_request_not_open": gitprov.ErrPRNotOpen,
-	} {
-		if errors.Is(err, sentinel) {
-			return code
-		}
-	}
-	return ""
-}
-
-// askPerson is the question an outcome raises for a person: one decision per
-// run, under the run's own id, and nothing when the node already carries it — a
-// decision_add on an id that is there is refused, so a cycle that re-runs
-// after a write that landed asks once.
-func (c *cycle) askPerson(target TriageTarget, question string) (Op, Notification, bool) {
-	id := target.RunID + "-" + triageTransition
-	if _, ok := c.state.Decision(id); ok {
-		return Op{}, Notification{}, false
-	}
-	op := Op{Op: OpDecisionAdd, Decision: &DecisionOp{ID: id, Question: question, WaitingOn: OnPerson}}
-	return op, Notification{Kind: NotifyDecisionNeeded, Subject: id, Text: question}, true
-}
-
-// smallerScopes is the work a restart files: one item per reason the rule gave,
-// each waiting for a person's approval — never approved here, because a daemon
-// that approved its own work items would be the standing approval D1226
-// refuses. An item whose name the node already carries is not filed again, so a
-// cycle that re-runs after a committed write adds nothing.
-func (c *cycle) smallerScopes(target TriageTarget, out TriageOutcome) []Op {
-	var ops []Op
-	for _, reason := range out.Reasons {
-		id := target.RunID + "-" + string(reason)
-		if _, ok := c.state.Item(id); ok {
-			continue
-		}
-		ops = append(ops, newItemOp(id,
-			"a smaller scope: "+target.Item.Title,
-			"The triage restarted run "+target.RunID+" ("+string(reason)+"): the run is over or going nowhere, and what it was asked to do is not one attempt's work. Split it into a scope a person can approve; this item waits for that approval.",
-			target.Item))
-	}
-	return ops
-}
-
-// followUp is the work a merge leaves behind: the findings the run wrote that
-// did not block the landing are still open, and a person decides what to do
-// about them. A merge with nothing open leaves nothing to file, and a finding
-// about a person's commit is not filed (toFile).
-func (c *cycle) followUp(target TriageTarget, in TriageInput) (Op, bool) {
-	open, _ := toFile(in.Record, in.Findings.List)
-	if len(open) == 0 || in.Record == nil {
-		return Op{}, false
-	}
-	id := target.RunID + "-follow-up"
-	if _, ok := c.state.Item(id); ok {
-		return Op{}, false
-	}
-	lines := make([]string, 0, len(open))
-	for _, f := range open {
-		lines = append(lines, string(f.Severity))
-	}
-	return newItemOp(id,
-		"the findings run "+target.RunID+" left open",
-		"Run "+target.RunID+" was merged with these findings still open: "+strings.Join(lines, ", ")+". Decide each one; this item waits for a person's approval.",
-		target.Item), true
 }
 
 // newItemOp is one work item a cycle files: the repo, the recipe and the tier
@@ -3022,44 +2591,6 @@ func newItemOp(id, title, brief string, of WorkItem) Op {
 	return Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{
 		ID: id, Title: &title, Repo: &repo, Recipe: &recipe, RigorTier: &tier, Brief: &brief, Phase: &phase,
 	}}
-}
-
-// triageLine is what the audit log carries for one outcome: the outcome and
-// the reasons it was taken for, in the rule's own words, so a person reading a
-// long run's ending reads the evidence and not a story about it.
-func triageLine(out TriageOutcome) string {
-	return string(out.Kind) + ": " + triageCodes(out)
-}
-
-// triageCodes is an outcome's reasons as one line of closed codes.
-func triageCodes(out TriageOutcome) string {
-	codes := make([]string, 0, len(out.Reasons))
-	for _, r := range out.Reasons {
-		codes = append(codes, string(r))
-	}
-	return strings.Join(codes, " ")
-}
-
-// escalateQuestion is what a person is asked about a run the triage escalated:
-// the codes the rule read it for, and the run they were read in.
-func escalateQuestion(target TriageTarget, out TriageOutcome) string {
-	return "The triage escalated run " + target.RunID + " (" + triageCodes(out) + "). The run was stopped; read the finding and decide what happens to it."
-}
-
-// mergeRefusedQuestion is what a person is asked about a merge that was
-// refused: the refusal is theirs to act on — a moved head is a review, an
-// unbound merge and a missing credential are configuration, an uncorroborated
-// diff is the one the daemon will not land by itself, and an item nobody
-// approved is the one no daemon may land at all — and the run keeps its own
-// record either way.
-func mergeRefusedQuestion(target TriageTarget, code string) string {
-	if code == codeUncorroborated {
-		return "The triage will not land the pull request of run " + target.RunID + " by itself: the changed paths it judged are the run's own account of its diff, and no host read of the judged head corroborates them (" + code + "). Read the diff and land it yourself, or close it."
-	}
-	if code == codeUnapproved {
-		return "The triage will not land the pull request of run " + target.RunID + " by itself: the item stands for a run the daemon adopted at start-up and no person has approved it (" + code + "). Approve the item, or read the diff and land the pull request yourself."
-	}
-	return "The triage could not land the pull request of run " + target.RunID + " (" + code + "). Decide what happens to it."
 }
 
 // DecideSeams is what one cycle reaches the decision agent through (O13): the
@@ -3090,12 +2621,6 @@ func (s DecideSeams) Set() bool { return s.Agent != nil && s.Log != nil }
 type WakeReason string
 
 const (
-	// WakeRetriesExhausted is the spec's "task failed, retries exhausted": an
-	// item whose phase is failed, whose approval is spent, and whose newest
-	// attempt under that approval ended failed. Nothing in this package moves
-	// such an item — another attempt needs a person's approval (D1226), and
-	// recovery has nothing to re-issue because the attempt reported.
-	WakeRetriesExhausted WakeReason = "retries-exhausted"
 	// WakeStuck is the spec's "task stuck past timeout": an attempt that has
 	// not reported, whose run never started, older than the window its claim is
 	// good for (ClaimTTL). Recovery re-issues it, which is the deterministic
@@ -3103,8 +2628,7 @@ const (
 	// not going.
 	//
 	// A run that started and has not reported is the other row of that table —
-	// a heartbeat, which is code's, however long it goes — and a run past the
-	// ladder's own ceiling is the long-run triage's (O14b, code by D1244).
+	// a heartbeat, which is code's, however long it goes.
 	WakeStuck WakeReason = "stuck"
 	// WakeAmbiguousResult is the spec's "ambiguous review result": an item in a
 	// phase an attempt is still expected from, whose newest attempt reported an
@@ -3209,11 +2733,6 @@ func DecideAuditID(c DecideCase) string { return EntryID(c.ItemID, decideTransit
 func judgementCases(s State, view RunView, now time.Time) []DecideCase {
 	var out []DecideCase
 	for _, w := range s.WorkItems {
-		if it, ok := retriesExhausted(s, w); ok {
-			out = append(out, DecideCase{ItemID: w.ID, Reason: WakeRetriesExhausted, Attempt: it})
-		}
-	}
-	for _, w := range s.WorkItems {
 		if it, ok := stuckAttempt(s, view, w, now); ok {
 			out = append(out, DecideCase{ItemID: w.ID, Reason: WakeStuck, Attempt: it})
 		}
@@ -3226,28 +2745,6 @@ func judgementCases(s State, view RunView, now time.Time) []DecideCase {
 	return out
 }
 
-// retriesExhausted is the spec's "task failed, retries exhausted" read at this
-// release's state: the item's phase is failed, no approval stands over it, and
-// the newest attempt the approval it spent ended failed.
-//
-// The spent marker is what makes the case the daemon's own: an item a person or
-// a session moved to failed writes none, and the daemon asks no model about a
-// judgement somebody already made about the item.
-func retriesExhausted(s State, w WorkItem) (Intent, bool) {
-	if w.Phase != PhaseFailed || w.Approved != nil || w.SpentApprovalAt == nil {
-		return Intent{}, false
-	}
-	_, covered, ok := approvalAttempts(s, w.ID, *w.SpentApprovalAt)
-	if !ok {
-		return Intent{}, false
-	}
-	newest, ok := newestUnder(s, w.ID, *w.SpentApprovalAt, covered)
-	if !ok || newest.Outcome != OutcomeFailed {
-		return Intent{}, false
-	}
-	return newest, true
-}
-
 // stuckAttempt is the spec's "task stuck past timeout" read at this release's
 // state: an attempt that has not reported, whose run never started, older than
 // the window a claim is good for (ClaimTTL) — this release's timeout for a task
@@ -3258,8 +2755,9 @@ func retriesExhausted(s State, w WorkItem) (Intent, bool) {
 // the same answer recovery acts on.
 func stuckAttempt(s State, view RunView, w WorkItem, now time.Time) (Intent, bool) {
 	it, ok := openIntentOf(s, w.ID)
-	// A bump that has not started waits, and is blocked by its own limit.
-	if !ok || it.isBump() || view.Run(it.RunID).Started {
+	// A bump that has not started waits, and is blocked by its own limit. What
+	// goes beside the item's work is not the item being stuck.
+	if !ok || !it.ownRun() || view.Run(it.RunID).Started {
 		return Intent{}, false
 	}
 	if now.Sub(it.At) < ClaimTTL {
@@ -3306,7 +2804,7 @@ func ambiguousResult(s State, w WorkItem) (Intent, bool) {
 func newestAttempt(s State, itemID string) (Intent, bool) {
 	newest, found := Intent{}, false
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) != itemID || it.isBump() {
+		if IntentItem(it.ID) != itemID || !it.ownRun() {
 			continue
 		}
 		if !found || IntentAttempt(it.ID) > IntentAttempt(newest.ID) {
@@ -3337,6 +2835,9 @@ func (c *cycle) decide(ctx context.Context, view RunView) error {
 		return nil
 	}
 	for _, k := range judgementCases(c.state, view, c.now) {
+		if w, ok := c.state.Item(k.ItemID); ok && c.landsItself(w) {
+			continue
+		}
 		judged, err := c.tick.Decide.Log.Judged(ctx, DecideAuditID(k))
 		if err != nil {
 			return err

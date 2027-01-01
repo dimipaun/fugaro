@@ -53,7 +53,7 @@ const (
 	SignPath = "/v1/review/sign"
 	// VerifyPath is the path a coordinator asks whether a verdict's signature
 	// is one this service made (C3.9f). It is the sign route's counterpart and
-	// is served to a caller class of its own: a verifier holds no run identity,
+	// is served to the verifiers and the orchestrator: neither holds a run identity,
 	// so this path is answered ahead of the shared request parse that every
 	// other route is read by (ServeHTTP).
 	VerifyPath = "/v1/review/verify"
@@ -131,6 +131,11 @@ func routeAct(path string) (purpose, credential string) {
 		// run's mint and not a person's read, even though all three are signed
 		// with the one key.
 		return PurposeMergeMint, config.GitHubAppKeySecret
+	case BitbucketMergePath:
+		// The bundle's own Bitbucket token, replaced by the chosen one's name after.
+		return PurposeBitbucketMerge, config.BitbucketSecret
+	case BitbucketDraftPath:
+		return PurposeBitbucketDraft, config.BitbucketSecret
 	case PersonActPath:
 		// The act pushes with the bundle's own Bitbucket token, named here before
 		// the bundle is read and replaced by the chosen token's name after.
@@ -323,7 +328,7 @@ func servedRoute(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case MessagesPath, CountTokensPath, CredentialReadyPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, SignPath, VerifyPath, GitHubReadPath, PersonActionsTokenPath, MergeMintPath, LabelPath, LadderCommentPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath, RunProjectsPath, PersonProjectsPath, PersonVerifyPath:
+	case MessagesPath, CountTokensPath, CredentialReadyPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, SignPath, VerifyPath, GitHubReadPath, PersonActionsTokenPath, MergeMintPath, BitbucketMergePath, BitbucketDraftPath, LabelPath, LadderCommentPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath, RunProjectsPath, PersonProjectsPath, PersonVerifyPath:
 		return true
 	// The six identity routes (C1, R2): a run's identity is issued here, with
 	// every one of them answered ahead of the shared parse below. The
@@ -1008,7 +1013,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// "no admin endpoint" is kept by there being nothing to reach rather
 		// than by a check inside a handler.
 		s.refuse(w, http.StatusNotFound, "not_found",
-			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+CredentialReadyPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+ActionsTokenPath+", "+SignPath+", "+VerifyPath+", "+GitHubReadPath+", "+PersonActionsTokenPath+", "+MergeMintPath+", "+LabelPath+", "+LadderCommentPath+", "+IssuePath+", "+PersonActPath+", "+PersonCheckPath+", "+SettleMintPath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+PersonalPoolListPath+", "+PersonalPoolRmPath+", "+PersonalPoolEditPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+RunProjectsPath+", "+PersonProjectsPath+", "+PersonVerifyPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+", "+identitywire.SessionPath+", "+identitywire.JobPath+" and "+identitywire.LaunchPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
+			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+CredentialReadyPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+ActionsTokenPath+", "+SignPath+", "+VerifyPath+", "+GitHubReadPath+", "+PersonActionsTokenPath+", "+MergeMintPath+", "+BitbucketMergePath+", "+BitbucketDraftPath+", "+LabelPath+", "+LadderCommentPath+", "+IssuePath+", "+PersonActPath+", "+PersonCheckPath+", "+SettleMintPath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+PersonalPoolListPath+", "+PersonalPoolRmPath+", "+PersonalPoolEditPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+RunProjectsPath+", "+PersonProjectsPath+", "+PersonVerifyPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+", "+identitywire.SessionPath+", "+identitywire.JobPath+" and "+identitywire.LaunchPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
 		return
 	}
 	// The scope this call is served under (R1, C1), asked once and before any
@@ -1071,6 +1076,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// readMergeMintRequest, and the run-identity headers are refused by name
 		// inside the handler.
 		s.mergeMint(ctx, w, r)
+		return
+	}
+	if r.URL.Path == BitbucketMergePath || r.URL.Path == BitbucketDraftPath {
+		// Ahead of the shared parse for the merge mint's reason: the daemon holds
+		// no run identity.
+		s.bitbucketMerge(ctx, w, r)
 		return
 	}
 	if r.URL.Path == LabelPath {

@@ -82,9 +82,6 @@ func TestVocabulary(t *testing.T) {
 	if want := []Rung{"R0", "R1", "R2", "R3", "R4"}; !reflect.DeepEqual(Rungs, want) {
 		t.Errorf("Rungs = %v; want %v", Rungs, want)
 	}
-	if want := []Kind{"none", "same", "new_minor"}; !reflect.DeepEqual(Kinds, want) {
-		t.Errorf("Kinds = %v; want %v", Kinds, want)
-	}
 	if want := []CeilingAction{"auto_merge", "auto_merge_notify", "wait_person"}; !reflect.DeepEqual(CeilingActions, want) {
 		t.Errorf("CeilingActions = %v; want %v", CeilingActions, want)
 	}
@@ -103,16 +100,6 @@ func TestVocabulary(t *testing.T) {
 			t.Errorf("KnownRung(%q) is false", r)
 		}
 	}
-	for _, k := range Kinds {
-		if !KnownKind(k) {
-			t.Errorf("KnownKind(%q) is false", k)
-		}
-	}
-	for _, a := range CeilingActions {
-		if !KnownCeilingAction(a) {
-			t.Errorf("KnownCeilingAction(%q) is false", a)
-		}
-	}
 	for _, r := range Reasons {
 		if !KnownReason(r) {
 			t.Errorf("KnownReason(%q) is false", r)
@@ -121,12 +108,6 @@ func TestVocabulary(t *testing.T) {
 
 	if KnownRung("") || KnownRung("R5") || KnownRung("r0") {
 		t.Error("KnownRung accepts a name outside the vocabulary")
-	}
-	if KnownKind("") || KnownKind("churning") {
-		t.Error("KnownKind accepts a name outside the vocabulary")
-	}
-	if KnownCeilingAction("") || KnownCeilingAction("merge") {
-		t.Error("KnownCeilingAction accepts a name outside the vocabulary")
 	}
 	if KnownReason("") || KnownReason("escalated") {
 		t.Error("KnownReason accepts a name outside the vocabulary")
@@ -146,13 +127,5 @@ func TestRungRank(t *testing.T) {
 	}
 	if got := Rung("R9").Rank(); got != -1 {
 		t.Errorf("unknown rung ranks %d; want -1", got)
-	}
-}
-
-// TestMaxRebases: D2042 bounds rung 0 at two runs per item, which is the cap
-// that makes the rebase loop terminate.
-func TestMaxRebases(t *testing.T) {
-	if MaxRebases != 2 {
-		t.Errorf("MaxRebases = %d; want 2", MaxRebases)
 	}
 }

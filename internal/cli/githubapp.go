@@ -105,9 +105,10 @@ type appCheck struct {
 	// Optional is a permission not granted that only an opt-in feature needs,
 	// and OptionalFix how to grant it. It is never a warning.
 	Optional, OptionalFix string
-	// Ladder and LadderFix are the same for the escalation ladder's
-	// permissions, set only where escalation.enabled is on.
-	Ladder, LadderFix string
+	// Landing and LandingFix are the same for the permissions landing needs, and
+	// LandingGaps the permissions themselves.
+	Landing, LandingFix string
+	LandingGaps         []string
 }
 
 // appPersonCheck is the check route's client for lc's credentials service, a
@@ -136,7 +137,7 @@ func checkGitHubApp(ctx context.Context, lc *localcfg.Config, repo, appID string
 		return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation was not checked: no App ID or repository to check it for"}
 	}
 	notChecked := func(why string) appCheck {
-		return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation on " + repo + " was not checked: " + why + "; run `" + selfCommand() + " doctor`"}
+		return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation on " + repo + " was not checked: " + why + "; run `" + selfCommand() + " doctor " + checkGitHubAppFlag + "`"}
 	}
 	pc, err := appPersonCheck(lc)
 	if err != nil {
@@ -160,24 +161,31 @@ func checkGitHubApp(ctx context.Context, lc *localcfg.Config, repo, appID string
 	if len(in.Extra) > 0 {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("the GitHub App %s also holds %s on %s, which Fugaro's tokens never ask for; remove them for least privilege", appID, strings.Join(in.Extra, ", "), repo))
 	}
-	var other, ladder []string
+	var other []string
 	for _, p := range in.Optional {
-		if github.IsLadderPermission(p) {
-			ladder = append(ladder, p)
+		if github.IsLandingPermission(p) {
+			res.LandingGaps = append(res.LandingGaps, p)
 		} else {
 			other = append(other, p)
 		}
 	}
 	lacks := func(gaps []string, who string) (string, string) {
 		g := strings.Join(gaps, ", ")
-		return fmt.Sprintf("GitHub App %s on %s lacks %s, for %s", appID, repo, g, who),
+		line := func(repo string) string {
+			return fmt.Sprintf("GitHub App %s on %s lacks %s, for %s", appID, repo, g, who)
+		}
+		problem := line(repo)
+		if over := len(problem) - 140; over > 0 {
+			problem = line(repo[:max(0, len(repo)-over-3)] + "...")
+		}
+		return problem,
 			"to use it, add " + g + " to the App's permissions, then accept it on the installation"
 	}
 	if len(other) > 0 {
 		res.Optional, res.OptionalFix = lacks(other, "test_selection only")
 	}
-	if len(ladder) > 0 && lc.EscalationEnabled() {
-		res.Ladder, res.LadderFix = lacks(ladder, "the ladder")
+	if len(res.LandingGaps) > 0 {
+		res.Landing, res.LandingFix = lacks(res.LandingGaps, "landing")
 	}
 	if len(in.Missing) > 0 {
 		res.Verdict = appFailed

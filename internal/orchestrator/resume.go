@@ -177,7 +177,7 @@ type ResumeOutcome struct {
 // starts anything (Caps.KillSwitch's own note): the kill switch — both switches
 // a caller folded into it, ON where the reading failed — and the daemon's
 // pause, the breaker's question standing on a node (BreakerOpen). A resume is a
-// launch like the plan's, the ladder's and the decision agent's, so it asks them
+// launch like the plan's, the next move's and the decision agent's, so it asks them
 // here rather than being written to afterwards: a daemon that could not read its
 // budget, a project whose orchestrator switch is off, and a daemon a breaker has
 // paused all resume nothing.
@@ -188,7 +188,7 @@ var ResumePauses func(ctx context.Context, pauses PauseReader, launcher ResumeLa
 //
 // The guard comes first, and before the read: a pass under the kill switch or
 // under the daemon's pause starts nothing and reads nothing at all, exactly as
-// the ladder and the decision agent do — a stopped daemon has no business on the
+// the next move and the decision agent do — a stopped daemon has no business on the
 // project's database either. It is not a cap of the allowances: those bound what
 // a cycle may spend, and a resume spends none of them (a chain's budget is the
 // resumed run's, D1045-D1047), which is why planNode's re-issue is uncapped for

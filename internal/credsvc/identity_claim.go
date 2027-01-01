@@ -408,6 +408,18 @@ func (s *Server) identityClaim(ctx context.Context, w http.ResponseWriter, r *ht
 		s.refuseIdentityCall(ctx, w, run, slug, denial.status, denial.code, denial.message)
 		return
 	}
+	// Read before the fence, so that an unread mark costs the run nothing but a
+	// retry. A run with no mark was not launched by the launch route.
+	var taskDigest string
+	if marks, ok := s.cfg.Identity.Store.(LaunchMarks); ok {
+		mark, _, _, err := marks.GetLaunchMark(ctx, slug, run)
+		if err != nil {
+			s.log.Error("credsvc: the launch mark could not be read at a claim", "run", run, "repository", slug, "error", err)
+			s.refuseIdentityCall(ctx, w, run, slug, StatusUnavailable, ErrorStateUnavailable, "the launch mark could not be read")
+			return
+		}
+		taskDigest = mark.TaskDigest
+	}
 	claim := identitywire.Claim{Account: account, At: now, NonceHash: identitywire.Digest(req.Nonce)}
 	claimed, err := s.cfg.Identity.Store.Claim(ctx, slug, run, claim)
 	if err != nil {
@@ -484,8 +496,16 @@ func (s *Server) identityClaim(ctx context.Context, w http.ResponseWriter, r *ht
 	// record's path, on the record the fence itself returned — and every other
 	// claim is validated there (R4), so the record cannot be signed into a token
 	// the identity provider would refuse.
+	claims := claimed.Claims
+	claims.TaskDigest = taskDigest
+	if n := token.ClaimsSize(claims); taskDigest != "" && n > token.MaxClaimsBytes {
+		// The launch was sound without it, and a review with no digest is one the
+		// daemon refuses.
+		s.log.Warn("credsvc: a run's identity leaves out its task digest: the claims do not fit", "run", run, "repository", slug, "bytes", n, "max", token.MaxClaimsBytes)
+		claims.TaskDigest = ""
+	}
 	witness := &signerWitness{Signer: signer}
-	custom, err := token.MintAt(ctx, witness, claimed.Claims, now)
+	custom, err := token.MintAt(ctx, witness, claims, now)
 	if err != nil {
 		if witness.reached {
 			s.log.Error("credsvc: the run's identity could not be signed", "run", run, "repository", slug, "signer", signer.Email(), "error", err)

@@ -8,11 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
-	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -490,7 +488,10 @@ func TestAdoptLeavesLadderRunsToTheirItems(t *testing.T) {
 	// the attempt's, and the run its move spent is the ledger's.
 	seed := func(t *testing.T, ladderRunID string) *orchestrator.State {
 		t.Helper()
-		w, its := spentOn(t, "wi-1", now, rebased(now, headA, 1))
+		at := now.Add(-2 * time.Hour)
+		w := spentItem(t, "wi-1", now, at)
+		w.Phase, w.Escalation = orchestrator.PhaseFailed, rebased(now, headA, 1)
+		its := twoAttempts("wi-1", at, now.Add(-100*time.Minute), w)
 		w.RunID, w.Escalation.RunID = attempt, ladderRunID
 		s := stack(t, now, []orchestrator.WorkItem{w}, its)
 		return &s
@@ -547,57 +548,6 @@ func TestAdoptLeavesLadderRunsToTheirItems(t *testing.T) {
 		}
 		if len(s.Facts) != 0 {
 			t.Fatalf("the state node carries the facts %v, and a ladder run is not one the daemon left out", s.Facts)
-		}
-	})
-}
-
-// TestAdoptedItemNeverMergesUnapproved is D2702's merge rule: the rung that
-// merges is the one rung the ladder may not enter for an item the daemon
-// adopted at start-up that no approval of a person's covers — their run is
-// somebody else's launch, and a merge is the one move nobody takes back, so it
-// waits for the person D2721's fact sends to the item. The same item under a
-// person's approval walks the rung, which is where the refusal ends.
-//
-// Mutation: drop the adopted guard and the ladder merges a run a session
-// launched by hand, with the findings it left still unread.
-func TestAdoptedItemNeverMergesUnapproved(t *testing.T) {
-	now := o6Now()
-	const seeded = "20261107-120000-c0de"
-
-	t.Run("the rung that merges is skipped", func(t *testing.T) {
-		w, its := spentOn(t, "wi-1", now, rungTwo(now))
-		w.Adopted = true
-		w.Approved, w.SpentApprovalAt = nil, nil
-		h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now, seeded)
-		l.reads["wi-1"] = reading(rigor.POC, 4*time.Hour, headA)
-
-		h.step()
-
-		if got := rungs(itemAt(t, h.state(), "wi-1").Escalation); len(got) != 2 {
-			t.Fatalf("the ledger reads %v, and the merge is a rung an adopted item no person approved never enters", got)
-		}
-		if len(l.launched) != 0 {
-			t.Fatalf("the ladder launched %+v for an item nobody approved", l.launched)
-		}
-		if len(l.comments) != 0 {
-			t.Fatalf("the ladder posted %q, and a move it does not make says nothing", l.comments)
-		}
-	})
-
-	t.Run("a person's approval is what ends it", func(t *testing.T) {
-		w, its := spentOn(t, "wi-1", now, rungTwo(now))
-		w.Adopted = true
-		h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now, seeded)
-		l.reads["wi-1"] = reading(rigor.POC, 4*time.Hour, headA)
-
-		h.step()
-
-		e := itemAt(t, h.state(), "wi-1").Escalation
-		if got := rungs(e); len(got) != 3 || got[2] != string(escalation.R3) {
-			t.Fatalf("the ledger reads %v, and an adopted item a person's approval covers walks the merge", got)
-		}
-		if len(l.comments) != 1 {
-			t.Fatalf("the ladder posted %d comments for the one move", len(l.comments))
 		}
 	})
 }
@@ -838,16 +788,6 @@ func TestAdoptedRunIsFoldedAndCounted(t *testing.T) {
 	if got := orchestrator.CountsOf(h.state(), now).Running; got != 0 {
 		t.Fatalf("the caps count %d runs in flight after the run reported", got)
 	}
-}
-
-// rungTwo is the ledger of an item whose one stronger pass is spent: it is at
-// rung 2, with the two transitions that brought it there, so the decision the
-// next cycle makes about it is the rung past it — the one that merges.
-func rungTwo(now time.Time) *orchestrator.Escalation {
-	e := ledger(escalation.R2, 2,
-		step("", escalation.R0, escalation.ReasonRebase, now.Add(-2*time.Hour), headA),
-		step(escalation.R0, escalation.R2, escalation.ReasonAttempts, now.Add(-time.Hour), headA))
-	return &e
 }
 
 // mainRun is one of the many runs a first start finds in flight: a run id of

@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -168,7 +169,7 @@ func (a *Actions) Artifacts(ctx context.Context, run int64, prefix string) ([]gi
 		if ref.Size > limit {
 			return nil, fmt.Errorf("artifact %d of run %d: %w: %d bytes is over the download limit", ref.ID, run, gitprov.ErrBadArtifact, ref.Size)
 		}
-		data, err := a.fetch(ctx, ref.ID, limit)
+		data, err := a.fetch(ctx, fmt.Sprintf("/artifacts/%d/zip", ref.ID), limit)
 		if err != nil {
 			return nil, fmt.Errorf("downloading artifact %d of run %d: %w", ref.ID, run, err)
 		}
@@ -226,24 +227,51 @@ func (a *Actions) listArtifacts(ctx context.Context, run int64, prefix string) (
 	return out, nil
 }
 
-// fetch downloads one artifact's zip. The API answers with a redirect to a
+// maxLogTail is how much of a job's log is kept.
+const maxLogTail = 64 << 10
+
+// logTime is the time Actions puts before each line of a log.
+var logTime = regexp.MustCompile(`(?m)^\x{FEFF}?\d{4}-\d\d-\d\dT[\d:.]+Z ?`)
+
+// JobLog is the end of one job's log, up to its last error: what follows are the
+// steps that clean up. It is whatever the job printed.
+func (a *Actions) JobLog(ctx context.Context, job int64) (string, error) {
+	// shortcut: a log over maxZipBytes is not read; stream it if that is ever met.
+	data, err := a.fetch(ctx, fmt.Sprintf("/jobs/%d/logs", job), maxZipBytes)
+	if err != nil {
+		return "", fmt.Errorf("reading the log of job %d: %w", job, err)
+	}
+	if at := bytes.LastIndex(data, []byte("##[error]")); at >= 0 {
+		if end := bytes.IndexByte(data[at:], '\n'); end >= 0 {
+			data = data[:at+end]
+		}
+	}
+	if cut := len(data) - maxLogTail; cut > 0 {
+		// From a whole line on, so that a secret cut in two is not missed.
+		data = data[cut:]
+		data = data[bytes.IndexByte(data, '\n')+1:]
+	}
+	return logTime.ReplaceAllString(strings.ToValidUTF8(string(data), ""), ""), nil
+}
+
+// fetch downloads one file of Actions. The API answers with a redirect to a
 // signed URL on a storage host, which is followed here by hand so that the
 // token stays with the API: Go's own redirect would keep it for a subdomain.
-// The URL is built from the ID, never taken from the listing.
-func (a *Actions) fetch(ctx context.Context, id, limit int64) ([]byte, error) {
+// The path is built from an ID, never taken from the listing.
+func (a *Actions) fetch(ctx context.Context, path string, limit int64) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, artifactTimeout)
 	defer cancel()
 	auth, err := a.auth(ctx)
 	if err != nil {
 		return nil, err
 	}
-	api := a.o.BaseURL + a.path(fmt.Sprintf("/artifacts/%d/zip", id))
+	api := a.o.BaseURL + a.path(path)
 	resp, err := a.get(ctx, api, auth)
 	if err != nil {
 		return nil, err
 	}
 	resp.Body.Close()
-	// The listing just worked, so the artifact is gone for good.
+	// The listing just worked, so the file is gone for good.
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
 		return nil, fmt.Errorf("%w: HTTP %d", gitprov.ErrBadArtifact, resp.StatusCode)
 	}

@@ -101,7 +101,7 @@ func ReadOrchestrator(ctx context.Context, db OrchestratorDB, id string, now tim
 				}
 				s.ApprovedBy[w.ID] = by
 			}
-			if w.NeedsApproval() {
+			if st.NeedsApproval(w) {
 				s.Unapproved++
 			}
 			if !w.Phase.Done() && w.Phase != orchestrator.PhaseFailed {
@@ -161,7 +161,7 @@ type OrchestratorLine struct {
 	Breakers []OrchestratorBreaker
 	Counts   orchestrator.HealthCounts
 	Items    []OrchestratorItem
-	// Waiting is the held and the overdue items.
+	// Waiting is the held and the overdue items, and those with no next move yet.
 	Waiting []OrchestratorWaiting
 	// Unapproved is how many items wait for a person's approval.
 	Unapproved     int
@@ -217,7 +217,7 @@ func orchestratorLine(project string, s *OrchestratorSnapshot, now time.Time) *O
 		}
 	}
 	for _, w := range h.Waiting {
-		if w.HeldBy != "" || w.Overdue {
+		if w.HeldBy != "" || w.Overdue || w.State == orchestrator.WaitJudge {
 			l.Waiting = append(l.Waiting, OrchestratorWaiting{ID: field(w.Item), State: field(w.State), HeldBy: field(w.HeldBy), Reason: field(w.Reason), Overdue: w.Overdue, Since: w.Since, By: field(s.ApprovedBy[w.Item])})
 		}
 	}
@@ -330,6 +330,8 @@ func (l *OrchestratorLine) waitingLines() []string {
 			if held[w.HeldBy]++; held[w.HeldBy] == 1 {
 				holders = append(holders, w.HeldBy)
 			}
+		case !w.Overdue && !asked[w.ID]:
+			out = append(out, fmt.Sprintf("  %-9s  %s  %s", "next move", w.ID, w.Reason))
 		case !asked[w.ID]:
 			out = append(out, fmt.Sprintf("  %-9s  %s  %s: %s", "overdue", w.ID, w.State, w.Reason))
 		}

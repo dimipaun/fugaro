@@ -371,3 +371,15 @@ func TestAnUnreadFindingIsSettledWhenTheRunEnds(t *testing.T) {
 		})
 	}
 }
+
+// Findings a model wrote must reach the prompt marked as such.
+func TestPromptDataSaysTheTextHasFindings(t *testing.T) {
+	g := newRORig(t)
+	g.r.follow = &followState{}
+	for _, has := range []bool{true, false} {
+		g.r.spec.FromFindings = has
+		if got := g.r.promptData().FromFindings; got != has {
+			t.Errorf("FromFindings = %v, want %v", got, has)
+		}
+	}
+}

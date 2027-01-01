@@ -1644,15 +1644,6 @@
           "$comment": "localcfg.DefaultMaxParallel",
           "default": "20"
         },
-        "merge.method": {
-          "default": "unset = merge"
-        },
-        "merge.rules": {
-          "default": "unset = none: nothing merges"
-        },
-        "merge.tests": {
-          "default": "unset = ci"
-        },
         "mobile.enabled": {
           "default": "unset = false: no phone can join or connect"
         },
@@ -1769,6 +1760,12 @@
         },
         "orchestrator.spawn_per_minute": {
           "default": "unset = 2 (policy.DefaultSpawnPerMinute)"
+        },
+        "landing_policy": {
+          "default": "unset = signed-sensitive: a ready pull request lands by itself, one on a security path after a signed review"
+        },
+        "orchestrator_runs_per_task": {
+          "default": "unset = 5: the runs one approval of a task covers, split pieces included (projectpolicy.DefaultRunsPerTask)"
         },
         "local_runs.max_jobs": {
           "default": "unset = 0: every launch goes to the cloud"

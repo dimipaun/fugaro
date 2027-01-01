@@ -109,6 +109,9 @@ const (
 	reasonNoAppKey          = "no-app-key"
 	reasonBadAppKey         = "bad-app-key"
 	reasonProjectUnreadable = "project-unreadable"
+	// The merge mint's, spelled as creds.MergeReasonNotGranted and its neighbour.
+	reasonNotGranted = "not-granted"
+	reasonMayBypass  = "may-bypass"
 )
 
 func failureKind(err error, now time.Time) (FailureKind, time.Time) {
@@ -125,9 +128,10 @@ func failureKind(err error, now time.Time) (FailureKind, time.Time) {
 		return FailureWork, time.Time{}
 	case errors.As(err, &a):
 		switch {
-		// One repository's cap or missing token is no outage of the service.
+		// One repository's cap, setup or missing token is no outage of the service.
 		case a.Class == classAppID, a.Reason == reasonRateLimited, a.Reason == reasonNoToken,
-			a.Reason == reasonNoAppKey, a.Reason == reasonBadAppKey:
+			a.Reason == reasonNoAppKey, a.Reason == reasonBadAppKey,
+			a.Reason == reasonNotGranted, a.Reason == reasonMayBypass:
 			return FailureWork, time.Time{}
 		case a.Class == classUpstream && a.UpstreamStatus == 0:
 			return FailureInfrastructure, time.Time{}

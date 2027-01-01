@@ -129,6 +129,9 @@ type State struct {
 	// (gitprov.PRChangesReader). A commit this map does not name is a read
 	// that fails, never a pull request that changes nothing.
 	Changes map[string]gitprov.PRChanges `json:"changes,omitempty"`
+	// LandReads is what LandRead answers at a head commit, beside the pull
+	// request's own fields. A commit this map does not name is a read that fails.
+	LandReads map[string]gitprov.LandRead `json:"land_reads,omitempty"`
 }
 
 // Provider is a fake git host.
@@ -267,6 +270,13 @@ func (p *Provider) Snapshot() State {
 		for sha, c := range p.State.Changes {
 			c.Files = slices.Clone(c.Files)
 			st.Changes[sha] = c
+		}
+	}
+	if p.State.LandReads != nil {
+		st.LandReads = make(map[string]gitprov.LandRead, len(p.State.LandReads))
+		for sha, r := range p.State.LandReads {
+			r.Paths = slices.Clone(r.Paths)
+			st.LandReads[sha] = r
 		}
 	}
 	return st
@@ -836,12 +846,21 @@ func (p *Provider) MergeMintExemption() error { return gitprov.ErrMintNotApplica
 // answered "yes, that head" for a head nobody recorded would let a test pass
 // a gate the real provider never would.
 func (p *Provider) MarkReady(ctx context.Context, number int, expectedHeadSHA string) error {
+	return p.mark(ctx, "MarkReady", number, expectedHeadSHA, false)
+}
+
+// MarkDraft implements gitprov.DraftMarker.
+func (p *Provider) MarkDraft(ctx context.Context, number int, expectedHeadSHA string) error {
+	return p.mark(ctx, "MarkDraft", number, expectedHeadSHA, true)
+}
+
+func (p *Provider) mark(ctx context.Context, op string, number int, expectedHeadSHA string, draft bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := p.load(); err != nil {
 		return err
 	}
-	p.logLocked(Call{Op: "MarkReady", PR: number, Detail: "sha=" + expectedHeadSHA})
+	p.logLocked(Call{Op: op, PR: number, Detail: "sha=" + expectedHeadSHA})
 	defer func() { _ = p.save() }()
 	st, err := p.findLocked(number)
 	if err != nil {
@@ -853,7 +872,7 @@ func (p *Provider) MarkReady(ctx context.Context, number int, expectedHeadSHA st
 	if err := p.checkHeadLocked(ctx, st, expectedHeadSHA); err != nil {
 		return err
 	}
-	p.setDraftLocked(st, false)
+	p.setDraftLocked(st, draft)
 	return nil
 }
 
@@ -929,6 +948,30 @@ func (p *Provider) PRChanges(ctx context.Context, number int, expectedHeadSHA st
 	}
 	c.Files = slices.Clone(c.Files)
 	return c, nil
+}
+
+// LandRead implements gitprov.Provider: what State.LandReads holds for the head
+// the pull request is at, which must be sha.
+func (p *Provider) LandRead(ctx context.Context, number int, sha string) (gitprov.LandRead, error) {
+	info, err := p.PullRequest(ctx, number)
+	if err != nil {
+		return gitprov.LandRead{}, err
+	}
+	facts := gitprov.LandRead{PR: info, Fork: !strings.EqualFold(info.SourceRepo, p.Repo)}
+	if err := gitprov.CheckLandHead(info, sha); err != nil {
+		return facts, fmt.Errorf("fake provider: %w", err)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.load(); err != nil {
+		return facts, err
+	}
+	out, ok := p.State.LandReads[sha]
+	if !ok {
+		return facts, fmt.Errorf("fake provider: PR #%d records no landing read at %s", number, sha)
+	}
+	out.PR, out.Fork, out.Paths = facts.PR, facts.Fork, slices.Clone(out.Paths)
+	return out, nil
 }
 
 // checkHeadLocked refuses a head-bound call that the state cannot bind: no

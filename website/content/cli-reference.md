@@ -6786,8 +6786,9 @@ that summary, and --brief --offline prints the brief the daemon cached at
 session start instead, reaching no network at all. health says whether
 the daemon is healthy, degraded, down or absent. events reads the audit
 log. approve approves queued items and lists the ones waiting, and unapprove
-takes an approval back. patch applies one document from -f: a session lands every op of the
-vocabulary — approving a work item or a plan's items, setting the goal,
+takes an approval back. submit hands it a brief, pause and resume hold one item, and
+land is a person's word to merge one. patch applies one document from -f: a session
+lands every op but that word — approving a work item or a plan's items, setting the goal,
 closing a decision — on the person's behalf, and it asks nothing.
 import loads one of two documents: a plan's graph, which becomes the
 work items of the plan's own node, or the one-time session dump,
@@ -6823,12 +6824,16 @@ Subcommands:
 - `fugaro orchestrator health` -- Say whether the orchestrator is healthy
 - `fugaro orchestrator import` -- Load a plan's graph, or the one-time session dump, into the orchestrator
 - `fugaro orchestrator install` -- Install or re-render the login unit that runs the daemon
+- `fugaro orchestrator land` -- Say that an item's pull request may land
 - `fugaro orchestrator ls` -- List the installation's orchestrators
 - `fugaro orchestrator map` -- Print the project's active orchestrators
 - `fugaro orchestrator patch` -- Apply one typed patch document to the orchestrator's state
+- `fugaro orchestrator pause` -- Start nothing more for one item until it is resumed
+- `fugaro orchestrator resume` -- Let a paused item go on
 - `fugaro orchestrator run` -- Run the project's orchestrator daemon in the foreground
 - `fugaro orchestrator state` -- Print the orchestrator's state: the generated summary of its live node
 - `fugaro orchestrator status` -- Report the login unit that runs the daemon
+- `fugaro orchestrator submit` -- Hand a task to the orchestrator
 - `fugaro orchestrator unapprove` -- Take back the approval of items that have not started
 - `fugaro orchestrator uninstall` -- Remove the login unit that runs the daemon
 
@@ -6867,7 +6872,9 @@ Approve queued items, or list the ones waiting for approval
 
 Approve work items as they stand in the queue now, so the daemon may spend
 money on them, and print what was approved. It asks nothing. An item that is
-already running is refused.
+already running is refused. One whose approval has used up its runs is
+approved again by a person only: a coding agent's session is refused,
+and before that its approval goes on with the runs left.
 
 With no item it approves nothing: it lists the items waiting for approval,
 in your queue, its plans and the backlog, with the command for each.
@@ -7025,7 +7032,8 @@ Say whether the project's orchestrator is healthy, degraded, down or
 absent, with its open breakers, its last error and the items that need a
 person or are blocked. The first three are what fugaro watch shows; absent
 means no daemon holds the lease, none ever reported and no item is open.
-It exits 0 whenever it could read, whatever the answer.
+A daemon the project switched off still beats, so the switch is said beside
+the state. It exits 0 whenever it could read, whatever the answer.
 
 Usage: `fugaro orchestrator health`
 
@@ -7150,6 +7158,40 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro orchestrator land`
+
+Say that an item's pull request may land
+
+Give your word to land one item's pull request, in any node: where the landing
+policy is `manual`, or the pull request waits for you. Under every policy, one that
+changes agent instructions, fugaro.yaml, .fugaro/, CI files, CODEOWNERS or
+SECURITY.md does. The word is for the commit the pull request is at now, and a
+later commit voids it. Every other gate still applies: the orchestrator merges
+once they pass, and this prints what it waits for.
+
+Only a person gives it: a coding agent's session is refused, here and in
+`fugaro orchestrator patch`. `fugaro orchestrator pause` holds the landing.
+
+Usage: `fugaro orchestrator land <item>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | act on items of the standing backlog |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for land |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
+| `--plan` | string | "" | no | act on items of one imported plan, named by the plan's folder under `docs/` |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro orchestrator ls`
 
 List the installation's orchestrators
@@ -7247,7 +7289,8 @@ document is validated and applied by the state model's own code, and the write
 is conditional on the revision this run read, so a patch built from a state
 somebody else has since changed is refused rather than landed on top of it.
 
-A session lands every op of the vocabulary — approving a work item or a plan's
+A session lands every op but work_item_land, which is a person's own
+(fugaro orchestrator land) — approving a work item or a plan's
 items, setting the goal, closing a decision — on the person's behalf, whose
 name an approval is recorded with. Stopping an item nothing is running is
 yours too: a work_item_cancel moves a queued, failed or blocked item to
@@ -7258,7 +7301,9 @@ for it, and hold false releases it, with the approval already standing.
 Nothing here asks for a confirmation, and
 --json, a pipe and a coding agent's session work like any other command.
 An item that is already running takes no approval: a work_item_approve of one
-refuses the patch, and a plan_approve skips it.
+refuses the patch, and a plan_approve skips it. So it is, in a coding agent's
+session, with one whose approval has used up its runs: only a person approves
+it again. Before that a session's new approval goes on with the runs left.
 
 An approval carries the digest of the spec it approves, which
 `fugaro orchestrator state --json` prints for each item: an approval whose
@@ -7271,7 +7316,8 @@ daemon or the decision agent: the daemon's bookkeeping is the daemon's.
 --plan and --backlog land work_item_cancel and work_item_archive ops on one
 imported plan's node or the standing backlog's; `fugaro orchestrator state`
 takes the same flags and prints the revision to build on. A running item is
-cancelled only when its run never started or has ended.
+cancelled only when its run never started or has ended. One that is landing
+is cancelled too, and reads done if its pull request had merged already.
 
 --name lands the document on one of the project's named orchestrators instead of
 your own: `--name night` writes `<project>~night`'s nodes.
@@ -7290,6 +7336,61 @@ Flags:
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--plan` | string | "" | no | cancel or archive items of one imported plan's node, named by the plan's folder under `docs/` |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro orchestrator pause`
+
+Start nothing more for one item until it is resumed
+
+Pause one item, in any node: the orchestrator starts no run for it and does not
+land its pull request, even where a person said to land it. Its approval stands.
+A run that is going goes on: `fugaro cancel` stops it.
+
+Usage: `fugaro orchestrator pause <item>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | act on items of the standing backlog |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for pause |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
+| `--plan` | string | "" | no | act on items of one imported plan, named by the plan's folder under `docs/` |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro orchestrator resume`
+
+Let a paused item go on
+
+Release one paused item, in any node. The approval it had still stands, and a
+landing a person already gave the word for goes on.
+
+Usage: `fugaro orchestrator resume <item>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | act on items of the standing backlog |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for resume |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
+| `--plan` | string | "" | no | act on items of one imported plan, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -7418,13 +7519,45 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro orchestrator submit`
+
+Hand a task to the orchestrator
+
+File a brief in the project's backlog and approve it in your name, so a running
+orchestrator starts it. It waits for nothing: the item's id is what the other
+commands take.
+
+The brief's first line is `# Task: <title>`. One brief for one repository is one
+item: submitting it again starts nothing and prints where the first one stands.
+Change the brief to run a finished task again. It runs the recipe the
+repository's fugaro.yaml names.
+
+Usage: `fugaro orchestrator submit <brief-file>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for submit |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--repo` | string | "" | no | the repository the task is for, as owner/name (default: this checkout's origin) |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro orchestrator unapprove`
 
 Take back the approval of items that have not started
 
 Take back the approval of items no run is going for, so the daemon starts
-nothing for them until they are approved again. An item that is running or in
-review is refused: `fugaro cancel` stops its run.
+nothing for them until they are approved again. A running item is
+refused: `fugaro cancel` stops its run. So is one in review:
+`fugaro orchestrator pause` keeps it from landing.
 
 --plan and --backlog name the node the items are in.
 
@@ -10643,7 +10776,7 @@ Subcommands:
 - `fugaro runs show` -- Show a run's chain and what is left of its limits
 - `fugaro runs stats` -- Aggregate run records by the person who started each run
 - `fugaro runs summary` -- Count the window's runs and their spend, without reading a run object
-- `fugaro runs watch` -- Print the triage the daemon would decide about the window's long runs
+- `fugaro runs watch` -- Print what the triage rule says of the window's long runs
 
 ## `fugaro runs digest`
 
@@ -11232,24 +11365,20 @@ This command has no subcommands.
 
 ## `fugaro runs watch`
 
-Print the triage the daemon would decide about the window's long runs
+Print what the triage rule says of the window's long runs
 
-Print, for every run in the window, what the daemon's long-run triage would
-decide about it: the outcome, the closed codes behind it, the input nobody
-could read, and the threshold the decision is taken against.
+Print, for every run in the window, what the long-run triage rule says of it:
+the outcome, the closed codes behind it, the input nobody could read, and the
+threshold it is taken against. Nothing acts on the outcome.
 
 The window is runs ls's: the same --repo, --all, --mine, --since and --batch,
-and the same listing behind them. Each run of it is read the way the daemon
-reads one — its record from its own storage, its pull request and its checks
-from the host the run's repository is on, and the findings artifact it
-finalized with — and the outcome is the rule's own, so the print is what the
-daemon would decide and not a second opinion about it, with one exception:
-the daemon's triage reads CI as unknown, whatever the host answers here.
+and the same listing behind them. Each run is read from its record and its
+findings artifact in its own storage, and from its pull request and its checks
+on the host.
 
 This command changes nothing at all. It writes no record, no audit line, no
 cancel marker and no work item, it merges nothing, it cancels nothing, and it
-has no flag that acts on a run: everything the triage does is the daemon's,
-on its own evidence, and this is the reading a person takes before that.
+has no flag that acts on a run.
 
 An input that cannot be read is never an error: the rule answers
 recommend-only, which merges, cancels and restarts nothing, and the print
@@ -11257,10 +11386,7 @@ names the input — record, findings, changed paths or ci — beside the outcome
 A run under the threshold is printed as not-due: the rule read nothing about
 it, and that is not one of the four outcomes.
 
-The age is the run's own mint time against now. The daemon ages a run from
-the attempt it recorded in its own database, which this command does not
-read: the two agree to the minute for a run the daemon started, and a run
-somebody else started has no attempt for the daemon to age at all.
+The age is the run's own mint time against now.
 
 --json prints {version, project, threshold_seconds, runs[], warnings}; runs
 carries {run, repo, age_seconds, outcome, reasons[], unreadable,

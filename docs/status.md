@@ -44,7 +44,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | doctor-by-role | 5/5 | owner-run Check 1290, after `fugaro update` on 0.50.0 (#6660); decisions D5300–D5309; docs/doctor-by-role |
 | early-publish | 10/10 | owner-run Checks 1830 and 1831, after `fugaro update` on 0.53.0; D5500–D5503 answered; docs/early-publish |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
-| escalation-ladder-switch-on | 22/22 | owner-run Checks 540, 541 and 1450, and 231 reopened, after `fugaro update` on 0.52.0 (542 passed 2026-12-27); docs/escalation-ladder-switch-on |
+| escalation-ladder-switch-on | 22/22 | owner-run Check 1450, and 231 reopened, after `fugaro update` on 0.52.0 (542 passed 2026-12-27); docs/escalation-ladder-switch-on |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 and 1212 (1211 withdrawn, #7547); D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1351 and 1352, after `fugaro update` (1350 waived 2026-12-27); D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -76,7 +76,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | more-fixes-after-0-41-0 | 9/9 | owner Checks 1240 to 1242, after `fugaro update`; D4240–D4243 and D4247 answered 2026-12-15; docs/more-fixes-after-0-41-0 |
 | more-fixes-after-0-45-1 | 20/20 | owner-run Checks 1550, 1551 and 1552; in the 0.46.0 list, not its gate; D4820–D4832 answered; docs/more-fixes-after-0-45-1 |
 | orchestrator-graph-estimates | 39/39 | the owner's confirmation of the decisions amended after review (O4) |
-| outer-loop-escalation | not counted | owner Checks 540 and 541, after `fugaro update` on 0.52.0; 542 passed 2026-12-27 |
+| outer-loop-escalation | not counted | nothing once orchestrator-reliability is on `main`: Checks 540 and 541 are retired there; 542 passed 2026-12-27 |
 | periodic-reviews | 16/17 | owner-run R5 (Checks 136, 341, 342 and 343 passed) |
 | plain-env | 4/4 | owner-run Check 1860, after 0.54.0 and `fugaro update`; docs/superpowers/specs/2026-12-30-plain-env-design.md |
 | pool-management | 12/12 | owner-run Check 1740, after `fugaro update` on 0.50.0; D5120–D5136 answered; docs/pool-management |

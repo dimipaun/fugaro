@@ -41,7 +41,6 @@ func TestDesktopNotifyOncePerIncident(t *testing.T) {
 
 	for _, n := range []Notification{
 		{Kind: NotifyRunFinished, Subject: "r1"},
-		{Kind: NotifyMergedNeedsReview, Subject: "r1"},
 		{Kind: NotifyRunPaused, Subject: "r1"},
 		{Kind: NotifyDecisionNeeded, Subject: "q1"},
 		// The same id again is a new incident: an item blocked again, or the

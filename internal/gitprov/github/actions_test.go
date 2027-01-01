@@ -209,3 +209,43 @@ func TestActionsRunsCloneAnswers(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+// A job's log is read up to its last error, with the time before each line taken off.
+func TestActionsJobLog(t *testing.T) {
+	serve := func(log string, status int) *Actions {
+		storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "" {
+				t.Error("the storage host was sent the token")
+			}
+			fmt.Fprint(w, log)
+		}))
+		t.Cleanup(storage.Close)
+		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/repos/o/r/actions/jobs/5/logs" || r.Header.Get("Authorization") != "Bearer t" {
+				t.Errorf("asked %s", r.URL.Path)
+			}
+			if status != 0 {
+				w.WriteHeader(status)
+				return
+			}
+			http.Redirect(w, r, storage.URL+"/log?sig=x", http.StatusFound)
+		}))
+		t.Cleanup(api.Close)
+		return newActions(t, api.URL)
+	}
+	const at = "2027-01-01T10:00:00.1234567Z "
+	got, err := serve("\ufeff"+at+"go test\n"+at+"--- FAIL: TestFetch\n"+at+"##[error]Process completed with exit code 1.\n"+at+"Post job cleanup.\n", 0).JobLog(t.Context(), 5)
+	if want := "go test\n--- FAIL: TestFetch\n##[error]Process completed with exit code 1."; err != nil || got != want {
+		t.Errorf("the log is %q, %v", got, err)
+	}
+	got, err = serve(strings.Repeat("a line of noise\n", maxLogTail/8)+"the end", 0).JobLog(t.Context(), 5)
+	if err != nil || len(got) > maxLogTail || !strings.HasPrefix(got, "a line") || !strings.HasSuffix(got, "the end") {
+		t.Errorf("a long log is %d bytes from %.20q, %v", len(got), got, err)
+	}
+	if _, err := serve("", http.StatusNotFound).JobLog(t.Context(), 5); !errors.Is(err, gitprov.ErrBadArtifact) {
+		t.Errorf("a log that is gone: %v", err)
+	}
+	if _, err := serve("", http.StatusForbidden).JobLog(t.Context(), 5); err == nil || errors.Is(err, gitprov.ErrBadArtifact) {
+		t.Errorf("a refused log: %v", err)
+	}
+}

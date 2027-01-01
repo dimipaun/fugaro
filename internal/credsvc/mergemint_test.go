@@ -950,6 +950,9 @@ func TestMergeMintRateLimited(t *testing.T) {
 	if e.Error != ErrorStateUnavailable {
 		t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorStateUnavailable, e.Message)
 	}
+	if e.Reason != string(reasonRateLimited) {
+		t.Errorf("the refusal's reason is %q: the daemon waits only on %q", e.Reason, reasonRateLimited)
+	}
 	if !strings.Contains(e.Message, ErrMergeMintRateLimited.Error()) {
 		t.Errorf("the refusal is %q, want it to name the rate it refused on (%s)", e.Message, ErrMergeMintRateLimited.Error())
 	}
@@ -1560,8 +1563,12 @@ func TestMergeMintNamesALastingRefusal(t *testing.T) {
 			s, gh := mergeMintSvc(t)
 			tc.set(gh)
 			resp, body := s.mintMerge(t, 7, mergeHead(1))
-			if e := refusal(t, resp.StatusCode, body); e.Error != ErrorMergeRefused {
-				t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorMergeRefused, e.Message)
+			reason := creds.MergeReasonMayBypass
+			if gh.mintStatus != 0 {
+				reason = creds.MergeReasonNotGranted
+			}
+			if e := refusal(t, resp.StatusCode, body); e.Error != ErrorMergeRefused || e.Reason != reason {
+				t.Errorf("the refusal is %q (%s), want %q (%s): %s", e.Error, e.Reason, ErrorMergeRefused, reason, e.Message)
 			}
 			lines := auditLines(t, s.audit)
 			if len(lines) != 1 || lines[0]["status"] != ErrorMergeRefused || lines[0]["purpose"] != PurposeMergeMint {

@@ -420,20 +420,7 @@ fugaro config env rm REGISTRY_USERNAME --template maven-library
 
 ### Merge rules
 
-`merge:` says what the orchestrator may merge. Put it in the repository's `fugaro.yaml`; it is read at the base branch, never from the pull request.
-
-```yaml
-merge:
-  rules:
-    - A change to docs/ only may merge.
-    - Ask a person about any change to authentication.
-  tests: ci       # or run
-  method: merge   # or squash, rebase
-```
-
-- **`rules`.** 1 to 50 one-line sentences of at most 300 characters. The project's shared rules go before them; with no rules in either, nothing merges.
-- **`tests`.** `ci` (default): the host's checks prove the tests. `run`: the run's own final tests on that commit are needed as well.
-- **Before adding it.** Upgrade every CLI, run `fugaro update` and let every job image rebuild: an older CLI or image refuses the key.
+`merge:` is retired. It is read and ignored, and `fugaro validate` says so: delete it. What may land is the project's `landing_policy` ([SECURITY.md](../SECURITY.md)).
 
 ## 5. Where each key may be set
 
@@ -456,9 +443,6 @@ merge:
 | `git.pr.title_pattern` | project, repo |  |
 | `git.pr.title_fallback_prefix` | project, repo |  |
 | `readonly_paths` | repo | the run reads it from the start commit of the repository's own file, so an agent's edit does not switch it off for the run that makes it |
-| `merge.rules` | repo | it is read from the repository's file at its base branch, never from the pull request it judges |
-| `merge.tests` | repo | it is read from the repository's file at its base branch, never from the pull request it judges |
-| `merge.method` | repo | it is read from the repository's file at its base branch, never from the pull request it judges |
 | `agent.auth` | project, repo |  |
 | `agent.model` | project, override |  |
 | `agent.models.coder` | project |  |

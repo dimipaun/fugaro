@@ -43,6 +43,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 )
 
 // MergeMintPath is the path the merge token is asked for on, spelled as the
@@ -68,6 +69,12 @@ var (
 	// ID token, a repository that is not one, a pull request number that is not
 	// positive, or a head that is not a commit.
 	ErrMergeMintIdentity = errors.New("creds: the orchestrator daemon has no identity to ask for a merge token with")
+)
+
+// The reasons the service gives beside MergeRefusedCode.
+const (
+	MergeReasonMayBypass  = "may-bypass"
+	MergeReasonNotGranted = "not-granted"
 )
 
 // MergeMintRequest is the mint's body: the one repository and pull request the
@@ -210,7 +217,7 @@ func (m *ServiceMergeMint) MintMerge(ctx context.Context, repo string, pr int, h
 	req.Header.Set("Authorization", "Bearer "+id)
 	resp, err := serviceCallClient(m.HTTP).Do(req)
 	if err != nil {
-		return MergeToken{}, fmt.Errorf("%w: the credentials service could not be reached", ErrMergeMint)
+		return MergeToken{}, fmt.Errorf("%w: %w", ErrMergeMint, httpjson.ErrServiceUnreachable)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxMergeAnswerBytes+1))
@@ -225,7 +232,7 @@ func (m *ServiceMergeMint) MintMerge(ctx context.Context, repo string, pr int, h
 		if refusalError(data) == MergeRefusedCode {
 			refused = ErrMergeMintRefused
 		}
-		return MergeToken{}, fmt.Errorf("%w: the service answered %d%s", refused, resp.StatusCode, refusalCode(data))
+		return MergeToken{}, fmt.Errorf("%w: the service answered %w%s%s", refused, httpjson.NewServiceAnswer(resp.StatusCode, resp.Header, data), refusalCode(data), labelReason(data))
 	}
 	var ans mergeMintAnswer
 	if err := json.Unmarshal(data, &ans); err != nil {

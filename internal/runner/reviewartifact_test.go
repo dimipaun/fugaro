@@ -65,8 +65,9 @@ const (
 // the seam with.
 type reviewSignerFunc func(ctx context.Context, digest string) (string, error)
 
-func (f reviewSignerFunc) Sign(ctx context.Context, digest string) (string, error) {
-	return f(ctx, digest)
+func (f reviewSignerFunc) Sign(ctx context.Context, digest string) (ReviewSignatures, error) {
+	sig, err := f(ctx, digest)
+	return ReviewSignatures{Artifact: sig}, err
 }
 
 // setReviewSigner puts a fake service in front of the run's own signer, for
@@ -636,6 +637,42 @@ func TestRunnerWritesNoPRIndexFromTheReviewArtifact(t *testing.T) {
 		if !obj.IsDir {
 			t.Errorf("the artifact stage wrote %s", obj.Key)
 		}
+	}
+}
+
+// A service a release behind, or an identity that states no task, answers no
+// task signature, and the review is stored as it always was.
+func TestArtifactCarriesTaskDigest(t *testing.T) {
+	task := strings.Repeat("b", 64)
+	for name, extra := range map[string]string{"stated": task, "not stated": ""} {
+		t.Run(name, func(t *testing.T) {
+			r, svc := reviewJobRun(t, nil)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+				var req struct{ Digest string }
+				_ = json.NewDecoder(q.Body).Decode(&req)
+				ans := map[string]string{"alg": reviewSignAlgorithm, "signature": svc.sign(req.Digest)}
+				if extra != "" {
+					ans["task_signature"] = extra
+				}
+				_ = json.NewEncoder(w).Encode(ans)
+			}))
+			defer srv.Close()
+			setReviewSigner(t, func(*run) (ReviewSigner, error) {
+				tok := func(context.Context) (string, error) { return "id", nil }
+				return ServiceSigner{URL: srv.URL, IDToken: tok, RunIDToken: func() string { return "run" }, Job: "j"}, nil
+			})
+			r.finishReviewJob(context.Background(), reviewResult(t, reviewAnswerOf("ship", "nothing to flag")))
+			got, err := r.d.Store.ReadFile(context.Background(), runstore.ArtifactPrefix+ReviewTaskSignName)
+			switch {
+			case extra != "" && (err != nil || string(got) != extra+"\n"):
+				t.Errorf("the task signature is %q, %v; the run ended %s: %s", got, err, r.rec.Status, r.rec.Reason)
+			case extra == "" && !errors.Is(err, runstore.ErrNotFound):
+				t.Errorf("a task signature nobody made is stored: %q, %v", got, err)
+			}
+			if _, err := r.d.Store.ReadFile(context.Background(), runstore.ArtifactPrefix+ReviewSignName); err != nil {
+				t.Errorf("the review's own signature: %v", err)
+			}
+		})
 	}
 }
 
@@ -1415,8 +1452,9 @@ func TestReviewArtifactVerifyOutageIsNamed(t *testing.T) {
 	for name, got := range map[string]error{
 		"a false bit":           rejected.Verify(ctx, digest, sig),
 		"a malformed signature": rejected.Verify(ctx, digest, "nonsense"),
+		"a call it never takes": verifier(http.StatusBadRequest, `{"error":"request_refused"}`).Verify(ctx, digest, sig),
 	} {
-		if !errors.Is(got, ErrReviewSignature) || errors.Is(got, ErrReviewVerifyUnavailable) {
+		if !errors.Is(got, ErrReviewSignature) || errors.Is(got, ErrReviewVerifyUnavailable) || errors.Is(got, ErrReviewCallRefused) != strings.Contains(name, "never takes") {
 			t.Errorf("%s: %v is not a plain rejection", name, got)
 		}
 	}

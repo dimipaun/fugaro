@@ -65,11 +65,11 @@ func wantFollowUpFenced(t *testing.T, want string, change func(*orchestrator.Spe
 	ts.RunID, ts.Repo = fuID, spec.Repo
 	chain := &prChain{Branch: "fugaro/" + rootID, Ref: "main"}
 	chain.Previous.RunID = rootID
-	if err := residentRunIsTheItems(spec, "acme-app", ts, chain); err != nil {
+	if err := residentRunIsTheItems(spec, "acme-app", ts, "", chain); err != nil {
 		t.Fatal(err)
 	}
 	change(&spec, ts)
-	if err := residentRunIsTheItems(spec, "acme-app", ts, chain); err == nil || !strings.Contains(err.Error(), want) {
+	if err := residentRunIsTheItems(spec, "acme-app", ts, "", chain); err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err = %v, want %q", err, want)
 	}
 }
@@ -104,7 +104,7 @@ func TestResidentFenceComparesReleaseBump(t *testing.T) {
 	bumped(&spec, ts)
 	chain := &prChain{Branch: "fugaro/" + rootID, Ref: "main"}
 	chain.Previous.RunID = rootID
-	if err := residentRunIsTheItems(spec, "acme-app", ts, chain); err != nil {
+	if err := residentRunIsTheItems(spec, "acme-app", ts, "", chain); err != nil {
 		t.Fatal(err)
 	}
 	for _, names := range [][]task.ReleaseBump{nil, {{Name: "other"}}} {

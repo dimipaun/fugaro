@@ -72,6 +72,20 @@ func (p *Provider) withToken(token string) *httpjson.Client {
 // GitHub's GraphQL markPullRequestReadyForReview, or the title prefix where
 // the repository's plan has no draft pull requests at all.
 func (p *Provider) MarkReady(ctx context.Context, number int, expectedHeadSHA string) error {
+	return p.setDraft(ctx, number, expectedHeadSHA, false)
+}
+
+// MarkDraft implements gitprov.DraftMarker: MarkReady undone, with the same
+// credential and at the head named.
+func (p *Provider) MarkDraft(ctx context.Context, number int, expectedHeadSHA string) error {
+	return p.setDraft(ctx, number, expectedHeadSHA, true)
+}
+
+func (p *Provider) setDraft(ctx context.Context, number int, expectedHeadSHA string, draft bool) error {
+	what := "ready"
+	if draft {
+		what = "a draft"
+	}
 	c, err := p.mergeToken(ctx, number, expectedHeadSHA)
 	if err != nil {
 		return err
@@ -94,14 +108,14 @@ func (p *Provider) MarkReady(ctx context.Context, number int, expectedHeadSHA st
 	// about the same pull request, and a push landing between them is exactly
 	// what the second read catches.
 	if err := gitprov.CheckExpectedHead(d.Head.SHA, expectedHeadSHA); err != nil {
-		return fmt.Errorf("marking pull request #%d ready: %w", number, err)
+		return fmt.Errorf("marking pull request #%d %s: %w", number, what, err)
 	}
-	if !d.Draft && !strings.HasPrefix(d.Title, gitprov.DraftPrefix) {
-		// Already ready: nothing to write, and no write that could fail.
+	if info.Draft == draft {
+		// Nothing to write, and no write that could fail.
 		return nil
 	}
-	if _, err := p.update(ctx, c, d.pull, false); err != nil {
-		return fmt.Errorf("marking pull request #%d ready: %w", number, err)
+	if _, err := p.update(ctx, c, d.pull, draft); err != nil {
+		return fmt.Errorf("marking pull request #%d %s: %w", number, what, err)
 	}
 	return nil
 }
@@ -110,17 +124,12 @@ func (p *Provider) MarkReady(ctx context.Context, number int, expectedHeadSHA st
 // merged at exactly expectedHeadSHA or not at all.
 //
 // The body carries the expected head and nothing else. GitHub's merge endpoint
-// also takes a merge_method, which only MergeBy sends, and a commit message,
-// which is never sent: a message Fugaro wrote would be a message about a
+// also takes a merge_method, which is the host's to choose, and a commit message:
+// neither is sent. A message Fugaro wrote would be a message about a
 // merge it is not making on anybody's behalf. What it must never carry is a
 // bypass: there is no admin flag, no `force`, no protection override, and no
 // `sha` other than the head the gate admitted.
 func (p *Provider) Merge(ctx context.Context, number int, expectedHeadSHA string) error {
-	return p.MergeBy(ctx, number, expectedHeadSHA, "")
-}
-
-// MergeBy implements gitprov.MethodMerger: Merge by the named method.
-func (p *Provider) MergeBy(ctx context.Context, number int, expectedHeadSHA, method string) error {
 	c, err := p.mergeToken(ctx, number, expectedHeadSHA)
 	if err != nil {
 		return err
@@ -146,9 +155,6 @@ func (p *Provider) MergeBy(ctx context.Context, number int, expectedHeadSHA, met
 		Message string `json:"message"`
 	}
 	body := map[string]any{"sha": expectedHeadSHA}
-	if method != "" {
-		body["merge_method"] = method
-	}
 	if err := c.Do(ctx, "PUT", p.repoPath(fmt.Sprintf("/pulls/%d/merge", number)), body, &out); err != nil {
 		return fmt.Errorf("merging pull request #%d: %w", number, mergeError(err))
 	}

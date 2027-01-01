@@ -36,17 +36,6 @@ const (
 // closed: a row that names anything else is a table this code refuses to read.
 var CeilingActions = []CeilingAction{CeilingAutoMerge, CeilingAutoMergeNotify, CeilingWaitPerson}
 
-// KnownCeilingAction reports whether a is one of CeilingActions. The zero
-// action is not.
-func KnownCeilingAction(a CeilingAction) bool {
-	for _, known := range CeilingActions {
-		if a == known {
-			return true
-		}
-	}
-	return false
-}
-
 // Row is one mode's line of the spec's table.
 type Row struct {
 	// RunsBeforeR2 is the "Normal runs before Tier 2" column: how many whole

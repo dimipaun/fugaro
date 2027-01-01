@@ -175,6 +175,7 @@ func newJoinWorldOn(t *testing.T, f *cloudFixture, open func(*testing.T, *cloudF
 		LauncherAccounts:        []string{joinLauncher, joinViewer},
 		LauncherServiceAccounts: []string{joinRosterSA, joinOverlapSA},
 		VerifierAccounts:        []string{joinOverlapSA},
+		PersonAccounts:          []string{joinLauncher},
 		OrchestratorAccounts:    []string{joinOrchestSA},
 		Now:                     func() time.Time { return w.now },
 	})

@@ -23,6 +23,7 @@ package orchestrator
 //     that added the plan's next task.
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -50,6 +51,9 @@ type PlanImportNode struct {
 	// empty is a node the planner did not size, which is a different statement
 	// from naming a tier nothing knows (the graph's own parser refuses that one).
 	Tier string
+	// Footprint is the paths the graph expects the task to touch; nil leaves
+	// what the item has.
+	Footprint []string
 }
 
 // PlanImportEdge is one dependency of the graph, as the graph writes it: Task
@@ -197,7 +201,7 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 	}
 
 	ops := make([]Op, 0, len(in.Nodes))
-	added := 0
+	added, feet := 0, false
 	for i, n := range in.Nodes {
 		if item[i] == "" {
 			continue
@@ -265,7 +269,8 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 		if !exists || w.Repo != repo {
 			op.Repo = &repo
 		}
-		if !exists || w.Recipe != in.Recipe {
+		// An existing item keeps its recipe: another one would void its approval.
+		if !exists {
 			op.Recipe = &in.Recipe
 		}
 		if !exists || w.RigorTier != string(rigor) {
@@ -284,6 +289,15 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 		if !slices.Equal(w.DependsOn, deps) {
 			op.DependsOn = &deps
 		}
+		foot := n.Footprint
+		if !validFootprint(foot) {
+			foot = nil
+		}
+		if s.SchemaVersion >= 10 && !slices.Equal(w.Footprint, foot) {
+			// An empty one clears what an earlier import wrote: absent is unknown.
+			op.Footprint = &foot
+			feet = feet || len(foot) > 0
+		}
 		if !planOpCarries(op) {
 			// Nothing about this item changed, so nothing is written: a
 			// re-import that lands no op is what leaves every digest — and so
@@ -294,6 +308,18 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 			added++
 		}
 		ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &op})
+	}
+
+	// A footprint is optional, and a large plan's would leave its node no room
+	// for the approvals and runs, so such a plan is imported without them.
+	if raw, err := json.Marshal(ops); err != nil {
+		return Patch{}, nil, err
+	} else if feet && stateBytes(s)+len(raw) > CompactTarget {
+		in.Nodes = slices.Clone(in.Nodes)
+		for i := range in.Nodes {
+			in.Nodes[i].Footprint = nil
+		}
+		return PlanImportPatch(s, in)
 	}
 
 	// The two caps a graph can outgrow on its own. A patch carries MaxOps ops
@@ -344,7 +370,7 @@ func planItemLaunched(s State, w WorkItem) bool {
 // none of them.
 func planOpCarries(op WorkItemOp) bool {
 	return op.Title != nil || op.Repo != nil || op.Recipe != nil || op.RigorTier != nil ||
-		op.Spec != nil || op.PlanTask != nil || op.Brief != nil || op.DependsOn != nil
+		op.Spec != nil || op.PlanTask != nil || op.Brief != nil || op.DependsOn != nil || op.Footprint != nil
 }
 
 // planItems maps the node of a plan task to the id of the item that already

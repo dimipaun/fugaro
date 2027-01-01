@@ -1,13 +1,13 @@
 package credsvc
 
-// The orchestrator's git reads (G6a): the daemon's triage reads one pull
-// request and its checks, through the GitHub read mint and the Bitbucket
-// proxy's person half, and nothing else.
+// The orchestrator's git reads: the GitHub read mint and the Bitbucket proxy's
+// person half. What landing adds is landread_route_test.go's.
 
 import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
@@ -42,6 +42,15 @@ func TestOrchestratorGitHubReadIsNarrowAndAudited(t *testing.T) {
 	}
 	if want := github.OrchestratorReadTokenPermissions(); !maps.Equal(sent.Permissions, want) {
 		t.Errorf("the orchestrator's mint asked for %v, want %v", sent.Permissions, want)
+	}
+	// It tells Fugaro's own pull requests by the App's name; a person's read needs none.
+	var ans GitHubReadResponse
+	if err := json.Unmarshal(body, &ans); err != nil || ans.AppSlug != ghAppSlug {
+		t.Errorf("the answer names the App %q, %v", ans.AppSlug, err)
+	}
+	other, _ := githubReadSvcWith(t, orchestratorAdmitted(t), testPersonAccount)
+	if _, body := other.readGitHub(t, testRepoPath, testAppID, testPersonAccount); strings.Contains(string(body), "app_slug") {
+		t.Errorf("a person's answer is %s", body)
 	}
 	lines := auditLines(t, s.audit)
 	if len(lines) != 1 || lines[0]["caller"] != testOrchestratorSA || lines[0]["purpose"] != PurposeGitHubRead || lines[0]["status"] != StatusOK {
@@ -140,7 +149,7 @@ func allMintedPermissions(t *testing.T, gh *ghFake) []map[string]string {
 }
 
 var (
-	wideRead   = map[string]string{"pull_requests": "read", "metadata": "read", "checks": "read", "statuses": "read"}
+	wideRead   = map[string]string{"pull_requests": "read", "metadata": "read", "checks": "read", "statuses": "read", "contents": "read"}
 	narrowRead = map[string]string{"pull_requests": "read", "metadata": "read"}
 )
 
@@ -207,11 +216,5 @@ func TestOrchestratorReadDoesNotFallBackOnAnOutage(t *testing.T) {
 				t.Errorf("GitHub was asked for %d mints, want 1", len(got))
 			}
 		})
-	}
-}
-
-func TestCoordinatorReadIsUnchanged(t *testing.T) {
-	if got := github.CoordinatorTokenPermissions(); !maps.Equal(got, narrowRead) {
-		t.Errorf("the coordinator's set is %v, want %v", got, narrowRead)
 	}
 }

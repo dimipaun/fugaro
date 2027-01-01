@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -28,17 +29,27 @@ const knownFailuresTimeout = time.Minute
 
 // readKnownFailures reads CI through a person's minted token; a test swaps it.
 var readKnownFailures = func(ctx context.Context, env *cloudEnv, repo, workflow, branch string) (testreg.Failures, error) {
+	ci, clean, err := actionsReader(env, repo)
+	if err != nil {
+		return testreg.Failures{}, err
+	}
+	f, err := testreg.Latest(ctx, ci, repo, workflow, branch)
+	return f, clean(err)
+}
+
+// actionsReader reads repo's GitHub Actions, and clean takes its token out of an error.
+func actionsReader(env *cloudEnv, repo string) (ci *github.Actions, clean func(error) error, err error) {
 	serviceURL := configuredCredentialsServiceURL(env.lc)
 	// A resident container knows the service from its published record alone.
 	if serviceURL == "" && env.launchService != nil {
 		serviceURL = configuredCredentialsServiceURL(env.launchService)
 	}
 	if serviceURL == "" {
-		return testreg.Failures{}, errors.New("this installation has no credentials service")
+		return nil, nil, errors.New("this installation has no credentials service")
 	}
 	owner, name, ok := gitprov.SplitRepo(repo)
 	if !ok {
-		return testreg.Failures{}, errors.New("the repository is not owner/name")
+		return nil, nil, errors.New("the repository is not owner/name")
 	}
 	appID := ""
 	if r, ok := env.localRepo(repo); ok {
@@ -57,15 +68,16 @@ var readKnownFailures = func(ctx context.Context, env *cloudEnv, repo, workflow,
 		alternate = nil
 	}
 	tokens := &github.PersonActionsTokens{URL: serviceURL, Repository: repo, AppID: appID, IDToken: present, AlternateIDToken: alternate}
-	ci, err := github.NewActions(github.ActionsOptions{Owner: owner, Repo: name, Token: tokens, BaseURL: serviceReadGitHubAPIURL})
+	ci, err = github.NewActions(github.ActionsOptions{Owner: owner, Repo: name, Token: tokens, BaseURL: serviceReadGitHubAPIURL})
 	if err != nil {
-		return testreg.Failures{}, err
+		return nil, nil, err
 	}
-	f, err := testreg.Latest(ctx, ci, repo, workflow, branch)
-	if tok := tokens.HeldToken(); err != nil && tok != "" && strings.Contains(err.Error(), tok) {
-		err = errors.New(strings.ReplaceAll(err.Error(), tok, "[redacted]"))
-	}
-	return f, err
+	return ci, func(err error) error {
+		if tok := tokens.HeldToken(); err != nil && tok != "" && strings.Contains(err.Error(), tok) {
+			return errors.New(strings.ReplaceAll(err.Error(), tok, "[redacted]"))
+		}
+		return err
+	}, nil
 }
 
 // knownFailuresOver is the gate's refusal; the daemon holds on it (D5416).
@@ -102,6 +114,7 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 		spec.KnownFailures = &task.KnownFailures{FixCI: true}
 		return nil
 	}
+	o.ciUnread = true
 	co, _, _, _, _, err := launchWorkflowShape(ctx, env, spec)
 	if err != nil {
 		warnNoList(warn, "fugaro.yaml not read", err)
@@ -112,6 +125,7 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 	}
 	k := co.Workflows[spec.Workflow].KnownFailures
 	if k == nil {
+		o.ciUnread = false
 		return nil
 	}
 	if p := env.repoProvider(spec.Repo, co); p != gitprov.KindGitHub {
@@ -149,6 +163,7 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 		fmt.Fprintf(warn, "fugaro: warning: CI is red on %s but names no failing test; launching with no known failures\n", oneLineCLI(branch))
 		return nil
 	}
+	o.ciUnread = false
 	limit := config.DefaultKnownFailuresMax
 	if k.Max != nil {
 		limit = *k.Max
@@ -177,6 +192,20 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 		fmt.Fprintf(warn, "fugaro: %d tests already failing in CI; the run leaves them alone\n", len(names))
 	}
 	return nil
+}
+
+// sameKnownFailures reports whether two lists excuse the same tests; the commit
+// and the time they were read at change with every CI run.
+func sameKnownFailures(a, b *task.KnownFailures) bool {
+	read := func(k *task.KnownFailures) (bool, []string) {
+		if k == nil {
+			return false, nil
+		}
+		return k.FixCI, slices.Sorted(slices.Values(k.Tests))
+	}
+	aFix, aTests := read(a)
+	bFix, bTests := read(b)
+	return aFix == bFix && slices.Equal(aTests, bTests)
 }
 
 // usableTestName is whether task.Validate takes name. A cut or cleaned name
@@ -253,6 +282,15 @@ func restampKnownFailures(ctx context.Context, env *cloudEnv, s *runstore.Store,
 	a, err1 := json.Marshal(have.KnownFailures)
 	b, err2 := json.Marshal(spec.KnownFailures)
 	if err := errors.Join(err1, err2); err != nil || string(a) == string(b) {
+		return err
+	}
+	// A launch may be going before its launch.json is written, and a run is held
+	// to the task it was launched with, so its task is never rewritten.
+	started, err := startedOrStarting(ctx, env, s)
+	if err != nil || started {
+		return err
+	}
+	if err := heldByClaimedLaunch(ctx, env, s, s.RunID()); err != nil {
 		return err
 	}
 	have.KnownFailures = spec.KnownFailures

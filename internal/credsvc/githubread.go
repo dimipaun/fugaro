@@ -11,9 +11,10 @@ package credsvc
 // It is bitbucket.go's route with the credential changed, and the four things
 // that make that route what it are this one's too:
 //
-//   - The caller is a PERSON or the coordinator, and nobody else. The
+//   - The caller is a PERSON, the coordinator or the orchestrator, and nobody else. The
 //     coordinator is admitted as a class of its own (VerifyReadCaller) and
-//     minted CoordinatorTokenPermissions, never the person set. VerifyPersonCaller is C3.9f's
+//     minted CoordinatorTokenPermissions, never the person set; the orchestrator
+//     is too, with OrchestratorReadTokenPermissions. VerifyPersonCaller is C3.9f's
 //     mechanism against the installation's people list, and the route is
 //     answered ahead of RequestFromHTTP for the reason the verify route is:
 //     a person holds no run identity, and the shared parse refuses a call that
@@ -143,6 +144,9 @@ type GitHubReadResponse struct {
 	Token      string    `json:"token"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	Repository string    `json:"repository"`
+	// AppSlug is the App's name, for the orchestrator alone: it tells Fugaro's own
+	// pull requests by it. Empty where GitHub did not answer.
+	AppSlug string `json:"app_slug,omitempty"`
 }
 
 // The GitHub read mint's own refusals. They are sentinels so a test and a reader
@@ -372,8 +376,7 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 			// In a class and failing its checks: say that, not "not a person".
 			err = cerr
 		default:
-			// The orchestrator daemon reads pull requests and CI, never the
-			// person's contents read.
+			// The orchestrator daemon reads what landing needs, by a set of its own.
 			o, oerr := s.cfg.Auth.VerifyOrchestrator(ctx, tok)
 			switch {
 			case oerr == nil:
@@ -515,7 +518,16 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		})
 		return
 	}
-	s.answerGitHubRead(ctx, w, path, caller, br.slug, GitHubReadResponse{Token: token, ExpiresAt: expires, Repository: req.Repository})
+	slug := ""
+	if orchestrator && !actions {
+		// A name that cannot be read costs the caller the name, never the token.
+		slugCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if slug, err = github.AppSlug(slugCtx, opts); err != nil {
+			s.log.Warn("credsvc: the GitHub App's name could not be read", "repository", br.slug)
+		}
+	}
+	s.answerGitHubRead(ctx, w, path, caller, br.slug, GitHubReadResponse{Token: token, ExpiresAt: expires, Repository: req.Repository, AppSlug: slug})
 }
 
 // grantRefused reports a 4xx that asking for less may cure: not a rejected

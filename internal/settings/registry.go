@@ -203,9 +203,6 @@ var yamlMeta = map[string]Row{
 	"git.pr.early_draft": {Default: value("true", "")},
 	"git.pr.checkpoints": {Default: unset("inherit")},
 	"readonly_paths":     {Default: unset("none")},
-	"merge.rules":        {Default: unset("none: nothing merges")},
-	"merge.tests":        {Default: unset("ci")},
-	"merge.method":       {Default: unset("merge")},
 
 	"git.pr.title_pattern":         {Default: unset("none")},
 	"git.pr.title_fallback_prefix": {Default: unset("none")},
@@ -1881,6 +1878,8 @@ var localRows = []Row{
 	// generic path's refusal is the right answer for them.
 	// local_runs (D4535, D4539): the mode and its per-repository tightenings are
 	// what a publish writes into the policy node; max_jobs is this machine's own.
+	{Key: "landing_policy", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("signed-sensitive: a ready pull request lands by itself, one on a security path after a signed review"), Owner: "settings set", Doc: docReliability},
+	{Key: "orchestrator_runs_per_task", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("5: the runs one approval of a task covers, split pieces included (projectpolicy.DefaultRunsPerTask)"), Owner: "settings set", Doc: docReliability},
 	{Key: "local_runs.max_jobs", Layers: []string{LayerLocal}, Merge: Replace, Default: unset("0: every launch goes to the cloud"), Owner: "settings set", Doc: docLocalRuns},
 	{Key: "local_runs.mode", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("off: nothing runs on a person's own machine"), Owner: "settings set", Doc: docLocalRuns},
 	{Key: "local_runs.repos.*", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("the project's local_runs.mode; an entry only tightens it"), Owner: "settings set", Doc: docLocalRuns},

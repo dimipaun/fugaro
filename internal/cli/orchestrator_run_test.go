@@ -174,8 +174,8 @@ func TestMigrateRunsAtDaemonStart(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("reading the node after start-up: %v (found %v)", err, found)
 	}
-	if v != orchestrator.SchemaVersion {
-		t.Fatalf("the node is at schema_version %d after the daemon's start-up, want %d", v, orchestrator.SchemaVersion)
+	if v != orchestrator.HeldSchemaVersion {
+		t.Fatalf("the node is at schema_version %d after the daemon's start-up, want %d", v, orchestrator.HeldSchemaVersion)
 	}
 	if !strings.Contains(out.String(), "schema_version 0") {
 		t.Errorf("the daemon did not say it migrated the node: %q", out.String())
