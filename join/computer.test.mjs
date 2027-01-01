@@ -17,6 +17,7 @@ const LINK = { endpoint: 'https://fugaro-mobile-synthetic.a.run.app', challenge:
 const AUTH = 'https://accounts.google.com/o/oauth2/auth?client_id=synthetic'
 const BACK = `${PAGE}?state=google-state&code=synthetic%2Fcode&scope=email`
 const encode = (value) => `#${Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url')}`
+const NOT_JSON = Symbol('a page, not JSON')
 const refused = (status) => [status, { error: { message: 'NO' } }]
 
 /** A browser tab. `answers` maps `createAuthUri`, `signInWithIdp` and `assertion` to `[status, body]`, or to null for no answer. */
@@ -56,7 +57,7 @@ function tab(answers = {}) {
         calls.push({ name, init, body: JSON.parse(init.body) })
         if (reply[name] === null) throw new Error('offline')
         const [status, body] = reply[name]
-        return { status, json: async () => body }
+        return { status, json: async () => (body === NOT_JSON ? JSON.parse('<html>') : body) }
       },
     }
     await start(window, { apiKey: 'synthetic-key', assertionUrl: ASSERTION_URL })
@@ -127,6 +128,7 @@ test('the audience is spelled as the service spells its own, and an unknown key 
   const audience = (endpoint) => readRequest(JSON.stringify({ ...LINK, endpoint, later: true }))?.endpoint
   assert.equal(audience('https://Service.Example/'), 'https://service.example')
   assert.equal(audience('https://service.example/Path/'), 'https://service.example/Path')
+  assert.equal(audience('https://service.example:443/'), 'https://service.example')
 })
 
 test('an answer this tab did not ask for signs nobody in', async () => {
@@ -148,12 +150,17 @@ test('every failure clears the tab, says one sentence and tells the CLI', async 
     [{ createAuthUri: [200, { authUri: AUTH }] }, 'REFUSED'],
     [{ signInWithIdp: refused(400) }, 'REFUSED'],
     [{ signInWithIdp: refused(429) }, 'UNAVAILABLE'],
-    [{ signInWithIdp: [200, { needConfirmation: true }] }, 'REFUSED'],
+    [{ signInWithIdp: [200, { needConfirmation: true }] }, 'OTHER_SIGN_IN'],
+    [{ signInWithIdp: [200, {}] }, 'REFUSED'],
+    [{ signInWithIdp: [403, NOT_JSON] }, 'REFUSED'],
+    [{ signInWithIdp: [502, NOT_JSON] }, 'UNAVAILABLE'],
+    [{ signInWithIdp: [200, NOT_JSON] }, 'UNAVAILABLE'],
     [{ assertion: refused(401) }, 'REFUSED'],
     [{ assertion: refused(503) }, 'UNAVAILABLE'],
     [{ assertion: [200, null] }, 'REFUSED'],
     [{}, 'CANCELLED', `${PAGE}?error=access_denied&state=google-state`],
     [{}, 'REFUSED', `${PAGE}?error=server_error&state=google-state`],
+    [{}, 'REFUSED', `${PAGE}?error=OTHER_SIGN_IN&state=google-state`],
   ]
   for (const [answers, name, back = BACK] of cases) {
     const browser = tab(answers)
@@ -164,6 +171,15 @@ test('every failure clears the tab, says one sentence and tells the CLI', async 
     assert.deepEqual(told(page), { state: LINK.state, error: name.toLowerCase() })
     assert.equal(browser.store.size, 0)
   }
+})
+
+test('a sign-in left at Google is forgotten when the page opens again', async () => {
+  const browser = tab()
+  const first = await browser.open(PAGE + encode(LINK))
+  await first.parts.google.click()
+  assert.equal(browser.store.size, 1)
+  assert.ok((await browser.open(PAGE + encode(LINK))).asks())
+  assert.equal(browser.store.size, 0)
 })
 
 test('a page kept for Back, or given another link, starts over', async () => {
@@ -179,6 +195,7 @@ test('the page and fugaro login agree on the request, the endpoint and the answe
   const failures = []
   for (const answer of VECTORS.answers) {
     const browser = tab({
+      ...(answer.error === 'other_sign_in' && { signInWithIdp: [200, { needConfirmation: true }] }),
       ...(answer.error === 'refused' && { assertion: refused(403) }),
       ...(answer.error === 'unavailable' && { assertion: null }),
     })

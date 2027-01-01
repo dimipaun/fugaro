@@ -70,7 +70,7 @@
     ]
   },
   "audience": {
-    "about": "The audience an assertion must carry, derived from the endpoint the QR (or the paired-list entry) holds - F39: the QR carries no project id, so the audience has to come from the endpoint, and the project requires the derived string to be its own and the assertion's aud. Scheme and host are lower-cased, the path is kept and a trailing slash is removed, and a userinfo, a query, a fragment, a non-URL and any scheme but http or https are refused.",
+    "about": "The audience an assertion must carry, derived from the endpoint the QR (or the paired-list entry) holds - F39: the QR carries no project id, so the audience has to come from the endpoint, and the project requires the derived string to be its own and the assertion's aud. Scheme and host are lower-cased, a default port is dropped, the path is kept, percent-encoded, and a trailing slash is removed, and a userinfo, a query, a fragment, a non-URL and any scheme but http or https are refused.",
     "cases": [
       {
         "endpoint": "https://mobile-example.a.run.app",
@@ -96,6 +96,26 @@
         "endpoint": "https://example.com/mobile/",
         "audience": "https://example.com/mobile",
         "why": "a path is part of the endpoint (a service behind a route prefix) and only its trailing slash goes"
+      },
+      {
+        "endpoint": "https://example.com:443/",
+        "audience": "https://example.com",
+        "why": "the scheme's default port is a second spelling of no port, and a URL parser drops it"
+      },
+      {
+        "endpoint": "http://example.com:80",
+        "audience": "http://example.com",
+        "why": "http's default port goes the same way"
+      },
+      {
+        "endpoint": "https://example.com/caf\u00e9",
+        "audience": "https://example.com/caf%C3%A9",
+        "why": "a path is percent-encoded, as a URL parser spells it"
+      },
+      {
+        "endpoint": "https://example.com/caf%C3%A9",
+        "audience": "https://example.com/caf%C3%A9",
+        "why": "an escape already there is kept"
       },
       {
         "endpoint": "https://example.com/mobile?next=https://elsewhere.example",
