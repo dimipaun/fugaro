@@ -54,6 +54,7 @@ const (
 	OpWorkItemInherit OpKind = "work_item_inherit"
 	OpWorkItemCancel  OpKind = "work_item_cancel"
 	OpWorkItemArchive OpKind = "work_item_archive"
+	OpWorkItemLand    OpKind = "work_item_land"
 	OpDecisionAdd     OpKind = "decision_add"
 	OpDecisionResolve OpKind = "decision_resolve"
 	OpFactSet         OpKind = "fact_set"
@@ -64,7 +65,7 @@ const (
 
 // OpKinds is the whole vocabulary.
 var OpKinds = []OpKind{
-	OpWorkItemUpsert, OpWorkItemApprove, OpPlanApprove, OpWorkItemInherit, OpWorkItemCancel, OpWorkItemArchive,
+	OpWorkItemUpsert, OpWorkItemApprove, OpPlanApprove, OpWorkItemInherit, OpWorkItemCancel, OpWorkItemArchive, OpWorkItemLand,
 	OpDecisionAdd, OpDecisionResolve, OpFactSet, OpFactDelete, OpGoalSet, OpCompact,
 }
 
@@ -90,6 +91,7 @@ type Op struct {
 	Inherit     *InheritOp     `json:"inherit,omitempty"`
 	Cancel      *CancelOp      `json:"cancel,omitempty"`
 	Archive     *ArchiveOp     `json:"archive,omitempty"`
+	Land        *LandOp        `json:"land,omitempty"`
 	Decision    *DecisionOp    `json:"decision,omitempty"`
 	Resolve     *ResolveOp     `json:"resolve,omitempty"`
 	Fact        *FactOp        `json:"fact,omitempty"`
@@ -441,6 +443,8 @@ func applyOp(s *State, op Op, a Actor) error {
 		return applyCancel(s, *op.Cancel, a)
 	case OpWorkItemArchive:
 		return applyArchive(s, *op.Archive, a)
+	case OpWorkItemLand:
+		return applyLand(s, *op.Land, a)
 	case OpDecisionAdd:
 		return applyDecisionAdd(s, *op.Decision, a)
 	case OpDecisionResolve:

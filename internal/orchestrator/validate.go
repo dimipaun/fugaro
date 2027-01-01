@@ -775,6 +775,7 @@ var opPayloads = map[OpKind]string{
 	OpWorkItemInherit: "inherit",
 	OpWorkItemCancel:  "cancel",
 	OpWorkItemArchive: "archive",
+	OpWorkItemLand:    "land",
 	OpDecisionAdd:     "decision",
 	OpDecisionResolve: "resolve",
 	OpFactSet:         "fact",
@@ -797,6 +798,7 @@ func validateOp(op Op) error {
 		{"inherit", op.Inherit != nil},
 		{"cancel", op.Cancel != nil},
 		{"archive", op.Archive != nil},
+		{"land", op.Land != nil},
 		{"decision", op.Decision != nil},
 		{"resolve", op.Resolve != nil},
 		{"fact", op.Fact != nil},
@@ -871,6 +873,13 @@ func validateOp(op Op) error {
 	case OpWorkItemArchive:
 		if !idRE.MatchString(op.Archive.ID) {
 			return fmt.Errorf("%w: the archived item id %q is not a name", ErrInvalid, safetext.OneLine(op.Archive.ID))
+		}
+	case OpWorkItemLand:
+		if !idRE.MatchString(op.Land.ID) {
+			return fmt.Errorf("%w: the item id %q is not a name", ErrInvalid, safetext.OneLine(op.Land.ID))
+		}
+		if !headRE.MatchString(op.Land.HeadSHA) {
+			return fmt.Errorf("%w: a word to land carries the commit it is for", ErrInvalid)
 		}
 	case OpDecisionAdd:
 		if !idRE.MatchString(op.Decision.ID) {

@@ -36,6 +36,7 @@ One patch is `{"base_rev": N, "ops": [...]}`, at most 64 ops, and the ops apply 
 | `work_item_inherit` | `inherit`: `id`, `from` — puts a new piece of a split under its parent's approval and count of runs | the daemon |
 | `work_item_cancel` | `cancel`: `id`, `reason` — the item is `queued`, `failed` or `blocked`, or `running` with a run that ended or never started, never one a run is in flight for | a person, a session |
 | `work_item_archive` | `archive`: `id`, `outcome` | a person, a session, the daemon |
+| `work_item_land` | `land`: `id`, `head_sha` — the word to land the item's pull request at that commit, which the user gives with `fugaro orchestrator land` in their own terminal | a person; a session is refused |
 | `decision_add` | `decision`: `id`, `question`, `waiting_on` (`person`, `session` or `daemon`) | a person, a session, the daemon — the breaker's own question belongs to the daemon |
 | `decision_resolve` | `resolve`: `id`, `answer` | the class the decision waits on, a person for any of them, and a session |
 | `fact_set` | `fact`: `key`, `value` | a person, a session, the daemon |

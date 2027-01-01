@@ -275,7 +275,7 @@ type Class string
 // The four classes. A session acts for the person whose credentials it holds,
 // so it lands every op a person may — approving a work item or a plan's items,
 // setting the goal, closing a decision that waits on a person (the owner's
-// ruling of 2026-11-29, amending D1225). The daemon and the decision agent act
+// ruling of 2026-11-29, amending D1225) — but the word to land (applyLand). The daemon and the decision agent act
 // with nobody watching and land none of those: the daemon's cycle never
 // approves what it filed (D1226), and the decision agent proposes rather than
 // decides.
