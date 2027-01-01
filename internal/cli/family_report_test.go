@@ -117,12 +117,12 @@ func TestAccountsClearWritesALog(t *testing.T) {
 func TestSecretsSetDefaultIsShort(t *testing.T) {
 	isolateState(t)
 	sm := secretsFixture(t)
-	out, errOut, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "claude-oauth-token", "--repo", "acme/app")
+	out, errOut, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "anthropic-api-key", "--repo", "acme/app")
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
 	step := familyStep(t, out)
-	if !strings.Contains(step, "claude-oauth-token") || !strings.Contains(step, "version 1") {
+	if !strings.Contains(step, "anthropic-api-key") || !strings.Contains(step, "version 1") {
 		t.Errorf("the step does not name the secret and the version the store wrote: %q\n%s", step, out)
 	}
 	// Nothing of the value, on either stream, and the store happened: the step
@@ -130,7 +130,7 @@ func TestSecretsSetDefaultIsShort(t *testing.T) {
 	if strings.Contains(out+errOut, tokenValue) {
 		t.Errorf("a value leaked:\n%s%s", out, errOut)
 	}
-	if got := string(sm.Latest(claudeSecret)); got != tokenValue {
+	if got := string(sm.Latest(anthropicRepoSecret)); got != tokenValue {
 		t.Fatalf("stored %q", got)
 	}
 }
@@ -138,7 +138,7 @@ func TestSecretsSetDefaultIsShort(t *testing.T) {
 func TestSecretsSetWritesALog(t *testing.T) {
 	isolateState(t)
 	secretsFixture(t)
-	if _, _, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "claude-oauth-token", "--repo", "acme/app"); err != nil {
+	if _, _, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "anthropic-api-key", "--repo", "acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	familyLog(t, "secrets-set")
@@ -628,7 +628,7 @@ func TestTheFamilyPrintsNoAnsiOffATerminal(t *testing.T) {
 		}},
 		{"secrets set", func(t *testing.T) (string, string) {
 			secretsFixture(t)
-			out, errOut, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "claude-oauth-token", "--repo", "acme/app")
+			out, errOut, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "anthropic-api-key", "--repo", "acme/app")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -29,15 +29,11 @@ func assertNoDefaultTokenDemand(t *testing.T, out string, missing []string) {
 }
 
 // defaultTokenStep is whether one line asks for the unsuffixed default
-// account's token: the mint, or a store whose name is exactly
-// claude-oauth-token — never claude-oauth-token-<name>, which is a named
-// account's own secret and a different step.
+// account's token: the mint, or its fix, which adds an account still to be named
+// — never the line of an account the config already names.
 func defaultTokenStep(s string) bool {
 	if strings.Contains(s, "setup-token") {
 		return true
 	}
-	if strings.Contains(s, "secrets set claude-oauth-token ") {
-		return true
-	}
-	return strings.HasSuffix(strings.TrimSpace(s), "secrets set claude-oauth-token")
+	return strings.Contains(s, "accounts add NAME ")
 }
