@@ -169,8 +169,9 @@ operator_write.go	with fugaro update
 orchestrator_identity.go	run fugaro update
 orchestrator_install.go	fugaro update writes your
 orchestrator_install.go	run systemctl --user unmask %s, then fugaro update
-orchestrator_ladder_wire.go	run fugaro update
 orchestrator_run.go	run fugaro update
+orchestrator_tasks.go	run fugaro update
+orchestrator_verify.go	run fugaro update
 pair.go	run fugaro update
 pair_invite.go	fugaro update, which writes it
 pair_invite.go	run fugaro update

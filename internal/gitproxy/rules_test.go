@@ -683,7 +683,7 @@ func TestRulesRESTAllowList(t *testing.T) {
 		},
 		{
 			name: "a commit route with a tail", method: "GET",
-			path:   "/repositories/acme/sandbox/commit/abcdefabcdef/statuses",
+			path:   "/repositories/acme/sandbox/commit/abcdefabcdef/approve",
 			reason: ReasonCallNotAllowed,
 		},
 		{

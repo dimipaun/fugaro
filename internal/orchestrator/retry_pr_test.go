@@ -79,12 +79,17 @@ func TestRetryContinuesTheFailedRunsPullRequest(t *testing.T) {
 // approveAgain is a person approving the item as it now stands.
 func (h *mergeWaitHarness) approveAgain(t *testing.T) {
 	t.Helper()
+	h.approve(t, "wi-1")
+}
+
+func (h *mergeWaitHarness) approve(t *testing.T, id string) {
+	t.Helper()
 	_, etag, err := h.node.Load(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.clock.at = h.clock.at.Add(time.Minute)
-	if err := h.node.Save(t.Context(), o6Approve(t, h.state(), "wi-1", h.clock.at), etag); err != nil {
+	if err := h.node.Save(t.Context(), o6Approve(t, h.state(), id, h.clock.at), etag); err != nil {
 		t.Fatal(err)
 	}
 }

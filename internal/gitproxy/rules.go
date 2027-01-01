@@ -29,6 +29,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -130,7 +131,46 @@ const (
 	CallSrcRead    Call = "src_read"    // GET .../src/{rev}/{path}
 	CallBranchList Call = "branch_list" // GET .../refs/branches?q=
 	CallRefList    Call = "ref_list"    // GET .../refs
+
+	// The four reads below are the orchestrator's alone (Identity.Orchestrator):
+	// what a landing read needs beside the pull request and its branches.
+	CallDiffstat       Call = "diffstat"        // GET .../diffstat/{head}..{base}
+	CallFileConflicts  Call = "file_conflicts"  // GET .../file-conflicts/{head}..{base}
+	CallCommitStatuses Call = "commit_statuses" // GET .../commit/{rev}/statuses
+	CallCommitList     Call = "commit_list"     // GET .../commits/{rev}
 )
+
+func (c Call) orchestratorOnly() bool {
+	return c == CallDiffstat || c == CallFileConflicts || c == CallCommitStatuses || c == CallCommitList
+}
+
+// branchByNameRE is the one branch filter a landing read sends: one quoted name.
+var branchByNameRE = regexp.MustCompile(`^name="([^"\\]|\\.)+"$`)
+
+// OrchestratorMay reports whether the orchestrator may make req: one pull
+// request, what landing it needs, and the fugaro.yaml of one commit.
+func OrchestratorMay(req Request) bool {
+	switch req.Call {
+	case CallPRRead:
+		return true
+	case CallBranchList:
+		return len(req.Query) == 1 && branchByNameRE.MatchString(req.Query.Get("q"))
+	case CallSrcRead:
+		return req.Path == "fugaro.yaml" && !req.Listing && len(req.Query) == 0 && fullHashes(req.Rev)
+	}
+	return req.Call.orchestratorOnly() && fullHashes(req.Rev)
+}
+
+// fullHashes reports whether rev, one commit or a pair, abbreviates none: a
+// branch can be named like a short hash.
+func fullHashes(rev string) bool {
+	for h := range strings.SplitSeq(rev, "..") {
+		if len(h) != 40 || !validHash(h) {
+			return false
+		}
+	}
+	return true
+}
 
 func (c Call) personOnly() bool {
 	return c == CallSrcRead || c == CallBranchList || c == CallRefList
@@ -232,7 +272,8 @@ type Request struct {
 	Call Call
 	// PR is the pull request the call names, 0 for the calls that name none.
 	PR int
-	// Rev is the revision a commit read names (CallCommitRead only), empty for
+	// Rev is the revision a commit read names (CallCommitRead; a landing read's
+	// commit or head..base pair, and a source read's revision, too), empty for
 	// every other call. It is carried because the route that forwards the call
 	// rebuilds the upstream path out of what this file decided on and never out
 	// of the caller's path (G13), and the revision is the one segment of the
@@ -320,6 +361,9 @@ type Identity struct {
 	// through the proxy (credsvc's person proxy). It is the only identity the
 	// person-only calls are decided for, and it is always read-only, and REST-only unless Clone.
 	Person bool
+	// Orchestrator marks a Person that is the orchestrator daemon, the only
+	// identity the landing reads are decided for.
+	Orchestrator bool
 	// Clone lets a Person fetch over git (#7129); only an operator's call sets it.
 	Clone bool
 	// ContextRepos are the run's context repositories in the provider-qualified
@@ -673,6 +717,14 @@ func classifyREST(method string, segs []string, query url.Values) (Request, erro
 		// so it is carried beside the call's name (Rev).
 		req.Rev = tail[1]
 		return req, nil
+	case len(tail) == 3 && tail[0] == "commit" && tail[2] == "statuses" && method == http.MethodGet && validHash(tail[1]):
+		return revCall(CallCommitStatuses, repo, tail[1], query)
+	case len(tail) == 2 && tail[0] == "commits" && method == http.MethodGet && validHash(tail[1]):
+		return revCall(CallCommitList, repo, tail[1], query)
+	case len(tail) == 2 && tail[0] == "diffstat" && method == http.MethodGet && validHashPair(tail[1]):
+		return revCall(CallDiffstat, repo, tail[1], query)
+	case len(tail) == 2 && tail[0] == "file-conflicts" && method == http.MethodGet && validHashPair(tail[1]):
+		return revCall(CallFileConflicts, repo, tail[1], query)
 	case len(tail) >= 1 && tail[0] == "pullrequests":
 		return classifyPullRequest(method, repo, tail[1:], query)
 	case len(tail) >= 2 && tail[0] == "src" && method == http.MethodGet:
@@ -740,6 +792,15 @@ func restCall(call Call, repo string, number int, query url.Values) (Request, er
 	return Request{Kind: KindREST, Repo: repo, Call: call, PR: number, Query: allowed}, nil
 }
 
+func revCall(call Call, repo, rev string, query url.Values) (Request, error) {
+	req, err := restCall(call, repo, 0, query)
+	if err != nil {
+		return Request{}, err
+	}
+	req.Rev = rev
+	return req, nil
+}
+
 // allowedParams are the query parameters one call may carry: exactly the ones
 // the adapter's own code sends it. The pull-request list carries its BBQL
 // filter, the comment list carries the pagination Bitbucket's own next links
@@ -754,6 +815,12 @@ func allowedParams(call Call) []string {
 		return []string{"pagelen", "page", "max_depth"}
 	case CallBranchList, CallRefList:
 		return []string{"q", "pagelen", "page"}
+	case CallDiffstat:
+		return []string{"topic", "pagelen", "page"}
+	case CallFileConflicts, CallCommitStatuses:
+		return []string{"pagelen", "page"}
+	case CallCommitList:
+		return []string{"pagelen"}
 	}
 	return nil
 }
@@ -804,6 +871,10 @@ func validParam(name, value string) error {
 		if value == "" || len(value) > 64 || strings.ContainsFunc(value, notCursorByte) {
 			return &Refusal{Reason: ReasonCallNotAllowed}
 		}
+	case "topic":
+		if value != "true" {
+			return &Refusal{Reason: ReasonCallNotAllowed}
+		}
 	case "pagelen", "max_depth":
 		if value == "" || len(value) > 9 || strings.Trim(value, "0123456789") != "" {
 			return &Refusal{Reason: ReasonCallNotAllowed}
@@ -843,6 +914,12 @@ func validHash(v string) bool {
 		}
 	}
 	return true
+}
+
+// validHashPair is two hashes joined by "..".
+func validHashPair(v string) bool {
+	head, base, ok := strings.Cut(v, "..")
+	return ok && validHash(head) && validHash(base)
 }
 
 // pullRequestNumber reads a pull request's id off the path. An id is a
@@ -953,7 +1030,7 @@ func DecideIn(ctx context.Context, r projectpolicy.ProjectResolver, pins map[str
 		}
 		return decidePush(req, id), nil
 	case KindREST:
-		if req.Call.personOnly() && !id.Person {
+		if req.Call.personOnly() && !id.Person || req.Call.orchestratorOnly() && !id.Orchestrator {
 			return Verdict{Reason: ReasonCallNotAllowed}, nil
 		}
 		if id.ReadOnly && req.Call.writes() {

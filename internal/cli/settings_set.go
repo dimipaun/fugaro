@@ -20,7 +20,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -154,9 +153,6 @@ var settingsGenericKeys = map[string]bool{
 	"local_runs.mode":        true,
 	"local_runs.repos.*":     true,
 	"readonly_paths":         true,
-	"merge.rules":            true,
-	"merge.tests":            true,
-	"merge.method":           true,
 	"update_check":           true,
 	mobileEnabledKey:         true,
 	"commit_name":            true,
@@ -193,6 +189,8 @@ var settingsGenericKeys = map[string]bool{
 	"orchestrator_deadlines.running": true,
 	"orchestrator_deadlines.review":  true,
 	"orchestrator_deadlines.landing": true,
+	"landing_policy":                 true,
+	"orchestrator_runs_per_task":     true,
 	// The pattern above is the registry's shape and this is every stage of the
 	// closed set beside it, one spelling per config.RunStages name: the registry
 	// carries a row for each (internal/settings' stageAccountRows), and a row no
@@ -206,13 +204,6 @@ var settingsGenericKeys = map[string]bool{
 	"stages.review.claude_account":       true,
 	"stages.review_first.claude_account": true,
 	"stages.triage.claude_account":       true,
-	// The ladder's per-mode override table (E3). A mode's own member is the one
-	// spelling of the block that carries a varying segment, so it is named here
-	// the way the stage account's pattern is: the registry carries the row and
-	// settingsWriteLookup reaches a wildcard row only through this list.
-	"escalation.modes.*.r2_after_hours":    true,
-	"escalation.modes.*.r2_after_attempts": true,
-	"escalation.modes.*.r3_after_hours":    true,
 	// A repository's workflows.* (37 rows) and the project layer's templates.*
 	// (36), in the registry's own order.
 	"workflows.*.template":                            true,
@@ -420,11 +411,6 @@ var settingsGenericPrefixes = []string{
 	"agent.", "git.", "followup.", "governance.", "watch.",
 	"layer.defaults.", "layer.governance.",
 	"clone_urls.",
-	// The ladder's own block (E3). It is §4.4's list's successor in shape and
-	// not in origin: the keys are T-E3's, and the generic path is their one
-	// door — which is what puts the owner's own hand (the typed form below) and
-	// the coding agent's session in front of them at all.
-	"escalation.",
 }
 
 // settingsGenericKey reports whether spec §4.4 gives the generic path the key.
@@ -1011,8 +997,6 @@ var settingsHintListKeys = map[string]bool{
 	"git.pr.labels":                true, // config.PRSettings.Labels
 	"git.pr.reviewers":             true, // config.PRSettings.Reviewers
 	"readonly_paths":               true, // config.Config.ReadonlyPaths
-	"merge.rules":                  true, // config.Merge.Rules
-	"escalation.merge_rules":       true, // localcfg.Escalation.MergeRules
 	"layer.defaults.git.pr.labels": true, // config.LayerPR.Labels
 	// A craft's skills (docs/craft-skills, D5520), in both files: the project
 	// layer's list and the repository's are joined, so --add is how one skill
@@ -2024,7 +2008,7 @@ var settingsCeilingAgentKeys = []string{"agent.max_budget_usd", "agent.max_run_t
 // branches start — which is what D846 guards.
 func settingsCeilingKey(key string) bool {
 	key = strings.TrimPrefix(key, "layer.")
-	if settingsLocalRunsModeKey(key) {
+	if settingsLocalRunsModeKey(key) || orchestratorPolicyKey(key) {
 		return true
 	}
 	if strings.HasPrefix(key, "budget.") || strings.HasPrefix(key, "governance.") || strings.HasPrefix(key, "orchestrator.") {
@@ -2133,6 +2117,31 @@ func settingsCeilingBase(ctx context.Context, row settings.Row, raw string) stri
 	}
 }
 
+// settingsPublishedCeiling is the published node's value of a ceiling key, or
+// the key's default where no node states it.
+func settingsPublishedCeiling(ctx context.Context, lc *localcfg.Config, key string) (string, error) {
+	if lc == nil || lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return settingsCeilingBuiltIn(key), nil
+	}
+	p, _, err := projectPolicyRead(ctx, lc)
+	if err != nil {
+		return "", err
+	}
+	if v := policyCeilingValues(p)[key]; v != "" {
+		return v, nil
+	}
+	return settingsCeilingBuiltIn(key), nil
+}
+
+// settingsStrictest is what a write is measured against where the published
+// value cannot be read: only the strictest value is then sure to loosen nothing.
+func settingsStrictest(key string) string {
+	if key == "orchestrator_runs_per_task" {
+		return "1"
+	}
+	return string(projectpolicy.LandingManual)
+}
+
 // settingsCeilingBuiltIn is what a run gets for an agent cap no layer resolves a
 // value for. `agent.max_budget_usd`'s default is a number and not a state: a
 // repository that writes no budget of its own starts under
@@ -2161,6 +2170,12 @@ func settingsCeilingBuiltIn(key string) string {
 	key = strings.TrimPrefix(key, "layer.")
 	if settingsLocalRunsModeKey(key) {
 		return string(projectpolicy.LocalRunsOff)
+	}
+	if key == "landing_policy" {
+		return string(projectpolicy.DefaultLandingPolicy)
+	}
+	if key == "orchestrator_runs_per_task" {
+		return strconv.Itoa(int(projectpolicy.DefaultRunsPerTask))
 	}
 	if strings.TrimPrefix(key, "defaults.") == "agent.max_budget_usd" {
 		return strconv.Itoa(config.DefaultMaxBudgetUSD)
@@ -2303,6 +2318,16 @@ func settingsLoosens(key, oldValue, newValue string) bool {
 		// (settingsCeilingBuiltIn); no old value here is a first node.
 		return oldValue != "" && projectpolicy.LocalRunsMode(newValue).Looser(projectpolicy.LocalRunsMode(oldValue))
 	}
+	if key == "landing_policy" {
+		// An unstated value is compared as the default, a first node's included.
+		return projectpolicy.LandingPolicy(newValue).Looser(projectpolicy.LandingPolicy(oldValue))
+	}
+	if key == "orchestrator_runs_per_task" {
+		// What is no number is 0 here, which is compared as the default too.
+		was, _ := strconv.Atoi(oldValue)
+		now, _ := strconv.Atoi(newValue)
+		return projectpolicy.RunsPerTask(now).Looser(projectpolicy.RunsPerTask(was))
+	}
 	if key == "budget.mode" {
 		if oldValue == "" {
 			return false
@@ -2391,167 +2416,6 @@ func settingsDurationLoosens(oldValue, newValue string) bool {
 		return newD > oldD
 	}
 	return true
-}
-
-// settingsEscalationLoosens is the outer loop's ladder read as a direction
-// (E3, D846): the three threshold keys and the critical-path factor, whose
-// *smaller* figure is the wider one, and the cost ceiling beside them, whose
-// larger figure is. It is not settingsCeilingKey's list, and that is the whole
-// reason it exists: on the ladder a lower figure takes an item off its normal
-// recipe sooner, merges it under the gate on a shorter clock, or scales the
-// clock of an item that blocks other work down — which is more of the owner's
-// authority handed to the daemon and not less.
-//
-// `unset` is deliberately not the typed form here, though it is on a ceiling: a
-// ceiling removed hands the decision to a looser layer, where a threshold
-// removed hands it back to the shipped table — a figure the owner did not
-// choose, and one neither looser nor tighter than the figure it replaces. The
-// directions that are provably a loosening are the ones worth the owner's own
-// hand; the rest are an ordinary edit to a local file.
-//
-// A grade is not here either: naming a stronger grade is the tightening
-// direction, and naming a weaker one is a model choice the project layer owns
-// rather than a ladder threshold (G11, D2039).
-func settingsEscalationLoosens(key, oldValue, newValue, mode string) (string, bool) {
-	if mode != "set" && mode != "add-entry" {
-		return "", false
-	}
-	_, leaf := settingsEscalationName(key)
-	switch "escalation." + leaf {
-	case "escalation.r2_after_hours", "escalation.r2_after_attempts":
-		if settingsLowersFigure(oldValue, newValue) {
-			return "this escalates sooner: rung 2 then runs on a lower figure than the one a run gets today", true
-		}
-	case "escalation.r3_after_hours":
-		if settingsLowersFigure(oldValue, newValue) {
-			return "this lowers the ladder's ceiling: an item is then merged under the gate on a shorter clock than the one a run gets today", true
-		}
-	case "escalation.critical_path_factor":
-		if settingsLowersFigure(oldValue, newValue) {
-			return "this shortens the ladder's critical path: every time threshold of an item that blocks other work is then scaled by a smaller figure, so it escalates sooner than it does today", true
-		}
-	case "escalation.cost_ceiling":
-		if settingsLoosens(key, oldValue, newValue) {
-			return "this raises the ladder's cost ceiling: an item may then spend more before the ceiling stops it", true
-		}
-	}
-	return "", false
-}
-
-// settingsEscalationName splits a ladder key into the mode it is about and the
-// leaf it names: a mode's own member is the same key one segment deeper, so the
-// two spellings are one rule rather than two, and the mode comes back empty for
-// every key the block states once.
-func settingsEscalationName(key string) (mode, leaf string) {
-	rest, ok := strings.CutPrefix(key, "escalation.modes.")
-	if !ok {
-		return "", strings.TrimPrefix(key, "escalation.")
-	}
-	m, l, _ := strings.Cut(rest, ".")
-	return m, l
-}
-
-// settingsEscalationFigureKey is the ladder's own figures: the keys a write is
-// measured against what a run gets today, which settingsEscalationBase answers.
-// The grades and the readiness switch beside them are not figures — a grade is
-// a model choice the project layer owns (G11, D2039) and turning ready_drafts
-// on is the row's own direction — so the fence for those reads the values and
-// not a scale.
-func settingsEscalationFigureKey(key string) bool {
-	_, leaf := settingsEscalationName(key)
-	switch leaf {
-	case "r2_after_hours", "r2_after_attempts", "r3_after_hours", "critical_path_factor", "cost_ceiling":
-		return true
-	}
-	return false
-}
-
-// settingsEscalationBase is the figure a run gets today for one of the ladder's
-// keys: the file's own figure where it states one, and the shipped table
-// (escalation.DefaultThresholds) behind it where it does not. It is
-// settingsCeilingBase's rule read against the one layer a ladder key has, and
-// it exists for the same hole: a first write over a default the file never
-// states is a loosening like any other, and an empty base reads it as an
-// ordinary write — so an agent session could lower the ladder every mode runs
-// under with an edit that meets no fence.
-//
-// A scalar key reaches every mode, so it is measured against the *largest*
-// figure it would lower: the fence is over any mode being widened, not over all
-// of them, and one mode's clock shortening is the authority this guards. A
-// mode's own member is measured against that mode's figure alone — its member
-// where the file states one, else the block's scalar, else the shipped row.
-// The cost ceiling answers "" where no file states one, and that is not the
-// same blind spot: a ceiling nobody wrote is no ceiling, which is the loosest
-// direction, so a write that adds one tightens.
-func settingsEscalationBase(doc []byte, key, raw string) string {
-	shipped := escalation.DefaultThresholds()
-	mode, leaf := settingsEscalationName(key)
-	if mode != "" {
-		return settingsEscalationFigure(doc, shipped, mode, leaf, raw)
-	}
-	best, bestN := "", 0.0
-	for _, m := range rigor.Rigors {
-		figure := settingsEscalationFigure(doc, shipped, string(m), leaf, raw)
-		n, err := strconv.ParseFloat(figure, 64)
-		if err != nil {
-			continue
-		}
-		if best == "" || n > bestN {
-			best, bestN = figure, n
-		}
-	}
-	return best
-}
-
-// settingsEscalationFigure is what a run gets for one mode and one leaf today:
-// the mode's own member where the file states one, else the file's scalar,
-// else the shipped row's own figure.
-func settingsEscalationFigure(doc []byte, shipped escalation.Thresholds, mode, leaf, scalar string) string {
-	if v := settingsValueIn(doc, []string{"escalation", "modes", mode, leaf}); v != "" {
-		return v
-	}
-	if scalar != "" {
-		return scalar
-	}
-	return settingsEscalationShipped(shipped, mode, leaf)
-}
-
-// settingsEscalationShipped is the shipped table's own figure for one mode and
-// leaf — the figure a run gets for a mode this file does not override. A key
-// the table has no column for (the cost ceiling, a mode's member of a key the
-// block states once) answers "", which the callers read as no figure to
-// compare against.
-func settingsEscalationShipped(t escalation.Thresholds, mode, leaf string) string {
-	row, ok := t.Rows[rigor.Rigor(mode)]
-	if !ok {
-		return ""
-	}
-	switch leaf {
-	case "r2_after_hours":
-		return strconv.FormatFloat(row.R2Hours, 'f', -1, 64)
-	case "r2_after_attempts":
-		return strconv.Itoa(row.RunsBeforeR2)
-	case "r3_after_hours":
-		return strconv.FormatFloat(row.CeilingHours, 'f', -1, 64)
-	case "critical_path_factor":
-		return strconv.FormatFloat(t.CriticalPathFactor, 'f', -1, 64)
-	}
-	return ""
-}
-
-// settingsLowersFigure reports whether newValue is a smaller number than
-// oldValue. A key no file sets has nothing to lower, so a first write is never
-// the typed form — settingsLoosens' rule over one figure rather than a cap.
-func settingsLowersFigure(oldValue, newValue string) bool {
-	if oldValue == "" {
-		return false
-	}
-	oldN, oldErr := strconv.ParseFloat(oldValue, 64)
-	newN, newErr := strconv.ParseFloat(newValue, 64)
-	if oldErr != nil || newErr != nil {
-		return false
-	}
-	return newN < oldN
 }
 
 // settingsListSubset reports whether every member of a appears in b.
@@ -2757,11 +2621,6 @@ func settingsTypedWrite(row settings.Row, oldValue, newValue, mode string) (bool
 			return true, followupAddWhy
 		}
 	}
-	// The ladder's own block (E3), whose directions are its own for the reason
-	// settingsEscalationLoosens states.
-	if why, typed := settingsEscalationLoosens(key, oldValue, newValue, mode); typed {
-		return true, why
-	}
 	// A row's own sensitive direction: turning the key on is the act D846
 	// reserves, and the row carries the sentence saying why.
 	if row.TypedWhy != "" && ((mode == "set" && settingsTrue(newValue)) || mode == "add") {
@@ -2789,13 +2648,11 @@ func settingsTypedWrite(row settings.Row, oldValue, newValue, mode string) (bool
 // moves either spends or discloses on the owner's behalf. The third is a
 // follow-up trust widening at the local or repo layer (D4031), which needs the
 // document and the published node and so is settingsFollowupAgentRefusal's,
-// asked at the same two call sites. Turning the escalation ladder on, any write
-// of its merge rules and a continue step are the owner's too. Every other write
-// in the registry is the session's: a tightening of any of them, a review round
-// turned down, a mode's rigor lowered.
+// asked at the same two call sites. A continue step is the owner's too. Every
+// other write in the registry is the session's: a tightening of any of them, a
+// review round turned down, a mode's rigor lowered.
 //
-// The budget half is the ceiling's own direction (settingsCeilingKey, and the
-// ladder's cost ceiling beside it, settingsEscalationCostKey), read against the
+// The budget half is the ceiling's own direction (settingsCeilingKey), read against the
 // base the typed classification read, so a first write of a cap above what a run
 // gets today is a raise here for the same reason it is a widening there, and a
 // write that lowers one is not. A removal is a raise: it hands the decision back
@@ -2821,13 +2678,19 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 	if settingsContinueAdded(key, oldValue, newValue, mode) {
 		return fmt.Sprintf("refusing %s: a continue step spends extra usage, and that is the owner's to decide", safetext.Field(key))
 	}
-	if key == "escalation.enabled" && mode == "set" && settingsTrue(newValue) {
-		return fmt.Sprintf("refusing %s: turning the escalation ladder on is the owner's to decide", key)
+	if !settingsCeilingKey(key) {
+		return ""
 	}
-	if key == "escalation.merge_rules" {
-		return fmt.Sprintf("refusing %s: what may be merged is the owner's to decide", key)
+	if key == "landing_policy" {
+		if mode == "unset" || settingsLoosens(key, oldValue, newValue) {
+			return fmt.Sprintf("refusing %s: loosening what lands on its own is the owner's to decide", key)
+		}
+		return ""
 	}
-	if !settingsCeilingKey(key) && !settingsEscalationCostKey(key) {
+	if key == "orchestrator_runs_per_task" {
+		if mode == "unset" || settingsLoosens(key, oldValue, newValue) {
+			return fmt.Sprintf("refusing %s: what one approval of a task covers is the owner's to raise", key)
+		}
 		return ""
 	}
 	if settingsLocalRunsModeKey(key) {
@@ -2959,19 +2822,6 @@ func settingsExecutableAgentRefusal(o settingsWriteOptions) error {
 // project layer spells the same field one word deeper.
 func settingsAllowDataToKey(key string) bool {
 	return slices.Contains(strings.Split(key, "."), "allow_data_to")
-}
-
-// settingsEscalationCostKey reports the one budget ceiling the registry's
-// budget keys do not spell: the ladder's own `escalation.cost_ceiling`, whose
-// raise its own sentence reads as "an item may then spend more before the
-// ceiling stops it" (settingsEscalationLoosens). D3425 keeps a budget raise the
-// owner's wherever the budget is written, and `settingsCeilingKey` cannot see
-// this one — the block is the ladder's, under no cap prefix — so the keep rule
-// asks for it here. A mode's own member is the same key one segment deeper, and
-// settingsEscalationName is what reads the two as one.
-func settingsEscalationCostKey(key string) bool {
-	_, leaf := settingsEscalationName(key)
-	return leaf == "cost_ceiling"
 }
 
 // settingsWriteCommand is the command a refusal in a coding agent's session
@@ -3173,8 +3023,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 			}
 			// The console sends its text field as one argument, so a list
 			// typed there would land as one item that matches nothing.
-			// A merge rule is a sentence, commas and all.
-			if key != "merge.rules" && key != "escalation.merge_rules" && settingsJoinedItems(item) || spaceless && strings.ContainsAny(item, "; \t\r\n") {
+			if settingsJoinedItems(item) || spaceless && strings.ContainsAny(item, "; \t\r\n") {
 				return userErr("%s takes one argument per item, not one joined list; nothing was written", key)
 			}
 		}
@@ -3301,12 +3150,14 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	if settingsCeilingKey(checked.Key) {
 		base = settingsCeilingBase(cmd.Context(), checked, checkedOld)
 	}
-	// The ladder's figures are the same "what a run gets today" question read
-	// against the shipped table rather than the layers above the file
-	// (settingsEscalationBase), so a first write into a file that states no
-	// escalation block is a loosening like any other.
-	if settingsEscalationFigureKey(checked.Key) {
-		base = settingsEscalationBase(old, checked.Key, checkedOld)
+	// What the file leaves unstated is the node's to say, and a session is held
+	// to that: offline, a tightening of a published value reads as a loosening
+	// of the default.
+	var unread bool
+	if changed && orchestratorPolicyKey(checked.Key) && checkedOld == "" && settingsGateMarker(settingsWriteOwnTerminal(cmd)) != "" {
+		if base, err = settingsPublishedCeiling(cmd.Context(), lc, checked.Key); err != nil {
+			unread, base = true, settingsStrictest(checked.Key)
+		}
 	}
 	typed, why := settingsTypedWrite(checked, base, checkedNew, mode)
 	if !changed {
@@ -3335,6 +3186,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// one is. An edit that writes nothing raises nothing, for the reason the
 	// typed form is cleared above.
 	keep := settingsAgentKeepRefusal(checked.Key, base, checkedNew, mode)
+	if keep != "" && unread {
+		keep = fmt.Sprintf("refusing %s: the published value cannot be read, so this write cannot be judged", safetext.Field(key))
+	}
 	if keep == "" {
 		keep = settingsFollowupAgentRefusal(cmd.Context(), lc, target, row.Key, old, newData, settingsAimedAtTheProject(sel, lc), settingsWriteOwnTerminal(cmd))
 	}

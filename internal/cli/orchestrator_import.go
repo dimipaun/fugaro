@@ -4,13 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/plan"
-	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -86,7 +86,7 @@ func importedUnapproved(next orchestrator.State, p orchestrator.Patch) int {
 			continue
 		}
 		seen[op.WorkItem.ID] = true
-		if w, ok := next.Item(op.WorkItem.ID); ok && w.Approved == nil {
+		if w, ok := next.Item(op.WorkItem.ID); ok && w.Approved == nil && !next.IsSplit(w) {
 			n++
 		}
 	}
@@ -124,6 +124,8 @@ type orchestratorPlanImportDoc struct {
 	Rev     int64                     `json:"rev"`
 	Ops     int                       `json:"ops"`
 	Items   []orchestratorPlanItemDoc `json:"items"`
+	// FootprintsDropped is a graph none of whose file lists the node holds.
+	FootprintsDropped bool `json:"footprints_dropped,omitempty"`
 }
 
 // orchestratorPlanItemDoc is one item of the plan: the item's id in the node,
@@ -209,7 +211,6 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	in := orchestrator.PlanImportInput{
 		Plan:     name,
 		Repo:     repo,
-		Recipe:   recipe.DefaultName,
 		Commit:   commit,
 		PlanText: string(text),
 		Nodes:    make([]orchestrator.PlanImportNode, 0, len(doc.Nodes)),
@@ -227,7 +228,7 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		if n.Tier != nil {
 			t = string(*n.Tier)
 		}
-		in.Nodes = append(in.Nodes, orchestrator.PlanImportNode{ID: n.ID, Title: n.Title, Kind: n.Kind, Tier: t})
+		in.Nodes = append(in.Nodes, orchestrator.PlanImportNode{ID: n.ID, Title: n.Title, Kind: n.Kind, Tier: t, Footprint: n.Footprint.Paths})
 	}
 	for _, e := range doc.Edges {
 		in.Edges = append(in.Edges, orchestrator.PlanImportEdge{Task: e.Task, Needs: e.Needs})
@@ -240,6 +241,7 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	if err := requireOwnBudgetDB(ctx, lc, db, "nothing was written"); err != nil {
 		return err
 	}
+	in.Recipe = filedRecipe(ctx, lc, repo, cmd.ErrOrStderr())
 	id, err := orchestratorIDFor(ctx, lc, o.name)
 	if err != nil {
 		return err
@@ -278,11 +280,12 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		logPersonWrite(cmd, db, id, node.Path(), s, next, p)
 	}
 	items, unapproved := planImportItems(next, ids)
+	dropped := footprintsDropped(next, in, ids)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPlanImportDoc{
 			Version: orchestratorOutputVersion, Kind: "plan_import", ID: id,
-			Plan: name, Commit: commit, Rev: next.Rev, Ops: len(p.Ops), Items: items,
+			Plan: name, Commit: commit, Rev: next.Rev, Ops: len(p.Ops), Items: items, FootprintsDropped: dropped,
 		})
 	}
 	if len(p.Ops) == 0 {
@@ -292,11 +295,32 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		fmt.Fprintf(w, "imported %d %s into %s's node as a session: orchestrator %s is at rev %d\n",
 			len(p.Ops), plural(len(p.Ops), "op", "ops"), safetext.Field(name), safetext.Field(id), next.Rev)
 	}
+	if dropped {
+		fmt.Fprintf(w, "the tasks' file lists were left out (%s), so no task of this plan can be split\n", footprintsDroppedWhy(in))
+	}
 	if unapproved > 0 {
 		fmt.Fprintf(w, "%d of the plan's %d %s unapproved: %s lists them\n",
-			unapproved, len(ids), plural(len(ids), "task", "tasks"), o.approveCommand(o.name, name, ""))
+			unapproved, len(ids), plural(len(ids), "task", "tasks"), o.approveCommand(o.name, name))
 	}
 	return nil
+}
+
+// footprintsDropped reports whether the graph sizes its tasks' files and the node,
+// which could hold them, holds none.
+func footprintsDropped(s orchestrator.State, in orchestrator.PlanImportInput, ids []string) bool {
+	return s.SchemaVersion >= 10 &&
+		slices.ContainsFunc(in.Nodes, func(n orchestrator.PlanImportNode) bool { return len(n.Footprint) > 0 }) &&
+		!slices.ContainsFunc(ids, func(id string) bool { w, _ := s.Item(id); return len(w.Footprint) > 0 })
+}
+
+// footprintsDroppedWhy is why: room or a start, unless no item could hold any of the lists.
+func footprintsDroppedWhy(in orchestrator.PlanImportInput) string {
+	if slices.ContainsFunc(in.Nodes, func(n orchestrator.PlanImportNode) bool {
+		return len(n.Footprint) > 0 && orchestrator.FootprintFits(n.Footprint)
+	}) {
+		return "no room for them, or the tasks had started"
+	}
+	return "no item can hold them: too many paths, or an odd one"
 }
 
 // planImportItems reads the plan's items back out of the node the import left,
@@ -315,7 +339,7 @@ func planImportItems(s orchestrator.State, ids []string) ([]orchestratorPlanItem
 		if !ok {
 			continue
 		}
-		if w.Approved == nil {
+		if w.Approved == nil && !s.IsSplit(w) {
 			unapproved++
 		}
 		items = append(items, orchestratorPlanItemDoc{ID: id, Digest: string(orchestrator.SpecDigest(w))})
@@ -375,12 +399,16 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		if err != nil {
 			return userErr("an approval is recorded with the name of the person whose credentials sent it, and this run could not read who they belong to: %v", err)
 		}
-		actor.Name = name
+		actor.Class = approver(cmd, p)
+		actor.Name, actor.RunsPerTask = name, publishedRunsPerTask(ctx, t.lc)
 	}
 	next, err := orchestrator.Apply(s, p, actor)
 	if err != nil {
 		if errors.Is(err, orchestrator.ErrStaleRev) {
 			return userErr("%v: the dump carries the revision it was built from, and it has to be the node's — read it with %s and write the dump again from the revision it prints", err, orchestratorStateCommand(o.name))
+		}
+		if refused := o.spentErr(err, s, p, o.name, ""); refused != nil {
+			return refused
 		}
 		return userErr("%v: nothing was written", err)
 	}
@@ -391,19 +419,21 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		return dbErr(t.lc, err, true)
 	}
 	logPersonWrite(cmd, t.db, t.id, t.node.Path(), s, next, p)
-	skipped := warnRunningNotApproved(cmd, s, p)
+	skipped, spent := warnRunningNotApproved(cmd, s, p), o.warnSpentNotApproved(cmd, s, p, actor.Class, o.name)
+	left, goesOn := runsGoOn(s, next, p, actor.Class)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
 			Version: orchestratorOutputVersion, Kind: "patch", ID: t.id,
-			Rev: next.Rev, Actor: string(orchestrator.Session), Ops: len(p.Ops), SkippedRunning: skipped,
+			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops), SkippedRunning: skipped, SkippedRunsSpent: spent, RunsLeft: left,
 		})
 	}
-	fmt.Fprintf(w, "imported %d %s as a session: orchestrator %s is at rev %d\n",
-		len(p.Ops), plural(len(p.Ops), "op", "ops"), safetext.Field(t.id), next.Rev)
+	fmt.Fprintf(w, "imported %d %s as a %s: orchestrator %s is at rev %d\n",
+		len(p.Ops), plural(len(p.Ops), "op", "ops"), actor.Class, safetext.Field(t.id), next.Rev)
+	fmt.Fprint(w, goesOn)
 	if n := importedUnapproved(next, p); n > 0 {
 		fmt.Fprintf(w, "%d work %s arrived unapproved: %s lists them\n",
-			n, plural(n, "item", "items"), o.approveCommand(o.name, "", ""))
+			n, plural(n, "item", "items"), o.approveCommand(o.name, ""))
 	}
 	return nil
 }

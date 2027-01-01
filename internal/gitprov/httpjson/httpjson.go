@@ -58,8 +58,14 @@ func (e *StatusError) Error() string {
 // Do sends in, JSON-encoded unless nil, with method to path, and decodes a
 // 2xx response body into out unless out is nil or the body is empty.
 func (c *Client) Do(ctx context.Context, method, path string, in, out any) error {
-	_, err := c.do(ctx, method, path, in, out)
+	_, err := c.DoStatus(ctx, method, path, in, out)
 	return err
+}
+
+// DoStatus is Do for a caller that must tell one 2xx status from another.
+func (c *Client) DoStatus(ctx context.Context, method, path string, in, out any) (int, error) {
+	_, status, err := c.do(ctx, method, path, in, out)
+	return status, err
 }
 
 // DoPage is Do for one page of a listing. It returns the Link header's
@@ -68,7 +74,7 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 // path, is an error: following it would send the Authorization header
 // somewhere else.
 func (c *Client) DoPage(ctx context.Context, method, path string, in, out any) (string, error) {
-	h, err := c.do(ctx, method, path, in, out)
+	h, _, err := c.do(ctx, method, path, in, out)
 	if err != nil {
 		return "", err
 	}
@@ -158,12 +164,12 @@ func nextLink(values []string) string {
 	return ""
 }
 
-func (c *Client) do(ctx context.Context, method, path string, in, out any) (http.Header, error) {
+func (c *Client) do(ctx context.Context, method, path string, in, out any) (http.Header, int, error) {
 	var body io.Reader
 	if in != nil {
 		data, err := json.Marshal(in)
 		if err != nil {
-			return nil, fmt.Errorf("encoding %s %s: %w", method, path, err)
+			return nil, 0, fmt.Errorf("encoding %s %s: %w", method, path, err)
 		}
 		body = bytes.NewReader(data)
 	}
@@ -173,7 +179,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) (http
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	for k, vs := range c.Header {
 		req.Header[k] = append([]string(nil), vs...)
@@ -184,7 +190,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) (http
 	if c.Auth != nil {
 		v, err := c.Auth(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("authenticating %s %s: %w", method, path, err)
+			return nil, 0, fmt.Errorf("authenticating %s %s: %w", method, path, err)
 		}
 		if v != "" {
 			req.Header.Set("Authorization", v)
@@ -196,12 +202,12 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) (http
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxReplyBytes))
 	if err != nil {
-		return nil, fmt.Errorf("%s %s: reading response: %w", method, path, err)
+		return nil, resp.StatusCode, fmt.Errorf("%s %s: reading response: %w", method, path, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		// Redacted before the cut, which could otherwise leave half a token.
@@ -211,12 +217,12 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) (http
 			const ellipsis = "…"
 			excerpt = strings.ToValidUTF8(excerpt[:maxErrorBody-len(ellipsis)], "") + ellipsis
 		}
-		return nil, &StatusError{Method: method, URL: req.URL.Path, Status: resp.StatusCode, Body: excerpt, RetryAfter: resp.Header.Get("Retry-After")}
+		return nil, resp.StatusCode, &StatusError{Method: method, URL: req.URL.Path, Status: resp.StatusCode, Body: excerpt, RetryAfter: resp.Header.Get("Retry-After")}
 	}
 	if out != nil && len(bytes.TrimSpace(data)) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
-			return nil, fmt.Errorf("%s %s: decoding response: %w", method, path, err)
+			return nil, resp.StatusCode, fmt.Errorf("%s %s: decoding response: %w", method, path, err)
 		}
 	}
-	return resp.Header, nil
+	return resp.Header, resp.StatusCode, nil
 }

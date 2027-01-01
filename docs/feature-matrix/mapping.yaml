@@ -300,7 +300,7 @@ features:
       - orchestrator-graph-estimates
   - id: escalation
     name: "Pull requests that stop converging"
-    explanation: "When a pull request stops converging, the orchestrator escalates through a ladder of rungs — rebase and retest, resume, one stronger pass, merge with follow-ups, or split — instead of retrying forever."
+    explanation: "When a pull request stops converging, the orchestrator picks its next move — rework, rebase, retry, restart, land with follow-ups, or split — instead of retrying forever."
     plan: community
     specs:
       - outer-loop-escalation

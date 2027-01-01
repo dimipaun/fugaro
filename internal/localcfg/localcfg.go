@@ -384,6 +384,10 @@ type Config struct {
 	// OrchestratorDeadlines is the node member `orchestrator_deadlines`, carried
 	// by this file the way Pause is.
 	OrchestratorDeadlines *projectpolicy.OrchestratorDeadlines `yaml:"orchestrator_deadlines,omitempty"`
+	// LandingPolicy is the node member `landing_policy`, carried the same way.
+	LandingPolicy projectpolicy.LandingPolicy `yaml:"landing_policy,omitempty"`
+	// RunsPerTask is the node member `orchestrator_runs_per_task`, the same way.
+	RunsPerTask projectpolicy.RunsPerTask `yaml:"orchestrator_runs_per_task,omitempty"`
 	// Engines is the project's engines catalog as this file states it
 	// (docs/engines, D4120), and Engine is its pick of one for the project's
 	// repositories (D4124). They are config.Engines and config.LayerEngine, the
@@ -782,15 +786,6 @@ type Config struct {
 	// committed report carries no part of it, so a published threshold is a
 	// figure no other machine acts on.
 	Issues *Issues `yaml:"issues,omitempty"`
-	// Escalation is the outer loop's ladder as this machine states it: the
-	// thresholds, the model grades its rungs run at and the switches that
-	// decide whether the daemon acts on a stalled item at all
-	// (docs/outer-loop-escalation, E3). It is local-only for Issues' reason
-	// and one of its own: a threshold is authority rather than preference, so
-	// the block is refused by name in a repository's file and in the project
-	// layer, and Shared drops it — a launcher who could write the shared file
-	// would be choosing when every teammate's runs merge (D2032, G3).
-	Escalation *Escalation `yaml:"escalation,omitempty"`
 	// CredentialsService is the installation's credentials service
 	// (docs/credentials-service, D146/D147), or nil on an installation whose
 	// `fugaro update` could not deploy one — no Firebase backend for the
@@ -1090,9 +1085,6 @@ type Config struct {
 	notes []string
 	// path is the file Load read (Path).
 	path string
-	// retiredEscalation: the file wrote escalation.r2_coder, merge_judge or a
-	// mode's r2_coder, folded away before the decode (foldRetiredEscalation).
-	retiredEscalation bool
 	// retiredGrades is the retired model_grades block (docs/grade-engines,
 	// D4577), folded away before the decode and written back by Marshal, so a
 	// write of this file keeps it until fugaro update turns it into engines and
@@ -3119,11 +3111,11 @@ func parse(data []byte) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("local config: %w", err)
 	}
-	folded, retiredEscalation, err := foldRetiredEscalation(folded)
+	folded, _, err = foldRetiredBlock(folded, RetiredEscalationKey)
 	if err != nil {
 		return nil, fmt.Errorf("local config: %w", err)
 	}
-	folded, retiredGrades, err := foldRetiredGrades(folded)
+	folded, retiredGrades, err := foldRetiredBlock(folded, "model_grades")
 	if err != nil {
 		return nil, fmt.Errorf("local config: %w", err)
 	}
@@ -3137,7 +3129,7 @@ func parse(data []byte) (*Config, error) {
 	// it is the one thing at this depth that tells the owner's file from the
 	// published copy (see the note under the version stamp).
 	fileVersion := c.Version
-	c.retiredEscalation, c.retiredGrades = retiredEscalation, retiredGrades
+	c.retiredGrades = retiredGrades
 	if c.Version == 0 {
 		c.Version = 1 // the first spelling: a document that says nothing is version 1's
 	}
@@ -3483,6 +3475,17 @@ func (c *Config) OrchestratorDeadlinesEffective(published *projectpolicy.Orchest
 		return nil
 	}
 	return &out
+}
+
+// LandingPolicyEffective is the node's `landing_policy`: this file's, or the
+// published one where the file states none.
+func (c *Config) LandingPolicyEffective(published projectpolicy.LandingPolicy) projectpolicy.LandingPolicy {
+	return cmp.Or(c.LandingPolicy, published)
+}
+
+// RunsPerTaskEffective is LandingPolicyEffective's rule for the runs per task.
+func (c *Config) RunsPerTaskEffective(published projectpolicy.RunsPerTask) projectpolicy.RunsPerTask {
+	return cmp.Or(c.RunsPerTask, published)
 }
 
 // ConfigMirrorEffective is ReportsCommitEffective's rule for the mirror.
@@ -3848,7 +3851,6 @@ func (c *Config) validate() error {
 	if v := c.Images; v != nil && v.RetentionDays != nil && *v.RetentionDays < 1 {
 		bad("images.retention_days %d is not a positive number of days", *v.RetentionDays)
 	}
-	c.validateEscalation(bad)
 	c.validateMobileAllow(bad)
 	c.validateExcludeRepos(bad)
 	for _, p := range config.ValidateModelProviders(c.Providers) {
@@ -3932,6 +3934,9 @@ func (c *Config) validate() error {
 		if err := projectpolicy.ValidPause(c.Pause, "pause"); err != nil {
 			bad("%v", err)
 		}
+	}
+	if !c.LandingPolicy.Valid() {
+		bad("landing_policy %q: use manual, signed-all, signed-sensitive or in-job", c.LandingPolicy)
 	}
 	if err := projectpolicy.ValidOrchestratorDeadlines(c.OrchestratorDeadlines); err != nil {
 		bad("%v", err)
@@ -4672,9 +4677,6 @@ func (c *Config) Warnings() []string {
 	var w []string
 	if c.Build.ServiceAccount != "" {
 		w = append(w, "build.service_account is deprecated and will be ignored: each repository's builds run as its own build account; fugaro update drops it")
-	}
-	if c.retiredEscalation {
-		w = append(w, "escalation.r2_coder and merge_judge are retired: rung 2 picks an engine by strength")
 	}
 	if c.retiredGrades != nil {
 		w = append(w, "model_grades is retired: fugaro update turns it into engines")

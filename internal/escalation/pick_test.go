@@ -3,8 +3,6 @@ package escalation
 import (
 	"math"
 	"testing"
-
-	"github.com/dimipaun/fugaro/internal/rigor"
 )
 
 var catalog = map[string]int{"small": 5, "mid": 10, "big": 20}
@@ -52,20 +50,6 @@ func TestPickEngineNoStrengthsRefuses(t *testing.T) {
 	}
 	if _, ok := PickEngine(catalog, "", "stronger"); ok {
 		t.Error("an unknown pick answered")
-	}
-}
-
-// TestRowRefusesAnUnknownPick: a threshold row with no pick, or one outside
-// the vocabulary, is refused like an unknown grade.
-func TestRowRefusesAnUnknownPick(t *testing.T) {
-	for _, p := range []Pick{"", "stronger"} {
-		th := DefaultThresholds()
-		row := th.Rows[rigor.Pro]
-		row.Pick = p
-		th.Rows[rigor.Pro] = row
-		if got, reason := Decide(settled(rigor.Pro), th); !got.Refuse {
-			t.Errorf("pick %q: Decide = %+v, %q; want a refusal", p, got, reason)
-		}
 	}
 }
 

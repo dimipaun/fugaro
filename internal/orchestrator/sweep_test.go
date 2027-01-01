@@ -5,12 +5,14 @@ package orchestrator_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/runstore"
 
 	"google.golang.org/api/googleapi"
 )
@@ -133,6 +135,28 @@ func TestSweepAbandonsAfterThreeReissues(t *testing.T) {
 	}
 }
 
+// A cancelled run never starts, so its first refusal ends it, and the cycle goes on.
+func TestSweepAbandonsACancelledRunAtOnce(t *testing.T) {
+	now := o6Now()
+	w, it := o6OpenItem("wi-1", sweepRun, now.Add(-time.Hour), now.Add(-time.Hour))
+	other := workItemOf("wi-2")
+	other.Repo = "acme/other"
+	other = o6ApprovedBy(other, now.Add(-time.Hour))
+	h := newSweep(t, newHarness(t, tickState(t, now, []orchestrator.WorkItem{w, other}, []orchestrator.Intent{it}), now, "20261107-100000-bbbb"), now)
+	h.launcher.refuseRepos = map[string]error{w.Repo: fmt.Errorf("run abcd: %w", runstore.ErrCancelled)}
+	if err := h.cycle(time.Minute); err != nil {
+		t.Fatalf("the refusal ended the cycle: %v", err)
+	}
+	s := h.state()
+	w, _ = s.Item("wi-1")
+	if w.Phase != orchestrator.PhaseFailed || !strings.Contains(w.Note, "it was cancelled") || s.Intents[0].Outcome != orchestrator.OutcomeAbandoned {
+		t.Errorf("the item is %s (%q), its attempt %q", w.Phase, w.Note, s.Intents[0].Outcome)
+	}
+	if next, _ := s.Item("wi-2"); next.Phase != orchestrator.PhaseRunning {
+		t.Errorf("the next approved item is %s", next.Phase)
+	}
+}
+
 // A fence that fails after it stopped the run is met again as a launch refused
 // for that stop, over a restart too, and the note names what came before it.
 func TestSweepNamesTheCauseBeforeTheStop(t *testing.T) {
@@ -246,6 +270,10 @@ func TestSweepUnreadableExecutionGoesToAPerson(t *testing.T) {
 	}
 	if w, _ := h.state().Item("wi-1"); w.Phase != orchestrator.PhaseFailed {
 		t.Errorf("the item is %s after the answer", w.Phase)
+	}
+	// Abandoned is a run that never started, and the landing gate reads it so.
+	if it := h.state().Intents[0]; it.Outcome != orchestrator.OutcomeCancelled {
+		t.Errorf("a run that started ended %s", it.Outcome)
 	}
 	if len(h.launcher.asked) != 0 {
 		t.Errorf("a launch followed: %v", h.launcher.asked)
@@ -688,3 +716,17 @@ func TestSweepAsksAPlatformThatIsDownOnce(t *testing.T) {
 		}
 	}
 }
+
+// heldElsewhere is a claims seam another orchestrator holds every item of: what
+// the plan's own actions and the step's follow-up are both refused by.
+type heldElsewhere struct{ err error }
+
+func (h heldElsewhere) Take(context.Context, orchestrator.ItemRef) (bool, error) {
+	return false, h.err
+}
+
+func (c heldElsewhere) TakeApproved(ctx context.Context, ref orchestrator.ItemRef, _ time.Time) (bool, error) {
+	return c.Take(ctx, ref)
+}
+
+func (heldElsewhere) Refresh(context.Context, []orchestrator.Held) error { return nil }

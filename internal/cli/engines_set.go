@@ -97,8 +97,8 @@ func newEnginesSetCmd() *cobra.Command {
 replaced whole, efforts included, when --craft or --extends is given. --craft
 CRAFT=MODEL gives a craft its model and may repeat; CRAFT=A,B gives it a list,
 and each run takes the cheapest. Crafts left out come from --extends, one level
-only. --strength N orders the engine for the escalation
-ladder; given alone, it sets only the strength of an engine the file holds.
+only. --strength N ranks the engine for when the orchestrator needs a stronger
+one; given alone, it sets only the strength of an engine the file holds.
 --effort given alone sets only that effort. On an engine only the published
 policy holds, either flag copies the engine whole first, less an effort on a
 craft whose model this machine's providers serve.
@@ -115,7 +115,7 @@ session it is refused: an engine is the owner's to write.`,
 	f.StringArrayVar(&o.efforts, "effort", nil, "a craft and its effort, as CRAFT=EFFORT; repeat for each craft")
 	f.StringVar(&o.extends, "extends", "", "the engine whose crafts this one inherits when it leaves them out")
 	f.StringVar(&o.description, "description", "", "what the engine is for, as `engines list` prints it")
-	f.IntVar(&o.strength, "strength", 0, "the engine's rank for the escalation ladder: a whole number from 1 up, unique in the catalog")
+	f.IntVar(&o.strength, "strength", 0, "the engine's rank when the orchestrator needs a stronger one: a whole number from 1 up, unique in the catalog")
 	return cmd
 }
 

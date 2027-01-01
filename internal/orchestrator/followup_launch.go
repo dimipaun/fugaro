@@ -12,11 +12,10 @@ type FollowUpRequest struct {
 	RunID string
 	Spec  Spec
 	// Retry asks for the run only on a pull request nobody else moved: it is a
-	// further attempt under one approval, or the ladder's escalate.
+	// further attempt under one approval.
 	Retry bool
 	// First is the run of the first attempt under the approval a further attempt
 	// spends: the commit it started from is one the person's approval stands on.
-	// It is empty for the ladder's escalate.
 	First string
 	// Own is every run the state records for the item, which Retry is judged by.
 	Own []string
@@ -39,4 +38,10 @@ var ErrFollowUpBusy = errors.New("orchestrator: the follow-up cannot start yet")
 // leaves the committed intent to be re-issued with the same run id.
 type FollowUpLauncher interface {
 	LaunchFollowUp(ctx context.Context, req FollowUpRequest) error
+}
+
+// FollowUpPreparer is TaskPreparer for a FollowUpLauncher. It refuses what
+// LaunchFollowUp refuses, in the same errors.
+type FollowUpPreparer interface {
+	PrepareFollowUp(ctx context.Context, req FollowUpRequest) (StoredTask, error)
 }

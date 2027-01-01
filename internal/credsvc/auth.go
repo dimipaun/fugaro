@@ -224,6 +224,9 @@ type Identity struct {
 	// intent. Empty on an identity minted without the claim, which is every
 	// launcher before C5a and every run that named no context repository.
 	ContextRepos []string
+	// TaskDigest is the digest of the task.json the launch was checked against
+	// (the ftd claim), empty where the identity states none.
+	TaskDigest string
 	// Job is the Cloud Run job the run reported — the caller's claim, which is
 	// why JobAccount, the verified service account, is the one of the two that
 	// identifies the job — and JobAccount is the account that called: the
@@ -542,7 +545,8 @@ type AuthConfig struct {
 	LauncherServiceAccounts []string
 	// OrchestratorAccounts are the identities admitted as the orchestrator
 	// daemon class (E16, D2049): the accounts that may ask this service for a
-	// gated merge token, and nothing else. They are service accounts — the
+	// gated merge token, and for the other calls that admit the daemon
+	// (VerifyOrchestrator's callers). They are service accounts — the
 	// daemon's own identity and never a person's — and the class exists because
 	// the merge credential had no route at all: a run holds no App key (C2.2),
 	// and the one credential a local daemon could otherwise reach is the
@@ -1870,11 +1874,16 @@ func (a *Authenticator) verifyRun(ctx context.Context, tok string, now time.Time
 	if err != nil {
 		return Identity{}, err
 	}
+	taskDigest, err := taskDigestClaim(claims)
+	if err != nil {
+		return Identity{}, err
+	}
 	if err := a.checkLive(ctx, slug, run, now); err != nil {
 		return Identity{}, err
 	}
 	return Identity{
 		Slug:         slug,
+		TaskDigest:   taskDigest,
 		Repo:         repo,
 		Run:          run,
 		Project:      a.cfg.Project,
@@ -1887,6 +1896,20 @@ func (a *Authenticator) verifyRun(ctx context.Context, tok string, now time.Time
 		Purpose:      purpose,
 		ProfileJob:   profileJob,
 	}, nil
+}
+
+// taskDigestClaim reads the digest of the task the run was launched with (ftd).
+// Absent is an identity that states none; any other shape is refused.
+func taskDigestClaim(claims map[string]any) (string, error) {
+	raw, present := claims[token.ClaimTaskDigest]
+	if !present {
+		return "", nil
+	}
+	d, ok := raw.(string)
+	if !ok || !token.ValidTaskDigest(d) {
+		return "", fmt.Errorf("%w: the run identity's ftd is not a task digest", ErrUnverified)
+	}
+	return d, nil
 }
 
 // runScopeClaims reads the run-scope claim set off a verified run identity: the

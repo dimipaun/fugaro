@@ -1,16 +1,6 @@
-// Package escalation is the outer loop's ladder as pure code: the rungs a
-// stalled pull request can be walked through, the thresholds each rigor mode
-// gives them, and the one function that answers which rung comes next
-// (docs/outer-loop-escalation/spec.md, implementation plan E1).
-//
-// It decides and does nothing else. It reads no record, launches no run,
-// writes no ledger entry, holds no credential and takes no clock: the daemon
-// gathers the facts (internal/orchestrator, E10a) and acts on the answer. That
-// is what makes a rung transition replayable — the same facts always answer
-// the same step, so a decision can be tested without a cloud, a repository or
-// a waiting period, and a daemon that crashed mid-rung can re-ask.
-//
-// Nothing in the daemon calls any of it yet (Slice A of the plan).
+// Package escalation is what is left of the outer loop's ladder: the words its
+// stored ledgers are read by, and the engine picker the daemon uses. Nothing
+// decides by rungs any more.
 package escalation
 
 import "slices"
@@ -51,28 +41,6 @@ var Rungs = []Rung{R0, R1, R2, R3, R4}
 // has entered none — is not.
 func KnownRung(r Rung) bool { return slices.Contains(Rungs, r) }
 
-// Rank orders the rungs by how far along the ladder they are: R0 0, R1 1, R2
-// 2, R3 3, R4 4. A rung outside the vocabulary — the zero Rung an item that
-// has entered none carries — ranks -1, so it is below every real one and a
-// comparison ("is the item past rung 2?") never reads it as the far end.
-func (r Rung) Rank() int {
-	switch r {
-	case R0:
-		return 0
-	case R1:
-		return 1
-	case R2:
-		return 2
-	case R3:
-		return 3
-	case R4:
-		return 4
-	}
-	return -1
-}
-
-// MaxRebases is how many rung 0 runs one item may spend (D2042, G4). The rung
-// is also spent once per head (Facts.RebasedHeads), so the count is what makes
-// the rebase loop terminate: a rebase run pushes a new head, and without the
-// cap an item could rebase forever.
+// MaxRebases is how many rung 0 runs one item could spend (D2042, G4), so how
+// many its log may name.
 const MaxRebases = 2

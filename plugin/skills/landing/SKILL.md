@@ -16,6 +16,19 @@ Ground rules:
 - **No local edits while a run is going.** A run on the branch refuses a push that is not its own. Land only a pull request no run is on.
 - **A conflict is not a redesign.** Take the trivial resolutions; one that needs two designs reconciled is a follow-up's work, not a merge's.
 
+## What the orchestrator daemon lands by itself
+
+This skill is for a landing by hand. A running orchestrator daemon lands the ready pull requests of its own tasks without you, by the project's published `landing_policy` (`fugaro settings get landing_policy`):
+
+| Value | A ready pull request lands |
+|---|---|
+| `in-job` | on the run's own review and tests |
+| `signed-sensitive` (the default) | the same, and one that touches a security path after a signed separate review that ships |
+| `signed-all` | only after a signed separate review that ships |
+| `manual` | only on the person's word, `fugaro orchestrator land <item>` |
+
+Under every value, one that changes agent instructions, `fugaro.yaml`, `.fugaro/`, CI files, `CODEOWNERS` or `SECURITY.md`, or whose rigor is `critical`, waits for the person's word. They give it in their own terminal: an agent's session is refused, and so is one that loosens the policy. A signature proves which run gave the verdict on which commit, not that the reviewer was right. Before you classify one of the daemon's pull requests, read what it waits for: `fugaro orchestrator state`.
+
 ## The three answers
 
 Read the state and the last run's report first (step 1), then answer with one of three:
@@ -24,7 +37,7 @@ Read the state and the last run's report first (step 1), then answer with one of
 |---|---|---|
 | **land** | it is ready, or it is stalled with its tests passing on the final commit and only leftover findings: a low-impact one, a product decision the person owns, or a later task of a plan | step 2 |
 | **follow up** | its tests fail on the final commit, a finding it carries is a correctness or security problem that is not a product decision, or the conflict with its base branch needs real reconciliation | offer `fugaro run --pr N` |
-| **ask the person** | it touches a security path — credentials, auth, policy or a write guard — where landing needs their explicit word even where a ready pull request would not; or the record leaves you unable to classify it: rows that disagree, no row for it at all, a finding whose impact you cannot read, or no row that left the pull request in a state at all (every row `none` or `reviewed`, so there are no test records and no findings to read) | say what you found, name the class you would pick, and stop |
+| **ask the person** | it touches a security path — credentials, auth, policy or a write guard — where landing by hand needs their explicit word even where a ready pull request would not; or the record leaves you unable to classify it: rows that disagree, no row for it at all, a finding whose impact you cannot read, or no row that left the pull request in a state at all (every row `none` or `reviewed`, so there are no test records and no findings to read) | say what you found, name the class you would pick, and stop |
 
 How a stalled pull request is followed up — read the failure class first, at most 2 attempts per pull request, never on a security path without the person's word — is the `working` skill's. A stalled pull request whose row's `reason` is `kept a draft on request` (`--draft`) needs no follow-up and is not landed: only a person's word decides it.
 

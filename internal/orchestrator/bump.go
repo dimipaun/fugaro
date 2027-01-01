@@ -97,6 +97,10 @@ func (c *cycle) bumps(ctx context.Context, d Starter, view RunView, planned int)
 		if prs[w.RunID] <= 0 || !c.counts.Room(c.tick.Caps, planned) {
 			continue
 		}
+		if err := c.ownPR(ctx, c.state, w, w.RunID, prs[w.RunID]); err != nil {
+			c.rep.PinErr = errors.Join(c.rep.PinErr, fmt.Errorf("item %q: %w", safetext.OneLine(w.ID), err))
+			continue
+		}
 		if c.offered == nil {
 			c.offered = map[string]bool{}
 		}

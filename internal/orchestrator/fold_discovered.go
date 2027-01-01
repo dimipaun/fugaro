@@ -69,8 +69,8 @@ import (
 // It is an input and not something this package could read for itself. A
 // footprint is written into the plan's own graph in the operator's checkout
 // (plan.ReadFile), it is a prediction about a tree the daemon does not have
-// (F33), and no node of the orchestrator subtree carries one: PlanImportNode is
-// the id, the title, the kind and the tier of a task and nothing else. A daemon handed
+// (F33). An imported item carries its own from schema 10 on
+// (WorkItem.Footprint), which this fold does not read. A daemon handed
 // none — which is every daemon of this release — resolves the plan-task half of
 // D2709 and no entry that names a path, and the wiring that reads an operator's
 // graph and hands the footprints here is the daemon's own.
@@ -102,7 +102,7 @@ const (
 // discoveredTransition is the transition of the line a refused addition leaves,
 // under the item whose declaration the edge would have changed — or the run, for
 // a fact. It is a name (audit.go) and its own, so a reader finds the fold's
-// refusals without reading the triage's or the ladder's lines.
+// refusals without reading any other step's lines.
 const discoveredTransition = "graph-refused"
 
 // The two fact families the fold writes. Both are the documented ones: state.go
@@ -165,7 +165,7 @@ func foldDiscovered(s State, reports []RunReport, feet Footprints, room int, now
 		byRun[r.RunID] = r
 	}
 	for _, it := range s.Intents {
-		if it.Outcome != "" {
+		if it.Outcome != "" || it.Judges() {
 			continue
 		}
 		w, ok := s.Item(IntentItem(it.ID))

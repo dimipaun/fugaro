@@ -20,8 +20,8 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": 9,
-      "$comment": "orchestrator.SchemaVersion. Migrate raises a document written by an earlier release (0 to 8) to this value, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec — one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again — 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason. 5 and 6 are the nodes from before context and publications (digests rewritten) and before the release bump's fields (stamp only), 7 the node from before spent_approval_by and 8 the node from before brief_sha256 (both stamp only)."
+      "enum": [9, 10],
+      "$comment": "orchestrator.SchemaVersion. A document is at 9 until `fugaro update` allows 10 (docs/orchestrator-reliability/state-v10.md), and one at 9 carries none of the fields 10 added. Migrate raises a document written by an earlier release, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec — one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again — 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason. 5 and 6 are the nodes from before context and publications (digests rewritten) and before the release bump's fields (stamp only), 7 the node from before spent_approval_by and 8 the node from before brief_sha256 (both stamp only), and 9 the node from before landing and the next move (stamp only)."
     },
     "rev": {
       "type": "integer",
@@ -195,7 +195,7 @@
         },
         "adopted": {
           "type": "boolean",
-          "description": "Set on an item the daemon wrote for a run already in flight when it took the id over (D2702). The daemon's alone to write, and bookkeeping: it says how the item entered the node rather than what the work is, so it moves no digest. The ladder skips every rung that merges for such an item until a person approves it."
+          "description": "Set on an item the daemon wrote for a run already in flight when it took the id over (D2702). The daemon's alone to write, and bookkeeping: it says how the item entered the node rather than what the work is, so it moves no digest."
         },
         "bump": {
           "type": "object",
@@ -210,8 +210,33 @@
         },
         "escalation": {
           "$ref": "#/$defs/escalation",
-          "description": "The ladder's ledger on this item, absent until the ladder first acts on it. The daemon's alone to write, and bookkeeping: a rung change leaves a standing approval where it is."
-        }
+          "description": "The ledger the old escalation ladder left on this item. Nothing writes one any more; it is bookkeeping."
+        },
+        "landing": {
+          "type": "object",
+          "required": ["step", "at"],
+          "additionalProperties": false,
+          "description": "Schema 10. The step the item's landing has reached, and since when. Moves no digest, like the five below.",
+          "properties": { "step": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, "at": { "type": "string", "format": "date-time" } }
+        },
+        "last_move": {
+          "type": "object",
+          "required": ["move", "at"],
+          "additionalProperties": false,
+          "description": "Schema 10. The last move picked for the item, and the head it was picked for.",
+          "properties": { "move": { "enum": ["land", "rework", "restart", "split", "ask_person", "rebase", "retry"] }, "at": { "type": "string", "format": "date-time" }, "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" } }
+        },
+        "runs_left": { "type": "integer", "minimum": 0, "description": "Schema 10. What is left of the limit of runs the approval stored: 0 is spent. Absent is an approval from before the limit (two runs), or a piece, whose count is its parent's." },
+        "runs_kept": { "type": "integer", "minimum": 0, "description": "Schema 10. What was left of the count when the approval came off, and 0 once the runs are used up. A session's approval goes on from it, and is refused at 0; only a person's starts a new count." },
+        "split_from": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "Schema 10. The item this one is a piece of." },
+        "land": {
+          "type": "object",
+          "required": ["by", "at", "head_sha"],
+          "additionalProperties": false,
+          "description": "Schema 10. A person's word to land the pull request, good for head_sha and no other head.",
+          "properties": { "by": { "type": "string", "minLength": 1 }, "at": { "type": "string", "format": "date-time" }, "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" } }
+        },
+        "footprint": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 200 }, "description": "Schema 10. The paths the plan expects the task to touch, as globs. Absent is unknown, never nothing." }
       }
     },
     "escalation": {
@@ -230,7 +255,7 @@
         },
         "rung": {
           "enum": ["R0", "R1", "R2", "R3", "R4"],
-          "description": "The rung the item is at, and the highest it has entered: the ladder does not walk back down, and Apply refuses a patch that tries (escalation.Rung)."
+          "description": "The rung the item is at, and the highest it has entered (escalation.Rung)."
         },
         "entered_at": {
           "type": "string",
@@ -247,7 +272,7 @@
           "type": "array",
           "minItems": 1,
           "maxItems": 16,
-          "description": "The ladder's history, oldest first and append-only: a transition that happened is not rewritten, reordered or dropped, and Apply refuses a patch that tries (orchestrator.MaxEscalationTransitions).",
+          "description": "The ladder's history, oldest first and append-only (orchestrator.MaxEscalationTransitions).",
           "items": { "$ref": "#/$defs/transition" }
         }
       }
@@ -259,7 +284,7 @@
       "properties": {
         "from": {
           "enum": ["R0", "R1", "R2", "R3", "R4"],
-          "description": "The rung the item left. Absent on the first transition, which is an item entering the ladder: the zero rung is how this document spells \"none\", as escalation.Facts.Reached reads it."
+          "description": "The rung the item left. Absent on the first transition, which is an item entering the ladder: the zero rung is how this document spells \"none\"."
         },
         "to": {
           "enum": ["R0", "R1", "R2", "R3", "R4"],
@@ -273,7 +298,7 @@
         "head_sha": {
           "type": "string",
           "pattern": "^[0-9a-f]{7,64}$",
-          "description": "The head the ladder was looking at, lower-hex and possibly abbreviated as a provider reports it (Bitbucket gives twelve characters). It is what rung 0 is spent by: a head already in the ledger has had its rebase (escalation.Facts.RebasedHeads)."
+          "description": "The head the ladder was looking at, lower-hex and possibly abbreviated as a provider reports it (Bitbucket gives twelve characters). It is what rung 0 is spent by: a head already in the ledger has had its rebase."
         }
       }
     },
@@ -300,7 +325,7 @@
         },
         "attempts": {
           "const": 2,
-          "$comment": "orchestrator.ApprovalAttempts: the approved attempt and one automatic retry."
+          "$comment": "orchestrator.ApprovalAttempts: the approved attempt and one automatic retry. The task's limit is the item's runs_left."
         }
       }
     },
@@ -337,7 +362,9 @@
       "properties": {
         "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
         "outcome": { "type": "string", "minLength": 1, "maxLength": 80, "description": "How it ended, in a line." },
-        "at": { "type": "string", "format": "date-time" }
+        "at": { "type": "string", "format": "date-time" },
+        "runs_kept": { "type": "integer", "minimum": 0, "description": "Schema 10. The item's own runs_kept, taken over by one filed again under this id." },
+        "plan_task": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)+$", "maxLength": 128, "description": "Schema 10. The plan task of an item that used runs, so that another item of it waits for a person." }
       }
     },
     "intent": {
@@ -384,6 +411,13 @@
             "properties": { "name": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" } }
           }
         },
+        "kind": {
+          "enum": ["run", "follow-up", "rebase", "review", "judge", "land"],
+          "description": "Schema 10. What the intent starts. Absent on one from before it: a run, or a follow-up where pr is set."
+        },
+        "engine": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,32}$", "description": "Schema 10. The engine the run is started on; absent is the project's default." },
+        "base": { "type": "string", "pattern": "^[A-Za-z0-9._][A-Za-z0-9._/-]*$", "description": "Schema 10. The base branch the run starts from." },
+        "task_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Schema 10. The digest of the task the daemon wrote for the run." },
         "outcome": {
           "enum": ["succeeded", "failed", "refused", "cancelled", "abandoned", "release_pending"],
           "description": "How the attempt ended, written by the fold that reads the run record. Absent while the attempt is in flight."

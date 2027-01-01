@@ -409,6 +409,9 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		if err := refuseLocalRunsInAnAgentSession(agent, old, pol); err != nil {
 			return err
 		}
+		if err := refuseOrchestratorPolicyInAnAgentSession(agent, old, pol); err != nil {
+			return err
+		}
 		err = db.PutIfMatch(ctx, projectpolicy.PathShared(), etag, json.RawMessage(body))
 		switch {
 		case err == nil:
@@ -579,6 +582,29 @@ func refuseLocalRunsInAnAgentSession(agent string, old, new *projectpolicy.Polic
 	}
 	return userErr("nothing was published: this publish widens what a laptop may hold (%s), which is the owner's own step: %s",
 		policyCeilingNames(widening), initflow.AgentRefusal(agent))
+}
+
+// orchestratorPolicyKey is the settings that say what the orchestrator may do
+// on its own (D4977, D4980): only the owner loosens one.
+func orchestratorPolicyKey(key string) bool {
+	return key == "landing_policy" || key == "orchestrator_runs_per_task"
+}
+
+// refuseOrchestratorPolicyInAnAgentSession keeps loosening one of those
+// settings the owner's, managed project or not.
+func refuseOrchestratorPolicyInAnAgentSession(agent string, old, new *projectpolicy.Policy) error {
+	if agent == "" {
+		return nil
+	}
+	if old == nil {
+		old = &projectpolicy.Policy{}
+	}
+	loosening := slices.DeleteFunc(policyLoosening(old, new), func(c policyCeiling) bool { return !orchestratorPolicyKey(c.Member) })
+	if len(loosening) == 0 {
+		return nil
+	}
+	return userErr("nothing was published: this publish loosens %s, which is the owner's own step: %s",
+		policyCeilingNames(loosening), initflow.AgentRefusal(agent))
 }
 
 // requirePolicyRules refuses a publish without the deployed rules marker
@@ -1714,6 +1740,16 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		publishedDeadlines = old.OrchestratorDeadlines
 	}
 	pol.OrchestratorDeadlines = lc.OrchestratorDeadlinesEffective(publishedDeadlines)
+	var publishedLanding projectpolicy.LandingPolicy
+	if old != nil {
+		publishedLanding = old.LandingPolicy
+	}
+	pol.LandingPolicy = lc.LandingPolicyEffective(publishedLanding)
+	var publishedRuns projectpolicy.RunsPerTask
+	if old != nil {
+		publishedRuns = old.RunsPerTask
+	}
+	pol.RunsPerTask = lc.RunsPerTaskEffective(publishedRuns)
 	var publishedConfigMirror *projectpolicy.ConfigMirror
 	if old != nil {
 		publishedConfigMirror = old.ConfigMirror
@@ -4034,6 +4070,12 @@ func policyLines(p *projectpolicy.Policy) map[string]string {
 		"accounts":              accountsText(p),
 		"review_floor":          reviewFloorText(p),
 		"reports_commit":        reportsCommitText(p),
+	}
+	if p.LandingPolicy != "" {
+		out["landing_policy"] = string(p.LandingPolicy)
+	}
+	if p.RunsPerTask != 0 {
+		out["orchestrator_runs_per_task"] = strconv.Itoa(int(p.RunsPerTask))
 	}
 	if l := p.LocalRuns; l != nil {
 		if l.Mode != "" {

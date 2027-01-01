@@ -373,3 +373,14 @@ func TestGithubChecksReportsOtherFailuresAsTheyCame(t *testing.T) {
 		t.Fatalf("Checks = %v; want a plain failure, not a permission one", err)
 	}
 }
+
+// Only an Actions check has a log to read: another app's ID is no job's.
+func TestChecksNameTheActionsJob(t *testing.T) {
+	h := newLandHost()
+	h.runs = `{"check_runs": [{"id": 5, "app": {"slug": "github-actions"}, "status": "completed", "conclusion": "failure"},
+		{"id": 6, "app": {"slug": "other"}, "status": "completed", "conclusion": "failure"}]}`
+	got, err := h.read(t)
+	if err != nil || len(got.Failed) != 2 || got.Failed[0].Job != 5 || got.Failed[1].Job != 0 {
+		t.Errorf("the failed checks are %+v, %v", got.Failed, err)
+	}
+}

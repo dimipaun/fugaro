@@ -48,6 +48,13 @@ func (s CIState) String() string {
 type CheckRun struct {
 	Status     string
 	Conclusion string
+	// Name and Output are the check's own words, which are untrusted. Output is
+	// what the host lists beside the result, "" where it lists nothing.
+	Name   string
+	Output string
+	// Job is the GitHub Actions job that the check is, whose log can be read, and
+	// 0 for any other check.
+	Job int64
 }
 
 // The words ChecksState and ChecksPassed read: a check that has finished, the

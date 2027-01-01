@@ -15,9 +15,11 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // maxPatchDocumentBytes bounds one patch document. O0 bounds the ops at
@@ -61,7 +63,8 @@ func newOrchestratorPatchCmd() *cobra.Command {
 			"document is validated and applied by the state model's own code, and the write\n" +
 			"is conditional on the revision this run read, so a patch built from a state\n" +
 			"somebody else has since changed is refused rather than landed on top of it.\n\n" +
-			"A session lands every op of the vocabulary — approving a work item or a plan's\n" +
+			"A session lands every op but work_item_land, which is a person's own\n" +
+			"(fugaro orchestrator land) — approving a work item or a plan's\n" +
 			"items, setting the goal, closing a decision — on the person's behalf, whose\n" +
 			"name an approval is recorded with. Stopping an item nothing is running is\n" +
 			"yours too: a work_item_cancel moves a queued, failed or blocked item to\n" +
@@ -72,7 +75,9 @@ func newOrchestratorPatchCmd() *cobra.Command {
 			"Nothing here asks for a confirmation, and\n" +
 			"--json, a pipe and a coding agent's session work like any other command.\n" +
 			"An item that is already running takes no approval: a work_item_approve of one\n" +
-			"refuses the patch, and a plan_approve skips it.\n\n" +
+			"refuses the patch, and a plan_approve skips it. So it is, in a coding agent's\n" +
+			"session, with one whose approval has used up its runs: only a person approves\n" +
+			"it again. Before that a session's new approval goes on with the runs left.\n\n" +
 			"An approval carries the digest of the spec it approves, which\n" +
 			"`fugaro orchestrator state --json` prints for each item: an approval whose\n" +
 			"digest is not the item's now is refused, and an edit to the spec revokes it.\n" +
@@ -83,7 +88,8 @@ func newOrchestratorPatchCmd() *cobra.Command {
 			"--plan and --backlog land work_item_cancel and work_item_archive ops on one\n" +
 			"imported plan's node or the standing backlog's; `fugaro orchestrator state`\n" +
 			"takes the same flags and prints the revision to build on. A running item is\n" +
-			"cancelled only when its run never started or has ended.\n\n" +
+			"cancelled only when its run never started or has ended. One that is landing\n" +
+			"is cancelled too, and reads done if its pull request had merged already.\n\n" +
 			"--name lands the document on one of the project's named orchestrators instead of\n" +
 			"your own: `--name night` writes `<project>~night`'s nodes.",
 		Args: cobra.NoArgs,
@@ -110,6 +116,115 @@ type orchestratorPatchDoc struct {
 	Ops     int    `json:"ops"`
 	// SkippedRunning is the items a plan approval left out because a run is going.
 	SkippedRunning []string `json:"skipped_running,omitempty"`
+	// SkippedRunsSpent is the items it left out because only the owner may approve
+	// them again.
+	SkippedRunsSpent []string `json:"skipped_runs_spent,omitempty"`
+	// RunsLeft is, by item, what an agent session's approval left: it went on with
+	// the count the item had.
+	RunsLeft map[string]int `json:"runs_left,omitempty"`
+}
+
+// runsGoOn is what is left for each item p approved by a session that had a count
+// before, and the line that says so.
+func runsGoOn(s, next orchestrator.State, p orchestrator.Patch, by orchestrator.Class) (left map[string]int, line string) {
+	if by == orchestrator.Person {
+		return nil, ""
+	}
+	var said []string
+	for _, id := range approvedIDs(p) {
+		was, _ := s.Item(id)
+		w, ok := next.Item(id)
+		if !ok || w.Approved == nil || left[id] > 0 || was.Approved != nil && was.Approved.At.Equal(w.Approved.At) || !s.RunsGoOn(was) {
+			continue
+		}
+		if left == nil {
+			left = map[string]int{}
+		}
+		left[id] = next.RunsLeft(w)
+		said = append(said, fmt.Sprintf("%s %d", safetext.Field(id), left[id]))
+	}
+	if len(said) == 0 {
+		return nil, ""
+	}
+	return left, "runs left: " + strings.Join(said, ", ") + "\n"
+}
+
+// approvedIDs is every item p asks to approve.
+func approvedIDs(p orchestrator.Patch) (ids []string) {
+	for _, op := range p.Ops {
+		if op.Approve != nil {
+			ids = append(ids, op.Approve.ID)
+		}
+		if op.PlanApprove != nil {
+			for _, it := range op.PlanApprove.Items {
+				ids = append(ids, it.ID)
+			}
+		}
+	}
+	return ids
+}
+
+// approver is who sends p. At a person's own terminal a document that only
+// approves is the person's word, which another approval of an item whose runs are
+// used up needs; anything else is a session's. The marker is a mitigation: an
+// agent that unsets it has its person's credentials and reads as the person.
+func approver(cmd *cobra.Command, p orchestrator.Patch) orchestrator.Class {
+	if approvalOps(p) == len(p.Ops) && agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())) == "" {
+		return orchestrator.Person
+	}
+	return orchestrator.Session
+}
+
+// needOwner is the items p approves that only the owner may approve again.
+func needOwner(s orchestrator.State, p orchestrator.Patch) (ids []string) {
+	for _, id := range approvedIDs(p) {
+		if w, ok := s.Item(id); ok && s.NeedsOwner(w) && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// spentErr is the refusal of an approval only the owner may give, with the line
+// that gives it, or nil for any other error.
+func (o cloudOptions) spentErr(err error, s orchestrator.State, p orchestrator.Patch, name, node string) error {
+	var spent *orchestrator.RunsSpentError
+	if !errors.As(err, &spent) {
+		return nil
+	}
+	if _, filed := s.Item(spent.ID); !filed {
+		ran := spent.ID
+		if spent.Twin != "" {
+			ran = spent.Twin
+		}
+		return userErr("nothing was written: %s has run this task, so file it without its approval; then the owner approves it", safetext.Field(ran))
+	}
+	ids := needOwner(s, p)
+	if len(ids) == 0 {
+		// The document itself filed the item again.
+		ids = []string{spent.ID}
+	}
+	if spent.Twin != "" {
+		return userErr("nothing was written: %s has run this task, so the owner approves: %s", safetext.Field(spent.Twin), o.approveCommand(name, node, ids...))
+	}
+	return userErr("nothing was written: runs used up, so the owner approves again: %s", o.approveCommand(name, node, ids...))
+}
+
+// warnSpentNotApproved names the used-up items a session's plan approval skipped,
+// with the owner's line for them, and returns their ids.
+func (o cloudOptions) warnSpentNotApproved(cmd *cobra.Command, s orchestrator.State, p orchestrator.Patch, by orchestrator.Class, name string) []string {
+	ids := needOwner(s, p)
+	if by == orchestrator.Person || len(ids) == 0 {
+		return nil
+	}
+	node := ""
+	for _, op := range p.Ops {
+		if op.PlanApprove != nil {
+			node = op.PlanApprove.Node
+		}
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), "Warning: runs used, so not approved. The owner approves: %s\n", o.approveCommand(name, node, ids...))
+	return ids
 }
 
 // approvalOps counts the ops of p that approve something: a work item, or a
@@ -281,7 +396,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	if o.answer || o.build != nil {
 		p.BaseRev = s.Rev
 	}
-	actor := orchestrator.Actor{Class: orchestrator.Session, Now: now}
+	actor := orchestrator.Actor{Class: approver(cmd, p), Now: now}
 	approvals := approvalOps(p)
 	if approvals > 0 {
 		// An approval is recorded with the name of the person whose credentials
@@ -291,7 +406,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		if err != nil {
 			return userErr("an approval is recorded with the name of the person whose credentials sent it, and this run could not read who they belong to: %v", err)
 		}
-		actor.Name = name
+		actor.Name, actor.RunsPerTask = name, publishedRunsPerTask(ctx, lc)
 	}
 	runs, err := endedRuns(ctx, cmd, lc, db, s, p, now)
 	if runs.env != nil {
@@ -308,6 +423,9 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		}
 		if running := (*orchestrator.ItemRunningError)(nil); errors.As(err, &running) {
 			return userErr("%v: nothing was written", running)
+		}
+		if refused := o.spentErr(err, s, p, o.name, o.nodeName()); refused != nil {
+			return refused
 		}
 		return userErr("%v: nothing was written", err)
 	}
@@ -366,21 +484,35 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		return dbErr(lc, err, true)
 	}
 	logPersonWrite(cmd, db, id, node.Path(), s, next, p)
-	skipped := warnRunningNotApproved(cmd, s, p)
+	skipped, spent := warnRunningNotApproved(cmd, s, p), o.warnSpentNotApproved(cmd, s, p, actor.Class, o.name)
+	left, goesOn := runsGoOn(s, next, p, actor.Class)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
 			Version: orchestratorOutputVersion, Kind: "patch", ID: id,
-			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops), SkippedRunning: skipped,
+			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops), SkippedRunning: skipped, SkippedRunsSpent: spent, RunsLeft: left,
 		})
 	}
 	if o.report != nil {
 		o.report(w, &orchestratorTarget{lc: lc, id: id, node: node, db: db}, next)
+		fmt.Fprint(w, goesOn)
 		return nil
 	}
 	fmt.Fprintf(w, "wrote %d %s as a %s: orchestrator %s is at rev %d\n",
 		len(p.Ops), plural(len(p.Ops), "op", "ops"), actor.Class, safetext.Field(id), next.Rev)
+	fmt.Fprint(w, goesOn)
 	return nil
+}
+
+// publishedRunsPerTask is the limit a new approval stores: the published one and
+// never this checkout's own, which any session may edit. One that cannot be read
+// is unset, and so the default.
+func publishedRunsPerTask(ctx context.Context, lc *localcfg.Config) projectpolicy.RunsPerTask {
+	p, _, err := projectPolicyRead(ctx, lc)
+	if err != nil || p == nil {
+		return 0
+	}
+	return p.RunsPerTask
 }
 
 // stateCommand is the read that prints the node this patch lands on.
@@ -518,6 +650,11 @@ func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db 
 // past both checks, holds a fresh claim or left its record, and is an error too.
 // fenced is whether the run was told to stop and the error, if any, does not say so.
 func fenceUnstarted(ctx context.Context, run *runstore.Store, id string) (fenced bool, err error) {
+	return fenceWith(ctx, run, id, run.RequestCancel)
+}
+
+// fenceWith is fenceUnstarted with the marker mark writes.
+func fenceWith(ctx context.Context, run *runstore.Store, id string, mark func(context.Context) error) (fenced bool, err error) {
 	starting, err := launchStarting(ctx, run)
 	if err != nil {
 		return false, err
@@ -525,7 +662,9 @@ func fenceUnstarted(ctx context.Context, run *runstore.Store, id string) (fenced
 	if starting {
 		return false, userErr("run %s is starting: try again in ten minutes", safetext.Field(id))
 	}
-	if err := run.RequestCancel(ctx); err != nil {
+	if err := mark(ctx); errors.Is(err, runstore.ErrCancelled) {
+		return false, cancelledRun(id)
+	} else if err != nil {
 		return false, remote(fmt.Errorf("writing the cancel marker: %w", err))
 	}
 	if starting, err = launchStarting(ctx, run); err != nil {
@@ -535,6 +674,31 @@ func fenceUnstarted(ctx context.Context, run *runstore.Store, id string) (fenced
 		return false, userErr("run %s is starting, and was told to stop: try again in ten minutes", safetext.Field(id))
 	}
 	return true, nil
+}
+
+// cancelledRun refuses a run someone cancelled before it started.
+func cancelledRun(id string) error {
+	return userErr("run %s: %w; start a new one", task.ShortRun(id), runstore.ErrCancelled)
+}
+
+// refuseMarked refuses to start a stored run that is marked: one the daemon began
+// to replace goes on being replaced, and one anyone cancelled stays cancelled.
+func refuseMarked(ctx context.Context, run *runstore.Store, id string) error {
+	replaced, err := run.Replaced(ctx)
+	switch {
+	case errors.Is(err, runstore.ErrCancelled):
+		return cancelledRun(id)
+	case err != nil:
+		return remote(err)
+	case replaced:
+		return staleTask(id, "its replacement had begun")
+	}
+	return nil
+}
+
+func staleTask(id, why string) error {
+	return &orchestrator.LaunchHeld{By: "its stored task", CycleGoesOn: true,
+		Err: fmt.Errorf("run %s: %w: %s", task.ShortRun(id), orchestrator.ErrStaleTask, why)}
 }
 
 // launchStarting reports whether a launch of run holds a fresh claim or left its

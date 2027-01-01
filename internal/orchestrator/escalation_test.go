@@ -46,10 +46,19 @@ func ledger(rung escalation.Rung, outer int, transitions ...orchestrator.Transit
 	return e
 }
 
-// escalationOp is the daemon's write of a ledger: a work item upsert carrying
-// the block and nothing else.
-func escalationOp(id string, e orchestrator.Escalation) orchestrator.Op {
-	return upsertOp(id, func(op *orchestrator.WorkItemOp) { op.Escalation = &e })
+// withLedger is s with the ledger an earlier release wrote on one item.
+func withLedger(t *testing.T, s orchestrator.State, id string, e orchestrator.Escalation) orchestrator.State {
+	t.Helper()
+	s = s.Clone()
+	for i := range s.WorkItems {
+		if s.WorkItems[i].ID == id {
+			s.WorkItems[i].Escalation = &e
+		}
+	}
+	if err := orchestrator.ValidateState(s); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 // escalationAt is the ledger a document carries on one of its work items.
@@ -99,11 +108,11 @@ func chainOf(n int) []any {
 func TestStateEscalationRoundTrip(t *testing.T) {
 	now := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
 	s := stateWithAQueuedItem(t, now)
-	s = mustApply(t, s, orchestrator.Daemon, "daemon", now, escalationOp("wi-1", ledger(
+	s = withLedger(t, s, "wi-1", ledger(
 		escalation.R2, 2,
 		step("", escalation.R0, escalation.ReasonRebase, now, headA),
 		step(escalation.R0, escalation.R2, escalation.ReasonAttempts, now.Add(time.Hour), ""),
-	)))
+	))
 
 	raw, err := orchestrator.EncodeState(s)
 	if err != nil {
@@ -147,79 +156,6 @@ func TestStateEscalationRoundTrip(t *testing.T) {
 		if err := sch.Validate(doc); err != nil {
 			t.Errorf("%s is not a document the schema accepts: %v", tc.name, err)
 		}
-	}
-}
-
-// TestPatchEscalationAppendOnly is the ledger's own rule: a transition that
-// happened is not rewritten, not reordered and not dropped, and the rung and
-// the run count only move forward. It is the red step of E7 — while a patch
-// can rewrite a past transition, every case below lands and the test fails.
-//
-// Mutation: replace appendEscalation's prefix check with an assignment and the
-// rewrite and the drop both land; drop the rung and the count checks and the
-// ladder walks back down.
-func TestPatchEscalationAppendOnly(t *testing.T) {
-	now := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
-	first := ledger(escalation.R0, 1, step("", escalation.R0, escalation.ReasonRebase, now, headA))
-	second := ledger(escalation.R2, 2,
-		step("", escalation.R0, escalation.ReasonRebase, now, headA),
-		step(escalation.R0, escalation.R2, escalation.ReasonAttempts, now.Add(time.Hour), ""),
-	)
-
-	s := stateWithAQueuedItem(t, now)
-	s = mustApply(t, s, orchestrator.Daemon, "daemon", now, escalationOp("wi-1", first))
-	s = mustApply(t, s, orchestrator.Daemon, "daemon", now, escalationOp("wi-1", second))
-	if got := s.WorkItems[0].Escalation; got == nil || len(got.Transitions) != 2 || got.Rung != escalation.R2 {
-		t.Fatalf("the two appends left the ledger as %+v", got)
-	}
-
-	for _, tc := range []struct {
-		name string
-		next orchestrator.Escalation
-	}{
-		{"a past transition with another reason", ledger(escalation.R2, 2,
-			step("", escalation.R0, escalation.ReasonAge, now, headA),
-			step(escalation.R0, escalation.R2, escalation.ReasonAttempts, now.Add(time.Hour), ""),
-		)},
-		{"a past transition dropped", ledger(escalation.R2, 2,
-			step(escalation.R0, escalation.R2, escalation.ReasonAttempts, now.Add(time.Hour), ""),
-		)},
-		// A transition appended that walks back down: the chain holds, the last
-		// transition is the rung the block is at, and the ledger still went
-		// backwards — which is the one shape the chain alone cannot refuse.
-		{"a rung walked back down", ledger(escalation.R0, 3,
-			step("", escalation.R0, escalation.ReasonRebase, now, headA),
-			step(escalation.R0, escalation.R2, escalation.ReasonAttempts, now.Add(time.Hour), ""),
-			step(escalation.R2, escalation.R0, escalation.ReasonRebase, now.Add(2*time.Hour), headB),
-		)},
-		{"a count of ladder runs walked back", ledger(escalation.R2, 1,
-			step("", escalation.R0, escalation.ReasonRebase, now, headA),
-			step(escalation.R0, escalation.R2, escalation.ReasonAttempts, now.Add(time.Hour), ""),
-		)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			next, err := applyAs(t, s, orchestrator.Daemon, "daemon", now, escalationOp("wi-1", tc.next))
-			if !errors.Is(err, orchestrator.ErrInvalid) {
-				t.Fatalf("a patch carrying %s landed: err = %v, want %v", tc.name, err, orchestrator.ErrInvalid)
-			}
-			if next.WorkItems != nil {
-				t.Fatal("a refused patch handed back a state")
-			}
-			if got := s.WorkItems[0].Escalation; got == nil || len(got.Transitions) != 2 || got.Transitions[0].Reason != escalation.ReasonRebase {
-				t.Fatalf("a refused patch changed the ledger it was refused for: %+v", got)
-			}
-		})
-	}
-
-	// The state never shares a slice with the patch a caller still holds: a
-	// caller that reuses its own block after the write cannot reach the ledger
-	// through it.
-	block := ledger(escalation.R0, 1, step("", escalation.R0, escalation.ReasonRebase, now, headA))
-	next := mustApply(t, stateWithAQueuedItem(t, now), orchestrator.Daemon, "daemon", now, escalationOp("wi-1", block))
-	block.Transitions[0].Reason = escalation.ReasonCost
-	block.Transitions[0].HeadSHA = headB
-	if got := next.WorkItems[0].Escalation.Transitions[0]; got.Reason != escalation.ReasonRebase || got.HeadSHA != headA {
-		t.Fatalf("the ledger followed the caller's own slice after the write: %+v", got)
 	}
 }
 
@@ -327,8 +263,8 @@ func TestStateV1MigratesToV2(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a node from the release before this one did not decode: %v", err)
 	}
-	if raised.SchemaVersion != orchestrator.SchemaVersion {
-		t.Fatalf("the node came back at schema version %d, want %d", raised.SchemaVersion, orchestrator.SchemaVersion)
+	if raised.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Fatalf("the node came back at schema version %d, want %d", raised.SchemaVersion, orchestrator.HeldSchemaVersion)
 	}
 
 	// Nothing but the version moved: the ledger on the item is the one that was
@@ -395,8 +331,8 @@ func TestStateV3MigratesToV4(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a node from the release before this one did not decode: %v", err)
 	}
-	if raised.SchemaVersion != orchestrator.SchemaVersion {
-		t.Fatalf("the node came back at schema version %d, want %d", raised.SchemaVersion, orchestrator.SchemaVersion)
+	if raised.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Fatalf("the node came back at schema version %d, want %d", raised.SchemaVersion, orchestrator.HeldSchemaVersion)
 	}
 	w := raised.WorkItems[0]
 	if w.Escalation == nil {
@@ -534,62 +470,13 @@ func TestEscalationNotInSpecDigest(t *testing.T) {
 	// And the approval itself survives the daemon writing the ledger, which is
 	// the thing the digest rule is for.
 	approved, digest := approvedState(t, now)
-	next := mustApply(t, approved, orchestrator.Daemon, "daemon", now, escalationOp("wi-1", ledger(escalation.R0, 1,
-		step("", escalation.R0, escalation.ReasonRebase, now, headA))))
+	next := withLedger(t, approved, "wi-1", ledger(escalation.R0, 1,
+		step("", escalation.R0, escalation.ReasonRebase, now, headA)))
 	if next.WorkItems[0].Approved == nil {
 		t.Fatal("the ladder moving took a standing approval away")
 	}
 	if got := next.WorkItems[0].Approved.SpecDigest; got != digest {
 		t.Fatalf("the standing approval binds %s after the ladder moved and %s before", got, digest)
-	}
-}
-
-// TestAgentActorCannotWriteEscalation is G12: the ladder's ledger is the
-// daemon's alone. A session, a person or the decision agent that could write
-// it could claim a rung nobody climbed — and rung 3 is where a merge happens —
-// so the upsert refuses the block from every class but the daemon, while the
-// declarative fields those classes do write are untouched by the refusal.
-//
-// Mutation: drop op.Escalation from applyUpsert's daemon-only set and the
-// three refusals below land.
-func TestAgentActorCannotWriteEscalation(t *testing.T) {
-	now := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
-	block := ledger(escalation.R3, 1, step("", escalation.R3, escalation.ReasonR2Clean, now, headA))
-
-	for _, class := range []orchestrator.Class{orchestrator.Session, orchestrator.Person, orchestrator.DecisionAgent} {
-		t.Run(string(class), func(t *testing.T) {
-			s := stateWithAQueuedItem(t, now)
-			next, err := applyAs(t, s, class, "whoever", now, escalationOp("wi-1", block))
-			if !errors.Is(err, orchestrator.ErrActorNotAllowed) {
-				t.Fatalf("a %s wrote the ladder's ledger: err = %v, want %v", class, err, orchestrator.ErrActorNotAllowed)
-			}
-			if !strings.Contains(err.Error(), "escalation") {
-				t.Fatalf("the refusal does not say which field it is about: %v", err)
-			}
-			if next.WorkItems != nil {
-				t.Fatal("a refused patch handed back a state")
-			}
-			if s.WorkItems[0].Escalation != nil {
-				t.Fatal("a refused patch left a ledger on the item")
-			}
-		})
-	}
-
-	// The refusal is the ledger's and not the upsert's: what a session is for
-	// still lands.
-	s := stateWithAQueuedItem(t, now)
-	s = mustApply(t, s, orchestrator.Session, "whoever", now, upsertOp("wi-1", func(op *orchestrator.WorkItemOp) {
-		op.Title = ptr("land the state migration, again")
-		op.Note = ptr("waiting on the flaky test")
-	}))
-	if s.WorkItems[0].Title != "land the state migration, again" || s.WorkItems[0].Escalation != nil {
-		t.Fatalf("a session's own upsert landed as %+v", s.WorkItems[0])
-	}
-
-	// And the daemon may, which is the whole of who writes it.
-	byDaemon := mustApply(t, stateWithAQueuedItem(t, now), orchestrator.Daemon, "daemon", now, escalationOp("wi-1", block))
-	if got := byDaemon.WorkItems[0].Escalation; got == nil || got.Rung != escalation.R3 {
-		t.Fatalf("the daemon's own write of the ledger landed as %+v", got)
 	}
 }
 
@@ -696,7 +583,6 @@ func isServerTime(s string) bool {
 // refused; make Migrate stamp the version without reading the document and the
 // round trip below stops being byte for byte the same.
 func TestStatePreviousVersionConverges(t *testing.T) {
-	now := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
 	doc := document(t, readFixture(t))
 	doc["schema_version"] = 1
 	for _, raw := range listAt(t, doc, "work_items") {
@@ -712,8 +598,8 @@ func TestStatePreviousVersionConverges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a node from the previous release did not decode: %v", err)
 	}
-	if converged.SchemaVersion != orchestrator.SchemaVersion {
-		t.Fatalf("the node came back at schema version %d, want %d", converged.SchemaVersion, orchestrator.SchemaVersion)
+	if converged.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Fatalf("the node came back at schema version %d, want %d", converged.SchemaVersion, orchestrator.HeldSchemaVersion)
 	}
 	for i, w := range converged.WorkItems {
 		if w.Escalation != nil {
@@ -740,7 +626,7 @@ func TestStatePreviousVersionConverges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the node this release writes is not one it reads: %v", err)
 	}
-	if _, changed := orchestrator.Migrate(again); changed {
+	if again.SchemaVersion != converged.SchemaVersion {
 		t.Fatal("a node this release wrote is still being migrated, so every start-up would rewrite it")
 	}
 	rewritten, err := orchestrator.EncodeState(again)
@@ -751,11 +637,22 @@ func TestStatePreviousVersionConverges(t *testing.T) {
 		t.Fatalf("the node keeps changing as it is read:\nfirst  %s\nsecond %s", written, rewritten)
 	}
 
-	// The raise leaves a node the ladder can be recorded on: the daemon writes a
-	// ledger on an item of the migrated node, and it lands.
-	withLedger := mustApply(t, again, orchestrator.Daemon, "daemon", now, escalationOp("wi-2", ledger(escalation.R0, 1,
-		step("", escalation.R0, escalation.ReasonRebase, now, headA))))
-	if got := withLedger.WorkItems[1].Escalation; got == nil || got.Rung != escalation.R0 {
-		t.Fatalf("the ledger did not land on the migrated node: %+v", got)
+}
+
+// rebased is the ledger of an item whose cheap step is spent: it is at rung 0,
+// and the transition records the head the rebase ran at, which is what stops
+// the ladder from rebasing that head again.
+func rebased(now time.Time, head string, outer int) *orchestrator.Escalation {
+	e := ledger(escalation.R0, outer, step("", escalation.R0, escalation.ReasonRebase, now.Add(-time.Hour), head))
+	return &e
+}
+
+// itemAt is one work item of a state a test read back.
+func itemAt(t *testing.T, s orchestrator.State, id string) orchestrator.WorkItem {
+	t.Helper()
+	w, ok := s.Item(id)
+	if !ok {
+		t.Fatalf("the node carries no work item %q", id)
 	}
+	return w
 }

@@ -134,6 +134,13 @@ func healthOf(states []State) (c HealthCounts, needs []HealthItem) {
 		}
 	}
 	for _, s := range states {
+		for _, it := range s.Intents {
+			if it.Kind == IntentLand && it.Outcome == "" {
+				c.Landing++
+			}
+		}
+	}
+	for _, s := range states {
 		for _, q := range s.Decisions {
 			if q.Resolved() || q.WaitingOn != OnPerson || RetiredQuestion(q.ID) || strings.HasPrefix(q.ID, DecisionCallID) {
 				continue

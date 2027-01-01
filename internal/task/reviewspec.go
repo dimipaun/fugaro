@@ -56,6 +56,15 @@ func KnownReviewSpecSource(s ReviewSpecSource) bool { return slices.Contains(Rev
 // be (R4).
 const MaxReviewSpecBytes = 16 << 10
 
+// PersonText is the part of the task text a person wrote or approved: all of it,
+// but where a review's findings are in it.
+func (s *Spec) PersonText() string {
+	if s.FromFindings {
+		return s.OwnText
+	}
+	return s.Task
+}
+
 // ReviewSpec is the spec a launched review is checked against (Spec.
 // ReviewSpec, R2): the root task a pull request was written for, the
 // follow-up's text beside it, and the plan task whose section of its plan the

@@ -237,7 +237,8 @@ func TestUpdateMigratesNodeGradesWhateverTheGeneration(t *testing.T) {
 			}
 			gradesOnTheNode(t, r, tc.matched)
 			out := convergeOn(t, r, nil)
-			if strings.Contains(out, "by hand") {
+			// The landing notice offers "landing by hand", which is no edit.
+			if strings.Contains(strings.ReplaceAll(out, "To keep landing by hand", ""), "by hand") {
 				t.Errorf("the update asked for a hand edit:\n%s", out)
 			}
 			wantGradeEngine(t, convergeNode(t, r).Engines, "grade-strong", "anthropic/claude-sonnet-5.5", 10)

@@ -3,9 +3,7 @@ package orchestrator_test
 import (
 	"context"
 	"testing"
-	"time"
 
-	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
@@ -133,56 +131,5 @@ func TestBumpIgnoresRunningUpstreamRecord(t *testing.T) {
 	h.step()
 	if len(f.got) != 0 {
 		t.Fatalf("bumped off a running record: %+v", f.got)
-	}
-}
-
-// The stalled step's follow-up reads no pins, so upstreamState alone holds it.
-func TestRunningUpstreamHoldsAStalledFollowUp(t *testing.T) {
-	now := o6Now()
-	for name, tc := range map[string]struct {
-		status runstore.PublicationStatus
-		edit   func(*orchestrator.WorkItem)
-		want   int
-	}{
-		"published":          {runstore.PublicationPublished, byPublication, 1},
-		"publication failed": {runstore.PublicationFailed, byPublication, 0},
-		"@item":              {runstore.PublicationPublished, byContext, 0},
-	} {
-		t.Run(name, func(t *testing.T) {
-			a, ai := o6OpenItem("a", upRun, now, now)
-			b, bi := o6FailedItem("b", now.Add(-time.Hour), now.Add(-30*time.Minute))
-			tc.edit(&b)
-			b = o6ApprovedBy(b, now.Add(-time.Hour))
-			bi.SpecDigest = orchestrator.SpecDigest(b)
-			h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{a, b}, []orchestrator.Intent{ai, bi}), now, "20261107-120500-ff01")
-			h.reader.reports = []orchestrator.RunReport{{RunID: upRun, Started: true, PRNumber: 7}}
-			h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) {
-				return runningRecord(libAt(tc.status)), nil
-			}
-			seams := &stalledSeams{read: stalledOnce(42, failure.VerifyTimeout)}
-			h.tick.Stalled = seams.seams()
-			h.step()
-			if len(seams.launch) != tc.want {
-				t.Fatalf("%d follow-ups, want %d", len(seams.launch), tc.want)
-			}
-		})
-	}
-}
-
-// The ladder's resume waits for review, whatever its upstream published early.
-func TestRunningUpstreamHoldsTheLadderResume(t *testing.T) {
-	now := o6Now()
-	at := now.Add(-2 * time.Hour)
-	for phase, want := range map[orchestrator.Phase]bool{orchestrator.PhaseRunning: false, orchestrator.PhaseReview: true} {
-		b := spentItem(t, "b", now, at)
-		b.Phase = orchestrator.PhaseFailed
-		byPublication(&b)
-		b.Escalation = atRung1(now.Add(-90*time.Minute), 0)
-		a, ai := o6OpenItem("a", upRun, now, now)
-		a.Phase = phase
-		s := tickState(t, now, []orchestrator.WorkItem{a, b}, append(twoAttempts("b", at, now.Add(-100*time.Minute), b), ai))
-		if _, ok := orchestrator.LadderLaunch(s, b, orchestrator.RunView{}, o6Caps(), now); ok != want {
-			t.Errorf("upstream %s: the resume is planned: %v, want %v", phase, ok, want)
-		}
 	}
 }

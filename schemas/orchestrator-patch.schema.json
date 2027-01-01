@@ -53,6 +53,15 @@
         },
         {
           "type": "object",
+          "required": ["op", "inherit"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "work_item_inherit", "description": "The daemon's split alone: puts a new piece under its parent's approval and the parent's one count of runs. Refused from every other class." },
+            "inherit": { "$ref": "#/$defs/inherit_op" }
+          }
+        },
+        {
+          "type": "object",
           "required": ["op", "cancel"],
           "additionalProperties": false,
           "properties": {
@@ -67,6 +76,15 @@
           "properties": {
             "op": { "const": "work_item_archive" },
             "archive": { "$ref": "#/$defs/archive_op" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "land"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "work_item_land", "description": "A person's word to land the item's pull request, which `fugaro orchestrator land` writes. Refused from every other class, a session included, so `fugaro orchestrator patch` cannot carry it." },
+            "land": { "$ref": "#/$defs/land_op" }
           }
         },
         {
@@ -181,6 +199,7 @@
         },
         "context": { "type": "array", "maxItems": 5, "description": "Repositories the item's run reads: owner/name, owner/name@<ref>, or owner/name@item:<id> for another item of this document, whose repository it names. Part of the spec a person approves.", "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+(@(item:[A-Za-z0-9][A-Za-z0-9_-]{0,63}|[^\\s*?\\[\\\\:@-][^\\s*?\\[\\\\:@]{0,199}))?$" } },
         "publish": { "type": "array", "maxItems": 32, "description": "Publications the item's run publishes. Part of the spec a person approves.", "items": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" } },
+        "footprint": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 200 }, "description": "The paths the plan expects the task to touch. The plan import writes it once the node is at schema version 10; the decision agent may not. It moves no digest." },
         "publications_from": { "type": "array", "maxItems": 32, "description": "Upstream publications the run takes, each <item>:<name> of another item of this document. Part of the spec a person approves.", "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}:[a-z0-9-]{1,64}$" } },
         "depends_on": {
           "type": "array",
@@ -190,7 +209,7 @@
         "note": { "type": "string", "maxLength": 600 },
         "adopted": {
           "type": "boolean",
-          "description": "Set on an item the daemon wrote for a run already in flight when it took that run's id over (D2702). The daemon's alone to write, and bookkeeping: it says how the item entered the node rather than what the work is, so it moves no digest and the ladder skips every rung that merges for such an item until a person approves it."
+          "description": "Set on an item the daemon wrote for a run already in flight when it took that run's id over (D2702). The daemon's alone to write, and bookkeeping: it says how the item entered the node rather than what the work is, so it moves no digest."
         },
         "bump": {
           "type": "object",
@@ -202,6 +221,20 @@
             "done": { "type": "boolean" },
             "bumped": { "type": "boolean" }
           }
+        },
+        "landing": {
+          "type": "object",
+          "required": ["step", "at"],
+          "additionalProperties": false,
+          "description": "Schema 10. The step the item's landing has reached, and since when; an empty step clears it. The daemon's alone to write.",
+          "properties": { "step": { "type": "string", "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]{0,63})?$" }, "at": { "type": "string", "format": "date-time" } }
+        },
+        "last_move": {
+          "type": "object",
+          "required": ["move", "at"],
+          "additionalProperties": false,
+          "description": "Schema 10. The move this launch makes, and the head it was picked for. The daemon's alone to write.",
+          "properties": { "move": { "enum": ["land", "rework", "restart", "split", "ask_person", "rebase", "retry"] }, "at": { "type": "string", "format": "date-time" }, "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" } }
         },
         "clear_approval": {
           "type": "boolean",
@@ -221,45 +254,7 @@
         "intent": {
           "$ref": "#/$defs/intent_op",
           "description": "The declaration of the attempt this launch is for, or how a declared attempt ended. It is here rather than in an op of its own because every intent is written together with the phase, the run id and the attempt number it explains, and one write is what keeps those four consistent."
-        },
-        "escalation": {
-          "$ref": "#/$defs/escalation",
-          "description": "The ladder's ledger, the daemon's alone to write like the fields above it (G12). The op carries the ledger the item is to have, and Apply refuses anything but an append: the transitions already on the item must be the first ones here, in order, and the rung and the run count only move forward — a transition that happened is not rewritten."
         }
-      }
-    },
-    "escalation": {
-      "type": "object",
-      "required": ["rung", "entered_at", "outer_attempts", "transitions"],
-      "additionalProperties": false,
-      "properties": {
-        "repo": { "type": "string", "description": "The item's repository, which the daemon copies from the item (E12, F27)." },
-        "run_id": { "type": "string", "description": "The run the block's last move was about, which the daemon copies from the launch or the item." },
-        "rung": { "enum": ["R0", "R1", "R2", "R3", "R4"], "description": "The rung the item is at, and the highest it has entered." },
-        "entered_at": { "type": "string", "format": "date-time", "description": "When it entered that rung: the last transition's own time." },
-        "outer_attempts": { "type": "integer", "minimum": 0, "maximum": 16, "description": "How many of the ladder's own runs the item has spent (orchestrator.MaxOuterAttempts)." },
-        "transitions": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 16,
-          "description": "The ladder's history, oldest first and append-only (orchestrator.MaxEscalationTransitions).",
-          "items": { "$ref": "#/$defs/transition" }
-        }
-      }
-    },
-    "transition": {
-      "type": "object",
-      "required": ["to", "reason", "at"],
-      "additionalProperties": false,
-      "properties": {
-        "from": { "enum": ["R0", "R1", "R2", "R3", "R4"], "description": "The rung the item left. Absent on the first transition, which is an item entering the ladder." },
-        "to": { "enum": ["R0", "R1", "R2", "R3", "R4"], "description": "The rung it entered." },
-        "reason": {
-          "enum": ["age", "attempts", "cost", "churn_new", "churn_same", "hotfix", "critical_path", "rebase", "r2_clean", "r2_findings"],
-          "description": "Why, as one of escalation.Reasons: a code, never a sentence (G8)."
-        },
-        "at": { "type": "string", "format": "date-time" },
-        "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$", "description": "The head the ladder was looking at, lower-hex and possibly abbreviated." }
       }
     },
     "intent_op": {
@@ -301,6 +296,10 @@
             "properties": { "name": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" } }
           }
         },
+        "kind": { "enum": ["run", "follow-up", "rebase", "review", "judge", "land"], "description": "Schema 10. What the intent starts." },
+        "engine": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,32}$", "description": "Schema 10. The engine the run is started on; absent is the project's default." },
+        "base": { "type": "string", "pattern": "^[A-Za-z0-9._][A-Za-z0-9._/-]*$", "description": "Schema 10. The base branch of the stored task." },
+        "task_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Schema 10. The digest of the stored task. An open intent that names none takes it once, with the base, on a later patch." },
         "outcome": {
           "enum": ["succeeded", "failed", "refused", "cancelled", "abandoned", "release_pending"],
           "description": "Sent alone, on a later patch, to record how an already declared attempt ended: a declaration carries no outcome, and an outcome alone re-declares nothing."
@@ -350,6 +349,24 @@
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "The digest of the spec the person read, as the import printed it. Apply skips the item unless it is the item's digest right then, which is what binds the approval to what was approved."
         }
+      }
+    },
+    "inherit_op": {
+      "type": "object",
+      "required": ["id", "from"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "The new piece." },
+        "from": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "The item it is a piece of." }
+      }
+    },
+    "land_op": {
+      "type": "object",
+      "required": ["id", "head_sha"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "The item in review whose pull request lands." },
+        "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$", "description": "The only head the word is good for. Needs schema version 10." }
       }
     },
     "cancel_op": {
