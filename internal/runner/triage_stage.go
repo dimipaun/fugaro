@@ -492,17 +492,20 @@ func (r *run) noteDeferred(ctx context.Context, v Verdict, out triage.Outcome) {
 			continue
 		}
 		f := v.Findings[p.Index]
-		if why := unfiled(f); why != "" {
-			r.rememberDeferred(r.unfiledEntry(f, why))
-			continue
-		}
-		r.rememberDeferred(runstore.DeferredFinding{
+		entry := runstore.DeferredFinding{
 			Key:     p.Key,
 			Summary: r.redact(f.Summary),
 			Reason:  r.redact(p.Reason),
 			Group:   r.redact(p.Group),
 			Source:  runstore.TriageSource(p.Source),
-		})
+		}
+		if why := unfiled(f); why != "" {
+			if why == unreadUnfiledReason {
+				r.follow.unread = append(r.follow.unread, unreadFinding{f, entry})
+			}
+			entry = r.unfiledEntry(f, why)
+		}
+		r.rememberDeferred(entry)
 	}
 }
 
