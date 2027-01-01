@@ -330,6 +330,20 @@ func TestRemovingAPersonEndsTheirComputers(t *testing.T) {
 	}
 }
 
+// Phones that cannot be listed do not keep the computers signed in.
+func TestRemovingAPersonEndsTheirComputersWhateverThePhonesAnswer(t *testing.T) {
+	f := newPairFixture(t, pairMe)
+	f.seedComputer(t, "c~1", "laptop", pairMe)
+	lc, db := pairRevokeEnv(t, f)
+	f.db.DenyRead(rules.PathDevices)
+	if _, err := pairRemoveMember(t.Context(), lc, db, pairMe); err == nil {
+		t.Error("the phones that could not be listed are not said")
+	}
+	if left := f.computersLeft(t, pairMe, "c~1"); left != nil {
+		t.Errorf("still there: %v", left)
+	}
+}
+
 // TestPairRevokeFamilyKeepsTheMemberRecord is the other half of D2794: the
 // family goes and the member record stays. A revoke by device must not hand the
 // address back to whoever signs in with it next (F34), so the record — which

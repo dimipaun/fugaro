@@ -23,8 +23,10 @@ import (
 	"testing"
 	"time"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -416,50 +418,150 @@ func TestUpdateFromThePreviousVersionKeepsPhonesOff(t *testing.T) {
 	run.laterWrites(t, r)
 }
 
-// What the service hands a computer agrees with itself: `fugaro login` checks its
-// front-door token against the credentials service's address in the config, spelled as
-// there, and finds the public service's own address from the same config.
-func TestTheDeploymentNodeAgreesWithItsConfig(t *testing.T) {
-	r := mobileRig(t)
-	e := rigEngine(t, r.initRig, &initOptions{door: updateDoor.name})
-	published := *e.lc
-	budget := *e.lc.Budget
+// signInDocument publishes a project config the CLI accepts, which the rig's own, with
+// its local database, is not. edit may be nil.
+func signInDocument(t *testing.T, r *imagesRig, edit func(*localcfg.Config)) {
+	t.Helper()
+	lc := *localConfigOf(t, r)
+	budget := *lc.Budget
 	budget.RTDBURL = "https://" + initProject + "-default-rtdb.firebaseio.com"
 	budget.TokenSigner = "fugaro-token-signer@" + initProject + ".iam.gserviceaccount.com"
-	published.Budget = &budget
-	published.Build.ServiceAccount = ""
-	published.RegistryHost = "us-east5-docker.pkg.dev/" + initProject
-	published.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
-	published.Intake = &localcfg.IntakeService{URL: intakeServiceURL}
-	putProjectDocument(t, r, &published)
-	e.lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
-
-	if err := e.publishMobileDeployment(t.Context(), []byte(`{}`)); err != nil {
-		t.Fatal(err)
+	lc.Budget = &budget
+	lc.Build.ServiceAccount = ""
+	lc.RegistryHost = "us-east5-docker.pkg.dev/" + initProject
+	lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
+	lc.Intake = &localcfg.IntakeService{URL: intakeServiceURL}
+	if edit != nil {
+		edit(&lc)
 	}
+	putProjectDocument(t, r, &lc)
+}
 
+// holdSigner is a Firebase root whose state has the service's signer and its grant.
+func holdSigner(t *testing.T, r *imagesRig) {
+	t.Helper()
+	r.firebaseState(t)
+	mayCreate(t, r.fbRig)
+	r.fbPlan(t, nil, nil, append(runIndexAddresses(), mobileSignerAddress, mobileGrantAddress))
+	r.save(t)
+}
+
+func deploymentNode(r *imagesRig) map[string]any {
 	node, _ := r.db.Value(mobileDeploymentPath).(map[string]any)
+	return node
+}
+
+// What one update leaves for a computer is what `fugaro login` proves a project by: a
+// person with a link signs in against it.
+func TestLoginProvesTheNodeUpdateWrites(t *testing.T) {
+	r := mobileRig(t)
+	signInDocument(t, r, nil)
+	holdSigner(t, r)
+	out := mobileUpdate(t)
+	node := deploymentNode(r)
 	config, _ := node["config"].(string)
-	got, err := parseProjectDoc([]byte(config), SharedAnchor{Name: e.lc.Name, GCPProject: e.lc.GCPProject, Bucket: "fugaro-runs-" + e.lc.GCPProject, ImageSource: e.lc.ImageSource})
-	if err != nil {
-		t.Fatalf("the CLI cannot read the published config: %v; warnings %q\n%s", err, e.r.res.Warnings, config)
-	}
 	services, _ := node["services"].([]any)
-	if !reflect.DeepEqual(services, []any{got.CredentialsService.URL, got.Intake.URL}) {
-		t.Errorf("services = %v, want the addresses of the config: %s, %s", services, got.CredentialsService.URL, got.Intake.URL)
-	}
-	if endpoint, err := pairMobileEndpoint(got); err != nil || endpoint != node["endpoint"] {
-		t.Errorf("the config leads to %q (%v), the node says %v", endpoint, err, node["endpoint"])
+	if !reflect.DeepEqual(services, []any{credentialsServiceURL, intakeServiceURL}) || config == "" {
+		t.Fatalf("the node is not complete: %v\n%s", node, out)
 	}
 
-	// A document that names another service is not handed out, and what was there stays.
-	published.CredentialsService = &localcfg.CredentialsService{URL: strings.Replace(credentialsServiceURL, "123456789012", "999999999999", 1)}
-	putProjectDocument(t, r, &published)
+	w := newLoginWorld(t)
+	w.endpoint, _ = node["endpoint"].(string)
+	w.project, w.gcp, w.config = initProjectName, initProject, config
+	w.frontDoor = map[string]string{}
+	for _, s := range services {
+		w.frontDoor[s.(string)] = w.google.sign(t, map[string]any{
+			"iss": "https://accounts.google.com", "aud": s, "email_verified": true,
+			"email": computersession.OperatorAccountID + "@" + initProject + ".iam.gserviceaccount.com",
+			"iat":   time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
+		})
+	}
+	if out, errOut, err := execute(t, "login", loginLink(t, w.endpoint)); err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+}
+
+// The computer's half of the node always comes from one document that names this
+// service: an unusable one leaves what was there, and a moved address leaves none.
+func TestTheDeploymentNodeStaysConsistent(t *testing.T) {
+	r := mobileRig(t)
+	e := rigEngine(t, r.initRig, &initOptions{door: updateDoor.name})
+	e.lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
+	db, err := e.r.ownMobileDatabase(t.Context(), e.lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signInDocument(t, r, nil)
+	if err := errors.Join(e.publishMobileDeployment(t.Context(), []byte(`{}`)), e.publishComputerDeployment(t.Context(), db)); err != nil {
+		t.Fatal(err)
+	}
+	whole := deploymentNode(r)
+	if whole["config"] == nil || whole["services"] == nil {
+		t.Fatalf("the node is %v", whole)
+	}
+
+	signInDocument(t, r, func(lc *localcfg.Config) {
+		lc.CredentialsService.URL = strings.Replace(credentialsServiceURL, "123456789012", "999999999999", 1)
+	})
 	if err := e.publishMobileDeployment(t.Context(), []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := r.db.Value(mobileDeploymentPath).(map[string]any); !reflect.DeepEqual(again, node) || !strings.Contains(strings.Join(e.r.res.Warnings, "\n"), "does not name this installation's credentials service") {
-		t.Errorf("the node moved to %v; warnings %q", again, e.r.res.Warnings)
+	if err := e.publishComputerDeployment(t.Context(), db); err == nil || !strings.Contains(err.Error(), "does not name this installation's credentials service") {
+		t.Errorf("err = %v", err)
+	}
+	if got := deploymentNode(r); !reflect.DeepEqual(got, whole) {
+		t.Errorf("the node moved to %v", got)
+	}
+
+	r.db.Set(mobileDeploymentPath+"/endpoint", "https://old.example.com")
+	if err := e.publishMobileDeployment(t.Context(), []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := deploymentNode(r); got["endpoint"] != mobileTestURL || got["config"] != nil || got["services"] != nil {
+		t.Errorf("the new address stands beside the old document: %v", got)
+	}
+}
+
+// A public service that cannot sign a computer in yet, because its own apply or its
+// signer's grant fails, leaves a new operator their cloud access at every update.
+func TestUpdateGrantsWhileNobodyCanSignIn(t *testing.T) {
+	const admin, added = "user:root@example.com", "user:new@example.com"
+	for name, tc := range map[string]struct {
+		set  func(*testing.T, *imagesRig)
+		says string
+	}{
+		"the service's apply fails": {func(t *testing.T, r *imagesRig) {
+			holdSigner(t, r)
+			refuseMobileApply(t, r)
+		}, "mobile service not deployed"},
+		"its signer is not granted": {func(*testing.T, *imagesRig) {}, "the mobile service cannot sign anyone in yet"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := mobileRig(t)
+			r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+				"credentials_service": credentialsServiceOutput(), "intake": intakeServiceOutput(), "mobile_service_account": mobileTestAccount,
+				"history_service_account": historyAccount, "history_job": nil, "launchers": []string{admin}, "operators": []string{admin},
+			})}
+			mobileRunning(t, r, oldCredentialsRef(convergePrev), mobileWhole...)
+			servePublicly(r)
+			signInDocument(t, r, nil)
+			r.db.Set(mobileDeploymentPath, map[string]any{"endpoint": mobileTestURL, "api_key": fpAPIKey, "serving": true,
+				"signer_account": "fugaro-device-signer@" + initProject + ".iam.gserviceaccount.com"})
+			r.db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(admin, accesslib.RoleAdmin), projectGrant(added, accesslib.RoleOperator)))
+			tc.set(t, r)
+			for i := range 3 {
+				out := mobileUpdate(t)
+				if !strings.Contains(out, tc.says) {
+					t.Fatalf("update %d does not say %q:\n%s", i+1, tc.says, out)
+				}
+				if got := members(r.tfvars(t)["launchers"]); !slices.Contains(got, added) {
+					t.Errorf("update %d grants %v, want %s too:\n%s", i+1, got, added, out)
+				}
+				if node := deploymentNode(r); node["config"] != nil || node["services"] != nil {
+					t.Errorf("update %d says a computer can sign in: %v", i+1, node)
+				}
+			}
+		})
 	}
 }
 

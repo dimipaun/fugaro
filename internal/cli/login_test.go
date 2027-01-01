@@ -39,7 +39,9 @@ type loginWorld struct {
 	t      *testing.T
 	store  *keychain.Fake
 	config string
-	google *e2eKey
+	// endpoint, project and gcp are the sign-in address and the project it answers for.
+	endpoint, project, gcp string
+	google                 *e2eKey
 	// claims changes the front-door token's claims; frontDoor replaces the map.
 	claims    func(map[string]any)
 	frontDoor map[string]string
@@ -71,7 +73,7 @@ func newLoginWorld(t *testing.T) *loginWorld {
 	t.Chdir(dir)
 	w := &loginWorld{
 		t: t, store: &keychain.Fake{}, answer: url.Values{"assertion": {"signed.by.page"}}, state: func(s string) string { return s },
-		service: pairInviteCredentialsURL, role: "operator",
+		service: pairInviteCredentialsURL, role: "operator", endpoint: loginEndpointURL, project: "belong", gcp: "fugaro-belong",
 		config: validShared() + "user: someone@else.example\ncredentials_service:\n    url: " + pairInviteCredentialsURL + "\n",
 	}
 	w.google = newE2EKey(t, "google-1")
@@ -127,7 +129,7 @@ func (w *loginWorld) RoundTrip(r *http.Request) (*http.Response, error) {
 		data, _ := json.Marshal(v)
 		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(string(data))), Request: r}, nil
 	}
-	if r.URL.Scheme+"://"+r.URL.Host != loginEndpointURL || r.Header.Get("Authorization") != "" {
+	if r.URL.Scheme+"://"+r.URL.Host != w.endpoint || r.Header.Get("Authorization") != "" {
 		w.t.Errorf("an unexpected call to %s", r.URL)
 	}
 	switch r.URL.Path {
@@ -158,7 +160,7 @@ func (w *loginWorld) RoundTrip(r *http.Request) (*http.Response, error) {
 				RefreshToken: "refresh-1", Role: w.role, Email: "ana@example.com", Sub: "100200300",
 				AccessToken: "access-1", ExpiresAt: time.Now().Add(computersession.AccessTokenLifetime), CustomToken: "custom", FrontDoor: frontDoor,
 			},
-			ProjectID: "belong", GCPProject: "fugaro-belong", Region: "us-east5", APIKey: "web-key", Config: w.config,
+			ProjectID: w.project, GCPProject: w.gcp, Region: "us-east5", APIKey: "web-key", Config: w.config,
 		})
 	case computersession.RouteLogout:
 		w.logouts++

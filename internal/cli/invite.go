@@ -98,8 +98,8 @@ func newInviteLsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List the open invitations",
-		Long: `List the invitations an admin issued that nobody has used and that have not
-expired: the address, their role now, the expiry and who issued it. A link is
+		Long: `List the invitations an admin issued that still admit a phone or a computer and
+have not expired: the address, their role now, the expiry and who issued it. A link is
 never shown again: invite the person again for a new one.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runInviteLs(cmd, o) },
@@ -113,8 +113,9 @@ func newInviteCancelCmd() *cobra.Command {
 	o := &inviteOptions{}
 	cmd := &cobra.Command{
 		Use:   "cancel EMAIL",
-		Short: "Void a person's unused invitation",
-		Long: `Void the invitation an admin issued to a person. It also takes their role at
+		Short: "Void a person's invitation",
+		Long: `Void the invitation an admin issued to a person, or what is left of it once their
+phone or their computer has used it. It also takes their role at
 project scope away if the invitation is what added them and no phone or computer
 of theirs has ever joined. To remove a person who has, run ` + "`fugaro user revoke`" + `.
 
@@ -423,8 +424,12 @@ func inviteDecode(raw json.RawMessage) mobilesession.Invite {
 // inviteUsed is an invitation a phone or a computer of the person has used.
 func inviteUsed(i mobilesession.Invite) bool { return i.UsedBy != "" || i.ComputerUsedBy != "" }
 
+// inviteSpent is an invitation that admits nothing more: it takes one phone and one
+// computer.
+func inviteSpent(i mobilesession.Invite) bool { return i.UsedBy != "" && i.ComputerUsedBy != "" }
+
 func inviteIsOpen(i mobilesession.Invite, now time.Time) bool {
-	return i.V == mobilesession.InviteVersion && !inviteUsed(i) && now.Before(i.ExpiresAt)
+	return i.V == mobilesession.InviteVersion && !inviteSpent(i) && now.Before(i.ExpiresAt)
 }
 
 func runInviteLs(cmd *cobra.Command, o *inviteOptions) error {
@@ -527,11 +532,13 @@ func runInviteCancel(cmd *cobra.Command, o *inviteOptions, typed string) error {
 	if role == accesslib.RoleNone {
 		return nil
 	}
-	paired, err := inviteEverPaired(ctx, lc, db, key, email)
-	if err != nil {
-		return inviteStays(email, role, err)
+	joined := inviteUsed(held)
+	if !joined {
+		if joined, err = inviteEverPaired(ctx, lc, db, key, email); err != nil {
+			return inviteStays(email, role, err)
+		}
 	}
-	if paired {
+	if joined {
 		_, err := fmt.Fprintf(out, "%s may have joined already, so they stay on the project%s\n", email, inviteRemove(email, role))
 		return err
 	}
@@ -574,12 +581,8 @@ func inviteVoid(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, key, 
 			return held, dbErr(lc, err, false)
 		case held.V == 0:
 			return held, userErr("nothing was cancelled: %s has no invitation; `%s invite ls` lists the open ones", email, selfCommand())
-		case inviteUsed(held):
-			by := "phone"
-			if held.UsedBy == "" {
-				by = "computer"
-			}
-			return held, userErr("nothing was cancelled: a %s of %s has already used it%s", by, email, inviteRemove(email, role))
+		case inviteSpent(held):
+			return held, userErr("nothing was cancelled: a phone and a computer of %s have already used it%s", email, inviteRemove(email, role))
 		}
 		err = db.PutIfMatch(ctx, path, etag, nil)
 		if errors.Is(err, rtdb.ErrPrecondition) {

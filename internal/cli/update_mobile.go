@@ -170,8 +170,16 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 	if err != nil {
 		r.warn(oneLineCLI("the mobile service runs, but that was not recorded: " + err.Error()))
 	}
+	recorded := err == nil
 	if err := e.grantMobileSigner(ctx, outs); err != nil {
-		r.warn(oneLineCLI("the mobile service cannot sign for phones yet: " + mobileCause(err)))
+		r.warn(oneLineCLI("the mobile service cannot sign anyone in yet: " + mobileCause(err)))
+		return
+	}
+	if !recorded {
+		return
+	}
+	if err := e.publishComputerDeployment(ctx, db); err != nil {
+		r.warn(oneLineCLI("fugaro login may not work yet: " + err.Error()))
 	}
 }
 
@@ -212,7 +220,7 @@ func mobileCause(err error) string {
 // service's signer or the one grant on it.
 func (e *initEngine) grantMobileSigner(ctx context.Context, outs infra.InstallationOutputs) error {
 	if outs.MobileServiceAccount == "" {
-		return nil
+		return errors.New("the installation's outputs do not name its account")
 	}
 	fp := cmp.Or(e.r.o.firebaseProject(), e.lc.Budget.FirebaseProject, e.lc.GCPProject)
 	managed, ok := e.r.firebaseIndexesInState(ctx, e.c, e.bin, e.spec.StateBucket, fp)
@@ -244,6 +252,23 @@ func (e *initEngine) grantMobileSigner(ctx context.Context, outs infra.Installat
 func publicRefused(err error) bool {
 	c := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(err.Error(), "│", " ")), " "))
 	return strings.Contains(c, "permitted customer") || strings.Contains(c, "organization policy") || strings.Contains(c, "org policy")
+}
+
+// signInWorks reports whether `fugaro login` can sign a person in now: anyone may call
+// the service, and an update completed its deployment. An error is no answer.
+func signInWorks(ctx context.Context, lc *localcfg.Config) (bool, error) {
+	if public, err := mobileServicePublic(ctx, lc); err != nil || !public {
+		return false, err
+	}
+	_, db, err := budgetDBFor(ctx, lc)
+	if err != nil {
+		return false, err
+	}
+	s, err := readMobileSwitch(ctx, db)
+	if err != nil && !errors.Is(err, errMobileSwitchValue) {
+		return false, err
+	}
+	return s.serving && s.signIn, nil
 }
 
 // mobileServicePublic reports whether anyone may call the public service now, as
@@ -318,7 +343,7 @@ func (r *initRun) ownMobileDatabase(ctx context.Context, lc *localcfg.Config) (*
 // computerDeployment puts in node what a computer's sign-in reads: the published
 // project config and the private services it names. `fugaro login` checks its tokens
 // against the addresses in that config, so both come from the one document.
-func (e *initEngine) computerDeployment(ctx context.Context, endpoint string, node map[string]any) error {
+func (e *initEngine) computerDeployment(ctx context.Context, node map[string]any) error {
 	pub, _, config, found, err := readAgentView(ctx, e.lc)
 	if err != nil {
 		return fmt.Errorf("the published project config could not be read: %w", err)
@@ -326,7 +351,7 @@ func (e *initEngine) computerDeployment(ctx context.Context, endpoint string, no
 	if !found {
 		return errors.New("the project config is not published")
 	}
-	if named, err := pairMobileEndpoint(pub); err != nil || named != endpoint {
+	if named, err := pairMobileEndpoint(pub); err != nil || named != node["endpoint"] {
 		return errors.New("the published project config does not name this installation's credentials service")
 	}
 	services := []any{pub.CredentialsService.URL}
@@ -335,6 +360,22 @@ func (e *initEngine) computerDeployment(ctx context.Context, endpoint string, no
 	}
 	node["services"], node["config"] = services, string(config)
 	return nil
+}
+
+// publishComputerDeployment completes the node for `fugaro login`, which only a
+// service that runs and can sign may have: an operator nobody granted anything relies
+// on it (signInServes). A document that cannot be used leaves the pair already there.
+func (e *initEngine) publishComputerDeployment(ctx context.Context, db *rtdb.Client) error {
+	node := map[string]any{}
+	etag, _, err := db.GetETag(ctx, mobileDeploymentPath, &node)
+	if err != nil {
+		return err
+	}
+	next := maps.Clone(node)
+	if err := e.computerDeployment(ctx, next); err != nil || reflect.DeepEqual(node, next) {
+		return err
+	}
+	return db.PutIfMatch(ctx, mobileDeploymentPath, etag, next)
 }
 
 // publishMobileDeployment writes the node the mobile service starts from. The
@@ -364,8 +405,10 @@ func (e *initEngine) publishMobileDeployment(ctx context.Context, doc []byte) er
 	next := maps.Clone(node)
 	next["endpoint"], next["api_key"], next["signer_account"] = facts.Endpoint, facts.APIKey, facts.SignerAccount
 	next["gcp_project"], next["region"] = e.lc.GCPProject, e.lc.Region
-	if err := e.computerDeployment(ctx, facts.Endpoint, next); err != nil {
-		e.r.warn(oneLineCLI("fugaro login keeps what it had: " + err.Error()))
+	if node["endpoint"] != facts.Endpoint {
+		// They name the address that was.
+		delete(next, "services")
+		delete(next, "config")
 	}
 	key, _ := node["challenge_key"].(string)
 	if _, err := mobileChallengeKey(key); err != nil {

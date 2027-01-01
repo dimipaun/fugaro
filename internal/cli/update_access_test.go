@@ -2669,15 +2669,17 @@ func signInUpdate(t *testing.T, r *initRig) (launchers, admins []string, out str
 	return members(v["launchers"]), members(v["operators"]), out + errOut
 }
 
-func openSignIn(r *initRig) {
+// openSignIn is a public service an update completed for computers.
+func openSignIn(r *initRig, db *gcpfake.RTDB) {
+	db.Set(mobileDeploymentPath, map[string]any{"serving": true, "config": "project: aurora", "services": []any{credentialsServiceURL}})
 	r.run.SetServicePolicy(tf.MobileServiceName, gcpfake.Binding{Role: "roles/run.invoker", Members: []string{"allUsers"}})
 }
 
 // Where people sign in through the public service, a new operator is granted nothing,
 // is named once, and is not said to lose a role. A second update plans the same.
 func TestUpdateGrantsNothingToANewOperator(t *testing.T) {
-	r, _ := signInRig(t)
-	openSignIn(r)
+	r, db := signInRig(t)
+	openSignIn(r, db)
 	for range 2 {
 		launchers, admins, out := signInUpdate(t, r)
 		if !slices.Equal(launchers, []string{signInOld, signInAdmin}) || !slices.Equal(admins, []string{signInAdmin}) {
@@ -2706,7 +2708,7 @@ func TestUpdateKeepsPersonalGrantsOfPeopleWhoHaveThem(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, db := signInRig(t)
-			openSignIn(r)
+			openSignIn(r, db)
 			db.Set(accesslib.PathNode, accessNodeDoc(tc.roster...))
 			launchers, admins, out := signInUpdate(t, r)
 			slices.Sort(launchers)
@@ -2720,20 +2722,25 @@ func TestUpdateKeepsPersonalGrantsOfPeopleWhoHaveThem(t *testing.T) {
 	}
 }
 
-// Where a policy took the public binding away nobody can sign in, so a new operator is
-// granted access as before. An answer that cannot be read is said for what it is.
+// Where a policy took the public binding away, or no update completed the service for
+// computers, nobody can sign in, so a new operator is granted access as before. An answer that cannot be read is said for what it is.
 func TestUpdatePolicyRefusalKeepsPersonalGrants(t *testing.T) {
 	for name, tc := range map[string]struct {
-		set  func(*initRig)
+		set  func(*initRig, *gcpfake.RTDB)
 		says bool
 	}{
-		"refused":      {func(r *initRig) { r.run.SetServicePolicy(tf.MobileServiceName) }, false},
-		"not deployed": {func(*initRig) {}, false},
-		"unreadable":   {func(r *initRig) { r.run.FailPolicyOf = map[string]int{tf.MobileServiceName: 403} }, true},
+		"refused":        {func(r *initRig, _ *gcpfake.RTDB) { r.run.SetServicePolicy(tf.MobileServiceName) }, false},
+		"not deployed":   {func(_ *initRig, db *gcpfake.RTDB) { db.Set(mobileDeploymentPath, nil) }, false},
+		"not serving":    {func(_ *initRig, db *gcpfake.RTDB) { db.Set(mobileDeploymentPath+"/serving", false) }, false},
+		"no config":      {func(_ *initRig, db *gcpfake.RTDB) { db.Set(mobileDeploymentPath+"/config", nil) }, false},
+		"no services":    {func(_ *initRig, db *gcpfake.RTDB) { db.Set(mobileDeploymentPath+"/services", nil) }, false},
+		"an unread node": {func(_ *initRig, db *gcpfake.RTDB) { db.Set(mobileDeploymentPath+"/config", 5) }, true},
+		"unreadable":     {func(r *initRig, _ *gcpfake.RTDB) { r.run.FailPolicyOf = map[string]int{tf.MobileServiceName: 403} }, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r, _ := signInRig(t)
-			tc.set(r)
+			r, db := signInRig(t)
+			openSignIn(r, db)
+			tc.set(r, db)
 			launchers, _, out := signInUpdate(t, r)
 			if !slices.Contains(launchers, signInNew) || !slices.Contains(launchers, signInOld) {
 				t.Errorf("the plan grants %v, want everybody:\n%s", launchers, out)

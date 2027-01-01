@@ -2562,7 +2562,7 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 		// release left to its running service is written before they deploy.
 		mc := &r.mobileChoice
 		mc.running = infra.MobileServicePublic(st)
-		if mc.running && mc.settled && mc.unread == nil && mc.wanted == nil && !mc.signIn {
+		if mc.running && mc.settled && mc.unread == nil && mc.wanted == nil && !mc.everywhere {
 			on := true
 			mc.wanted, mc.publish = &on, true
 		}
