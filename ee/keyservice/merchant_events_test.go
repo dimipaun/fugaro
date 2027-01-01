@@ -407,9 +407,9 @@ func TestAnEventDoesNotUndoARevocation(t *testing.T) {
 	}
 }
 
-// money is one body with the amount and the billing period a case states, which
-// the canonical event has no field for.
-func (f *fixture) money(t *testing.T, e Event, amount string, starts, ends time.Time) *httptest.ResponseRecorder {
+// money is one body with the amount, the billing period and any credit a case
+// states, which the canonical event has no field for.
+func (f *fixture) money(t *testing.T, e Event, amount string, starts, ends time.Time, credit ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	e.OccurredAt = f.now
 	var body map[string]any
@@ -418,7 +418,11 @@ func (f *fixture) money(t *testing.T, e Event, amount string, starts, ends time.
 	}
 	data := body["data"].(map[string]any)
 	delete(data, "details")
-	data["totals"] = map[string]any{"total": amount}
+	totals := map[string]any{"grand_total": amount}
+	if len(credit) > 0 {
+		totals["credit"] = credit[0]
+	}
+	data["totals"] = totals
 	if e.Type == EventPurchase {
 		data["billing_period"] = map[string]any{"starts_at": starts.Format(time.RFC3339), "ends_at": ends.Format(time.RFC3339)}
 	}
@@ -451,10 +455,10 @@ func TestOnlyAFullRefundRevokesTheLicence(t *testing.T) {
 			{refund("r2", "txn-"+sub), "7000", false},
 			{refund("r3", "txn-seat"), "2000", true},
 		},
-		"a credit, then the rest": {
+		"a credit is not money returned": {
 			{Event{ID: "a1", Type: "credit", Subscription: sub, Transaction: "txn-" + sub}, "3000", false},
 			{refund("r1", "txn-"+sub), "9000", false},
-			{refund("r2", "txn-seat"), "2000", true},
+			{refund("r2", "txn-seat"), "2000", false},
 		},
 		"credits alone": {
 			{Event{ID: "a1", Type: "credit", Subscription: sub, Transaction: "txn-" + sub}, "12000", false},
@@ -488,8 +492,8 @@ func TestOnlyAFullRefundRevokesTheLicence(t *testing.T) {
 	}
 }
 
-// Paddle's own proration credit for a seat change is not a withdrawal: the
-// charge for the new seats follows it.
+// Paddle's own proration credit for a seat change is not money returned: the
+// charge for the new seats is stated after it, so counting it would count it twice.
 func TestAProrationCreditAfterAPartialRefundKeepsTheLicence(t *testing.T) {
 	const sub = "sub-acme.example"
 	f := newFixture(t)
@@ -503,6 +507,7 @@ func TestAProrationCreditAfterAPartialRefundKeepsTheLicence(t *testing.T) {
 		{Event{ID: "r1", Type: EventRefund, Subscription: sub, Transaction: "txn-" + sub}, "3000"},
 		{Event{ID: "a1", Type: "credit", Subscription: sub, Transaction: "txn-" + sub}, "9000"},
 		{charge, "5000"},
+		{Event{ID: "r2", Type: EventRefund, Subscription: sub, Transaction: "txn-seats"}, "5000"},
 	} {
 		f.advance(time.Hour)
 		if rec := f.money(t, step.event, step.amount, f.now, ends); rec.Code != http.StatusOK {
@@ -511,6 +516,39 @@ func TestAProrationCreditAfterAPartialRefundKeepsTheLicence(t *testing.T) {
 		if got := f.onlyEntitlement(t).Status; got != entitlementActive {
 			t.Errorf("after %s the licence is %s, want %s", step.event.ID, got, entitlementActive)
 		}
+	}
+}
+
+// A period paid from the customer's credit balance is paid for, though the charge
+// itself states little or nothing due.
+func TestARefundKeepsAPeriodPaidByCredit(t *testing.T) {
+	const sub = "sub-acme.example"
+	for name, paid := range map[string]struct{ due, credit string }{"the whole charge": {"0", "12000"}, "part of it": {"1000", "11000"}} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.purchase("evt-1", "acme.example", 5, 30)
+			f.advance(31 * 24 * time.Hour)
+			ends := f.now.Add(30 * 24 * time.Hour)
+			charge := func(id string) Event {
+				return Event{ID: "evt-" + id, Type: EventPurchase, Subscription: sub, Transaction: "txn-" + id, Organisation: "acme.example", WorkspaceID: workspaceID, Seats: 5}
+			}
+			refund := func(id string) Event {
+				return Event{ID: "r-" + id, Type: EventRefund, Subscription: sub, Transaction: "txn-" + id}
+			}
+			for _, rec := range []*httptest.ResponseRecorder{
+				f.money(t, charge("renewal"), paid.due, f.now, ends, paid.credit),
+				f.money(t, charge("seat"), "2000", f.now, ends),
+				f.money(t, refund("seat"), "2000", time.Time{}, time.Time{}),
+				f.money(t, refund("renewal"), paid.due, time.Time{}, time.Time{}),
+			} {
+				if rec.Code != http.StatusOK {
+					t.Fatalf("a delivery was answered %d: %s", rec.Code, rec.Body)
+				}
+			}
+			if got := f.onlyEntitlement(t).Status; got != entitlementActive {
+				t.Errorf("the licence is %s, want %s", got, entitlementActive)
+			}
+		})
 	}
 }
 
@@ -543,17 +581,17 @@ func TestARefundAfterAMovedBillingDateNeedsBothPeriodEnds(t *testing.T) {
 	}
 }
 
-// A credit Paddle undid is money the customer still paid.
-func TestAReversedCreditIsNotMoneyReturned(t *testing.T) {
+// A refund Paddle undid is money the customer still paid.
+func TestAReversedRefundIsNotMoneyReturned(t *testing.T) {
 	f := newFixture(t)
 	f.purchase("evt-1", "acme.example", 5, 30)
 	for _, status := range []string{paddleStatusApproved, paddleStatusReversed} {
 		f.advance(time.Hour)
 		body := strings.NewReplacer("12000", "3000", "adj-evt-"+status, "adj-1").Replace(string(unapprovedAdjustmentBody(t, Event{
-			ID: "evt-" + status, Type: paddleActionCredit, OccurredAt: f.now, Subscription: paidSubscription,
+			ID: "evt-" + status, Type: EventRefund, OccurredAt: f.now, Subscription: paidSubscription,
 		}, status)))
 		if rec := f.deliverRaw([]byte(body), signEvent(f.secret, f.now, []byte(body))); rec.Code != http.StatusOK {
-			t.Fatalf("the %s credit was answered %d: %s", status, rec.Code, rec.Body)
+			t.Fatalf("the %s refund was answered %d: %s", status, rec.Code, rec.Body)
 		}
 	}
 	f.advance(time.Hour)

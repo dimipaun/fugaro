@@ -1118,10 +1118,15 @@ func (s *Service) seatChanged(ctx context.Context, e Event, sub Subscription) er
 	return s.store.SaveSubscription(ctx, sub)
 }
 
-// refundedInFull answers whether the approved refunds and credits cover everything
-// charged for the running period, asked of one refund, and false for a period
-// that is over: a refund of less leaves the licence as it is (the owner's ruling
-// of 2026-12-26).
+// refundedInFull answers whether the approved refunds cover everything charged
+// for the running period, asked of one refund, and false for a period that is
+// over: a refund of less leaves the licence as it is (the owner's ruling of
+// 2026-12-26).
+//
+// A credit is not counted (the owner's ruling of 2027-01-01): Paddle states a
+// charge's `grand_total` after credits, so subtracting one again would revoke a
+// licence that is still paid for. A running charge that credit paid, in whole or
+// in part, keeps the licence whatever is refunded: a refund does not say what became of it.
 //
 // The money decides and not Paddle's `type`, whose `full` is one transaction's: a
 // seat added part-way through a period is a transaction of its own.
@@ -1143,7 +1148,7 @@ func (s *Service) refundedInFull(ctx context.Context, e Event) (bool, error) {
 		switch kind, _ := ledgerKind(n); {
 		case kind == "purchase", kind == "renewal":
 			charges[n.transactionID()] = n
-		case kind == "refund", kind == "adjustment" && n.Data.Action == paddleActionCredit:
+		case kind == "refund":
 			returned[n.Data.ID] = n
 		case n.Data.Status == paddleStatusReversed:
 			delete(returned, n.Data.ID)
@@ -1166,14 +1171,16 @@ func (s *Service) refundedInFull(ctx context.Context, e Event) (bool, error) {
 	kept := int64(0)
 	for _, n := range charges {
 		if running(n) {
+			if credit := n.totals().Credit; credit != "" && credit != "0" {
+				return false, nil
+			}
 			kept += n.grandTotalMicros()
 		}
 	}
 	for _, n := range returned {
 		if of, known := charges[n.transactionID()]; known && running(of) {
-			// The ledger signs a refund and not a credit; both went back.
-			amount := n.grandTotalMicros()
-			kept -= max(amount, -amount)
+			// The ledger signs a refund negative.
+			kept += n.grandTotalMicros()
 		}
 	}
 	return kept <= 0, nil

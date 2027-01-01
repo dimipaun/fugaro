@@ -79,8 +79,6 @@ const (
 const (
 	paddleActionRefund     = "refund"
 	paddleActionChargeback = "chargeback"
-	// A credit withdraws nothing, but it is money the customer did not keep paying.
-	paddleActionCredit = "credit"
 )
 
 // paddleStatusApproved is Paddle's own word for an adjustment whose money has
@@ -145,6 +143,8 @@ type paddleTransaction struct {
 type paddleTotals struct {
 	GrandTotal string `json:"grand_total"`
 	Total      string `json:"total"`
+	// Credit is what the customer's credit balance paid, already out of GrandTotal.
+	Credit string `json:"credit"`
 }
 
 // paddleItem is one line of what was sold. The quantity is the seats: the
