@@ -89,6 +89,8 @@ func routeAct(path string) (purpose, credential string) {
 	switch path {
 	case RunProjectsPath:
 		return PurposeRunProjects, config.BitbucketSecret
+	case FollowUpTrustPath:
+		return PurposeFollowUpTrust, ""
 	case PersonProjectsPath:
 		return PurposePersonProjects, config.BitbucketSecret
 	case PersonVerifyPath:
@@ -323,7 +325,7 @@ func servedRoute(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case MessagesPath, CountTokensPath, CredentialReadyPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, SignPath, VerifyPath, GitHubReadPath, PersonActionsTokenPath, MergeMintPath, LabelPath, LadderCommentPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath, RunProjectsPath, PersonProjectsPath, PersonVerifyPath:
+	case MessagesPath, CountTokensPath, CredentialReadyPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, SignPath, VerifyPath, GitHubReadPath, PersonActionsTokenPath, MergeMintPath, LabelPath, LadderCommentPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath, RunProjectsPath, FollowUpTrustPath, PersonProjectsPath, PersonVerifyPath:
 		return true
 	// The six identity routes (C1, R2): a run's identity is issued here, with
 	// every one of them answered ahead of the shared parse below. The
@@ -445,6 +447,10 @@ type Config struct {
 	// allowed" (fail closed, G19). *RTDBProjectSecrets is the implementation a
 	// deployment wires (internal/cli/credentials_serve.go).
 	ProjectSecrets ProjectSecretRecords
+	// FollowUpTrust reads the roster and the map of people's git accounts for
+	// the follow-up trust route. Nil refuses every ask as an outage, never as
+	// "nobody". RTDBAccess is the implementation a deployment wires.
+	FollowUpTrust FollowUpTrustRecords
 	// RepoFiles reads a repository's own fugaro.yaml at its default branch
 	// through the code host, which is where a workflow's `secrets:` are
 	// declared (UO7, D3459): the workflow-secrets route and a repository
@@ -1008,7 +1014,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// "no admin endpoint" is kept by there being nothing to reach rather
 		// than by a check inside a handler.
 		s.refuse(w, http.StatusNotFound, "not_found",
-			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+CredentialReadyPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+ActionsTokenPath+", "+SignPath+", "+VerifyPath+", "+GitHubReadPath+", "+PersonActionsTokenPath+", "+MergeMintPath+", "+LabelPath+", "+LadderCommentPath+", "+IssuePath+", "+PersonActPath+", "+PersonCheckPath+", "+SettleMintPath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+PersonalPoolListPath+", "+PersonalPoolRmPath+", "+PersonalPoolEditPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+RunProjectsPath+", "+PersonProjectsPath+", "+PersonVerifyPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+", "+identitywire.SessionPath+", "+identitywire.JobPath+" and "+identitywire.LaunchPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
+			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+CredentialReadyPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+ActionsTokenPath+", "+SignPath+", "+VerifyPath+", "+GitHubReadPath+", "+PersonActionsTokenPath+", "+MergeMintPath+", "+LabelPath+", "+LadderCommentPath+", "+IssuePath+", "+PersonActPath+", "+PersonCheckPath+", "+SettleMintPath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+PersonalPoolListPath+", "+PersonalPoolRmPath+", "+PersonalPoolEditPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+RunProjectsPath+", "+FollowUpTrustPath+", "+PersonProjectsPath+", "+PersonVerifyPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+", "+identitywire.SessionPath+", "+identitywire.JobPath+" and "+identitywire.LaunchPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
 		return
 	}
 	// The scope this call is served under (R1, C1), asked once and before any
@@ -1144,6 +1150,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == RunProjectsPath && r.Header.Get(HeaderRunIdentity) == "" {
 		s.refuseOutsider(ctx, w, r, PurposeRunProjects, ErrorUnverifiedRunIdentity, runProjectsCallers)
+		return
+	}
+	if r.URL.Path == FollowUpTrustPath && r.Header.Get(HeaderRunIdentity) == "" {
+		s.refuseOutsider(ctx, w, r, PurposeFollowUpTrust, ErrorUnverifiedRunIdentity, followUpTrustCallers)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, BitbucketProxyPrefix) && r.Header.Get(HeaderPersonProxy) != "" {
@@ -1461,6 +1471,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == RunProjectsPath {
 		// The run's projects (D4744): review runs are run identities too.
 		s.runProjects(ctx, w, id, canonical)
+		return
+	}
+	if r.URL.Path == FollowUpTrustPath {
+		s.followUpTrust(ctx, w, r, id, canonical)
 		return
 	}
 	if r.URL.Path == MintPath {

@@ -545,6 +545,7 @@ func LocalRunRoutes() []string {
 		WorkspaceKeepWarmPath,
 		BitbucketProxyPrefix,
 		RunProjectsPath,
+		FollowUpTrustPath,
 		runstore.PausePath,
 		WorkflowSecretsPath,
 	}

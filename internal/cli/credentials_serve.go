@@ -882,6 +882,9 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// workflow-secrets call is admitted by, read over the same client and
 		// therefore the same service identity.
 		ProjectSecrets: credsvc.RTDBProjectSecrets{DB: db},
+		// The roster and the people's git accounts, which the follow-up trust
+		// route judges a commenter by.
+		FollowUpTrust: credsvc.RTDBAccess{DB: db},
 		// The code host a repository's own fugaro.yaml is read through (UO7,
 		// D3459): the workflow-secrets route and a repository build's secret
 		// read resolve the names they serve out of that file at the repository's

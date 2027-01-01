@@ -317,6 +317,10 @@ const (
 	// PurposeRunProjects is a run asking for its repositories' Bitbucket
 	// projects (D4744). A refused caller of another class has no run and no job.
 	PurposeRunProjects = "run_projects"
+	// PurposeFollowUpTrust is a run asking which commenters hold a role on its
+	// repository (docs/followup-trust, R3). Its line names no credential and no
+	// account ID. A refused caller of another class has no run and no job.
+	PurposeFollowUpTrust = "followup_trust"
 	// PurposePersonProjects is a person asking for the projects of repositories
 	// they name (D4745). Its line names no repository, run or job.
 	PurposePersonProjects = "person_projects"
@@ -517,7 +521,7 @@ const (
 func ValidPurpose(purpose string) bool {
 	switch purpose {
 	case PurposeForward, PurposeProbe, PurposeMint, PurposeReviewSign, PurposeReviewVerify, PurposeBitbucketRead, PurposeBitbucketFetch, PurposeGitHubRead,
-		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeLadderComment, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposePersonProjects, PurposePersonVerify, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
+		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeLadderComment, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposeFollowUpTrust, PurposePersonProjects, PurposePersonVerify, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
 		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken, PurposeActionsToken, PurposePersonActions,
 		PurposeStorageToken,
@@ -596,7 +600,7 @@ func callerWithoutJobPurpose(purpose string) bool {
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGrant ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||
-		purpose == PurposeBuildProxy || purpose == PurposeRunProjects || purpose == PurposePersonProjects || purpose == PurposePersonVerify ||
+		purpose == PurposeBuildProxy || purpose == PurposeRunProjects || purpose == PurposeFollowUpTrust || purpose == PurposePersonProjects || purpose == PurposePersonVerify ||
 		purpose == PurposeMobilePair || purpose == PurposeMobileRefresh ||
 		purpose == PurposeMobileRestore || purpose == PurposeMobileRevoke ||
 		purpose == PurposeMobileInvite || purpose == PurposeMobileSelfCode ||
@@ -1195,7 +1199,9 @@ func (a *Auditor) checked(ev AuditEvent) (AuditEvent, auditRefusal) {
 			// A read mint is for one repository (G11), so a line that names
 			// none records a token issued for nothing.
 			return AuditEvent{}, auditRefusal{"repository", refusalMissing}
-		case ev.Credential == "" && !credentiallessPurpose(ev.Purpose):
+		case ev.Credential == "" && !credentiallessPurpose(ev.Purpose) && ev.Purpose != PurposeFollowUpTrust:
+			// (A trust answer uses none, and unlike a credentialless act it names
+			// its run and job.)
 			return AuditEvent{}, auditRefusal{"credential", refusalMissing}
 		}
 	}
