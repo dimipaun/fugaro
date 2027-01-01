@@ -195,11 +195,23 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 	}
 	idc := IdentityCaller{Address: caller.Account, Class: caller.Class}
 	sc := scopeOfCall(ctx, s)
+	digest := task.Digest(raw)
 	var fault *ScopeFault
-	switch err := s.cfg.Identity.Scope.Check(withProjects(ctx, s), idc, ask); {
+	var byIntent *intentRefusal
+	switch err := s.cfg.Identity.Scope.Check(withAskedTask(withProjects(ctx, s), askedTask{
+		read:   func(context.Context) (task.Spec, string, error) { return spec, digest, nil },
+		unread: s.intentUnread(req.Slug, req.Run),
+	}), idc, ask); {
 	case err == nil:
 	case errors.As(err, &fault):
 		unavailable("the launch scope could not be judged", err)
+		return
+	case errors.As(err, &byIntent):
+		s.log.Warn("credsvc: a launch was refused by its intent", "repository", req.Slug, "run", req.Run, "reason", byIntent.code, "error", err)
+		s.writeLaunchLine(ctx, who, ReasonNotAdmitted, byIntent.code+": "+byIntent.said())
+		WriteWireError(w, StatusRequestRefused, WireError{
+			Error: identitywire.LaunchNoScope, Message: identitywire.LaunchRefusalMessage(byIntent.said()), Reason: byIntent.code,
+		})
 		return
 	default:
 		refuse(StatusRequestRefused, identitywire.LaunchNoScope)
@@ -269,7 +281,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		return
 	}
 	s.startLaunch(ctx, w, launchedAsk{
-		Request: req, Spec: spec, Canonical: canonical, Job: job, Account: account, Generation: gen, TaskDigest: task.Digest(raw),
+		Request: req, Spec: spec, Canonical: canonical, Job: job, Account: account, Generation: gen, TaskDigest: digest,
 		ContextRepos: contextRepos, Caller: caller,
 	})
 }

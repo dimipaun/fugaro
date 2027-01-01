@@ -1625,7 +1625,8 @@ func credentialsImplicitMembers(addresses []string) []string {
 // identityOrchestratorRecord is the project's orchestrator state nodes as the
 // issuer reads them (credsvc.OrchestratorRecord, LM24/D3136): the attempts
 // the daemon committed before it started anything, which is the whole of what
-// the orchestrator's class may be issued a ticket for.
+// the orchestrator's class may be issued a ticket for, and what a run they name
+// is held to whoever starts it.
 //
 // It is read over this deployment's own database client — the same one every
 // other node of this service is read with, and therefore the same service
@@ -1636,16 +1637,11 @@ type identityOrchestratorRecord struct {
 	id string
 }
 
-// State is the state node that records the run: each person has their own queue
-// (#7364), and an attempt is judged against the one it was committed in.
+// State is the node whose open intent names the run, of every person's
+// orchestrator (#7364), each imported plan and the backlog: an attempt is judged
+// against the node it was committed in.
 func (r identityOrchestratorRecord) State(ctx context.Context, run string) (orchestrator.State, error) {
-	states, err := orchestrator.ReadProjectStates(ctx, r.db, r.id, orchestrator.RoleOrchestrator)
-	for _, s := range states {
-		if slices.ContainsFunc(s.Intents, func(it orchestrator.Intent) bool { return it.RunID == run }) {
-			return s, nil
-		}
-	}
-	return orchestrator.State{}, err
+	return orchestrator.ReadRunState(ctx, r.db, r.id, orchestrator.RoleOrchestrator, run)
 }
 
 // identityPauses is this service's own record of the pauses it wrote

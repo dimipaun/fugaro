@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -500,7 +499,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, d
 	// taskRecipeEmbedding stores as no recipe at all so that a default run needs
 	// no newer runner (recipes_resolve.go) — so the default is the name both
 	// sides stand for when neither says one.
-	wantRecipe, gotRecipe := cmp.Or(spec.Recipe, recipe.DefaultName), storedRecipe(ts)
+	wantRecipe, gotRecipe := cmp.Or(spec.Recipe, recipe.DefaultName), orchestrator.StoredRecipe(ts)
 	// The external ticket is the other such pair, with a THIRD state, and it is
 	// not a bug in the launch that writes it: the daemon's launch copies the
 	// item's id into the task, and a launch that could not carry it drops it
@@ -630,15 +629,6 @@ func errNotItsChain(slug, runID string, pr int) error {
 	return userErr("run %s/%s: the stored task does not follow up PR #%d as its runs stand; nothing was started", slug, runID, pr)
 }
 
-// storedRecipe is the name of a task's recipe: a task that carries none runs the
-// catalog's default.
-func storedRecipe(ts *task.Spec) string {
-	if ts.Recipe == nil {
-		return recipe.DefaultName
-	}
-	return ts.Recipe.Name
-}
-
 // followsChain reports whether the task follows pr up as its runs stand.
 func followsChain(ts *task.Spec, pr int, chain *prChain) bool {
 	return chain != nil && ts.PR == pr && ts.Branch == chain.Branch && ts.PreviousRun == chain.Previous.RunID &&
@@ -647,46 +637,29 @@ func followsChain(ts *task.Spec, pr int, chain *prChain) bool {
 }
 
 // residentRunIsTheIntents refuses a stored task that is not the one its intent
-// names: its digest first, and then, in the task's own fields, the kind, the
-// pull request, the recipe, the engine and the base the intent states.
+// names (orchestrator.Spec.Mismatch), and a follow-up that is not of its chain.
 func residentRunIsTheIntents(spec orchestrator.Spec, slug string, ts *task.Spec, digest string, chain *prChain) error {
-	if spec.TaskDigest == "" {
-		return userErr("run %s/%s: its intent names no stored task, so its own daemon starts it; nothing was started", slug, ts.RunID)
-	}
-	if digest != string(spec.TaskDigest) {
-		return userErr("run %s/%s: the stored task is not the one its intent names; nothing was started", slug, ts.RunID)
-	}
-	if ts.TitleLine() == "" {
-		return userErr("run %s/%s: the stored task has no title; nothing was started", slug, ts.RunID)
-	}
-	follows := ts.Branch != "" || ts.PR != 0 || ts.PreviousRun != ""
-	reads := !follows && len(ts.ReviewPRs) == 1 && ts.ReviewPRs[0] == spec.PR
-	kind := false
-	switch spec.Kind {
-	case orchestrator.IntentReview:
-		kind = ts.Mode == recipe.ModeReview && reads
-	case orchestrator.IntentJudge:
-		kind = ts.Mode == recipe.ModeEvaluate && reads
-	case "", orchestrator.IntentRun, orchestrator.IntentFollowUp, orchestrator.IntentRebase:
-		kind = follows == (spec.PR != 0) && (spec.Kind == "" || follows == (spec.Kind != orchestrator.IntentRun)) && len(ts.ReviewPRs) == 0 && ts.Mode != recipe.ModeReview && ts.Mode != recipe.ModeEvaluate
-		if kind && follows && !followsChain(ts, spec.PR, chain) {
+	what := ""
+	switch mismatch := spec.Mismatch(ts, digest); mismatch {
+	case "":
+		if spec.PR != 0 && !(orchestrator.Intent{Kind: spec.Kind}).Judges() && !followsChain(ts, spec.PR, chain) {
 			return errNotItsChain(slug, ts.RunID, spec.PR)
 		}
+		return nil
+	case orchestrator.MismatchNoTask:
+		return userErr("run %s/%s: its intent names no stored task, so its own daemon starts it; nothing was started", slug, ts.RunID)
+	case orchestrator.MismatchTask:
+		return userErr("run %s/%s: the stored task is not the one its intent names; nothing was started", slug, ts.RunID)
+	case orchestrator.MismatchTitle:
+		return userErr("run %s/%s: the stored task has no title; nothing was started", slug, ts.RunID)
+	case orchestrator.MismatchKind:
+		what = "kind and pull request"
+	case orchestrator.MismatchBase:
+		what = "base branch"
+	default:
+		what = string(mismatch)
 	}
-	for _, f := range []struct {
-		same bool
-		what string
-	}{
-		{kind, "kind and pull request"},
-		{storedRecipe(ts) == cmp.Or(spec.Recipe, recipe.DefaultName), "recipe"},
-		{ts.Engine == spec.Engine, "engine"},
-		{spec.Base == taskBase(ts), "base branch"},
-	} {
-		if !f.same {
-			return userErr("run %s/%s: the stored task and its intent disagree about the %s; nothing was started", slug, ts.RunID, f.what)
-		}
-	}
-	return nil
+	return userErr("run %s/%s: the stored task and its intent disagree about the %s; nothing was started", slug, ts.RunID, what)
 }
 
 // The daemon's launcher: one launch path, shared with `fugaro run` (F11, D931,
@@ -1026,13 +999,7 @@ func taskStored(ctx context.Context, s *runstore.Store, ts *task.Spec) (orchestr
 		return orchestrator.StoredTask{}, &orchestrator.LaunchHeld{By: "its stored task", CycleGoesOn: true,
 			Err: fmt.Errorf("run %s: its stored task is not the one just written: the next cycle looks again", task.ShortRun(ts.RunID))}
 	}
-	return orchestrator.StoredTask{Base: taskBase(ts), Digest: orchestrator.Digest(digest)}, nil
-}
-
-// taskBase is the base branch a task is launched on. Its own field is empty for
-// the default one, which the ref then names.
-func taskBase(ts *task.Spec) string {
-	return cmp.Or(ts.BaseBranch, ts.Ref, config.DefaultBaseBranch)
+	return orchestrator.StoredTask{Base: orchestrator.TaskBase(ts), Digest: orchestrator.Digest(digest)}, nil
 }
 
 // startStored starts the stored task the attempt's intent names, as it stands:
