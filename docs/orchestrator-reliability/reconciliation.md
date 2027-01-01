@@ -94,7 +94,7 @@ All answered by the owner on 2026-12-23.
 | D4977 | What one approval covers | Up to a per-task limit, 5 runs by default, split pieces included, inside the project's caps. As recommended |
 | D4978 | No engines defined | The default engine is used. Where engines exist, `strength` ranks them; "higher" is the next strength, and a run with no engine counts as below the lowest (D4573) |
 | D4979 | Split pieces | Inherit the original approval, within its scope and what is left of its limit |
-| D4980 | How far to trust a ready pull request | A project setting, the **landing policy** (below). The owner's proposal |
+| D4980 | How far to trust a ready pull request | A project setting, the **landing policy** (below). The owner's proposal. **Amended on 2027-01-01**: some paths always wait for a person (below) |
 | D4981 | Bitbucket | Re-check the head, then merge, accepting a gap of about a second. **Not the recommendation** (which was to ask a person) |
 
 ### The landing policy (D4980)
@@ -106,7 +106,9 @@ All answered by the owner on 2026-12-23.
 | `signed-all` | every pull request has a signed separate review |
 | `manual` | a person says so |
 
-The owner confirmed the four names and the default on 2026-12-23. The default is `manual` until LD10, the task that turns landing on once its safeguards pass. The value lives in the published project policy and never in a repository's `fugaro.yaml`. Moving towards `in-job` needs the owner's own terminal. The other gates apply under every value.
+The owner confirmed the four names and the default on 2026-12-23. LD10 made the default `signed-sensitive`; it was `manual` until the safeguards had passed. Only a policy node that was read and has no `landing_policy` takes it: a missing or unreadable node, `null` or an unknown value is `manual`. The value lives in the published project policy and never in a repository's `fugaro.yaml`. Moving towards `in-job` needs the owner's own terminal. The other gates apply under every value.
+
+**Always a person (the owner's ruling of 2027-01-01).** A pull request that changes agent instructions, `fugaro.yaml`, `.fugaro/`, CI files, `CODEOWNERS` or `SECURITY.md` waits for a person under every value, even after a signed review that ships: for these, D5461 wins over D4980. The list is `sensitivity.MergeFloor`, by file name in any folder, and both names of a renamed file count. `CODEOWNERS` is on it because it decides the required reviews the gate relies on. A list of changed files that is empty or may be cut counts as touching it. The gate decides this before a review starts, so none is paid for. The person's word for that commit (`fugaro orchestrator land`) lands it with no signed review, as under `manual`, and every other gate applies.
 
 **A signed review.** The daemon launches a separate review run at the head. That run's verdict is signed by the credentials service, as any separate review's is today. The daemon lands only when the signature verifies, the run is the one it launched, and repository, pull request, head, base and task digest all match. The daemon compares that digest with the task it wrote, so a rewritten task never counts (F25). A signature proves which run said it, not that the reviewer was right.
 
@@ -159,7 +161,7 @@ One defensible answer each; not put to the owner.
 
 - **T1. `in-job` landing and F12.** Outside security paths, the default policy still lands on a record a hijacked agent could forge. The owner accepted this for those paths. The changed-file list comes from the host, so an agent cannot hide a security path.
 - **T2. "Tests passed" is the job's own word wherever the host reports no checks**, under every policy value and on security paths too. A signed review does not cover it. The owner chose this in D4974; CI on pull requests closes it.
-- **T3. A short gap on GitHub too.** The merge pins the head, not the base, so a pull request moved to another base after the last read could still land. LD10 states it.
+- **T3. A short gap on GitHub too.** The merge pins the head, not the base, so a pull request moved to another base after the last read could still land. `SECURITY.md` states it.
 
 ## Open items
 

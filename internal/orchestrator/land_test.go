@@ -906,7 +906,7 @@ func TestLandHeadMovedGuards(t *testing.T) {
 	t.Run("the policy tightened before the merge", func(t *testing.T) {
 		for _, policy := range []projectpolicy.LandingPolicy{projectpolicy.LandingSignedAll, projectpolicy.LandingSignedSensitive} {
 			h := oneReady(t)
-			h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.Paths = []string{"SECURITY.md"} })
+			h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.Paths = []string{"internal/creds/a.go"} })
 			h.host.before = func(n int) {
 				if n == 2 {
 					h.host.policy = policy

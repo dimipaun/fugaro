@@ -996,7 +996,7 @@ type Policy struct {
 	OrchestratorDeadlines *OrchestratorDeadlines `json:"orchestrator_deadlines,omitempty"`
 
 	// LandingPolicy is what a ready pull request needs before it may land
-	// (D4980); "" is DefaultLandingPolicy. Ask through Effective.
+	// (D4980); "" is a node without the key. Ask through Landing.
 	LandingPolicy LandingPolicy `json:"landing_policy,omitempty"`
 
 	// RunsPerTask is how many runs one approval of a task covers (D4977); 0 is
@@ -2360,7 +2360,7 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		}
 	}
 
-	if lraw, ok := doc["landing_policy"]; ok && !IsNull(lraw) && keys["landing_policy"] {
+	if lraw, ok := doc["landing_policy"]; ok && keys["landing_policy"] {
 		p.LandingPolicy = decodeLandingPolicy(lraw)
 	}
 

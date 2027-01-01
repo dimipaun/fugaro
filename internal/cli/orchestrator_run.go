@@ -1378,9 +1378,8 @@ func (d *orchestratorDaemon) caps(ctx context.Context) (orchestrator.Caps, error
 		killOn = found && kg.On
 	}
 	var deadlines *projectpolicy.OrchestratorDeadlines
-	d.issueSyncRead, d.landing = nil, ""
+	d.issueSyncRead, d.landing = nil, published.Landing()
 	if published != nil {
-		d.landing = published.LandingPolicy
 		deadlines = published.OrchestratorDeadlines
 		d.issueSyncRead = published.IssueSync
 	}

@@ -92,7 +92,7 @@ It judges against the tasks of the pull request's runs as the daemon wrote them:
 
 Which run opened the pull request is read from its branch. The runs' records name that branch, and a run can rewrite its record, so a follow-up starts only while the host names the same branch.
 
-Under `manual`, a person's word for this commit lands it whatever a review says: that policy asks for the word and for no review (D4980). Every other gate still applies.
+Under `manual`, a person's word for this commit lands it whatever a review says: that policy asks for the word and for no review (D4980). The same word is asked under every policy for a change to the paths that always wait for a person (`sensitivity.MergeFloor`, the ruling of 2027-01-01), and no review starts for one. Every other gate still applies.
 
 A review from before the item's newest run is not read. An answer or a new approval starts a new round, but a review of this commit that asked for changes stands. Committing a review clears `landing`.
 

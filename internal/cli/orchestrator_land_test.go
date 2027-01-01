@@ -206,19 +206,35 @@ func TestLandMergeRefusalNamesTheCause(t *testing.T) {
 	}
 }
 
-// The daemon takes the published policy, and no policy is manual.
+// The daemon takes the policy of the published node and of nothing else. Only a
+// node that was read and lacks the key takes the default.
 func TestLandPolicyIsTheCyclesOwn(t *testing.T) {
 	f := newLandFixture(t)
 	if f.d.tick.Land.Host == nil {
 		t.Fatal("the daemon lands through nothing")
 	}
-	f.d.refreshCaps(context.Background())
-	if got := f.d.tick.Land.Policy; got != projectpolicy.LandingInJob {
-		t.Errorf("the tick's policy is %q", got)
+	// What this machine's file says is not published.
+	f.d.lc.LandingPolicy, f.l.lc.LandingPolicy = projectpolicy.LandingInJob, projectpolicy.LandingInJob
+	wants := func(when string, want projectpolicy.LandingPolicy) {
+		t.Helper()
+		f.d.refreshCaps(context.Background())
+		if got := f.d.tick.Land.Policy; got != want {
+			t.Errorf("%s: the tick's policy is %q, want %q", when, got, want)
+		}
+		if got, _, err := f.l.LandStanding(context.Background(), "acme/app"); err != nil || got != want {
+			t.Errorf("%s: it lands under %q, %v; want %q", when, got, err, want)
+		}
 	}
+	f.policy(t, "signed-all", "")
+	wants("a stored value", projectpolicy.LandingSignedAll)
+	f.policy(t, "signed-by-two", "")
+	wants("a newer release's value", projectpolicy.LandingManual)
 	publishPolicy(t, f.launchBudgetFixture, fmt.Sprintf(`{"version":%d}`, projectpolicy.Version))
-	f.d.refreshCaps(context.Background())
-	if got := f.d.tick.Land.Policy.Effective(); got != projectpolicy.LandingManual {
-		t.Errorf("with no landing policy the tick's is %q", got)
+	wants("a node without the key", projectpolicy.LandingSignedSensitive)
+	f.db.Set(projectpolicy.PathShared(), nil)
+	wants("no node", projectpolicy.LandingManual)
+	f.db.Set(projectpolicy.PathShared(), "not a policy")
+	if got, _, err := f.l.LandStanding(context.Background(), "acme/app"); err == nil {
+		t.Errorf("a node nobody can read lands under %q", got)
 	}
 }

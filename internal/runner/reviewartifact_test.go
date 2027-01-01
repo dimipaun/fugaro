@@ -1452,8 +1452,9 @@ func TestReviewArtifactVerifyOutageIsNamed(t *testing.T) {
 	for name, got := range map[string]error{
 		"a false bit":           rejected.Verify(ctx, digest, sig),
 		"a malformed signature": rejected.Verify(ctx, digest, "nonsense"),
+		"a call it never takes": verifier(http.StatusBadRequest, `{"error":"request_refused"}`).Verify(ctx, digest, sig),
 	} {
-		if !errors.Is(got, ErrReviewSignature) || errors.Is(got, ErrReviewVerifyUnavailable) {
+		if !errors.Is(got, ErrReviewSignature) || errors.Is(got, ErrReviewVerifyUnavailable) || errors.Is(got, ErrReviewCallRefused) != strings.Contains(name, "never takes") {
 			t.Errorf("%s: %v is not a plain rejection", name, got)
 		}
 	}

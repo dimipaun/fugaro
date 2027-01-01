@@ -12,8 +12,9 @@ const (
 	LandingSignedSensitive LandingPolicy = "signed-sensitive"
 	LandingInJob           LandingPolicy = "in-job"
 
-	// Manual until the safeguards of landing exist (LD10).
-	DefaultLandingPolicy = LandingManual
+	// DefaultLandingPolicy is for a node that was read and does not hold the key.
+	// A node that is missing or cannot be read is manual: ask Policy.Landing.
+	DefaultLandingPolicy = LandingSignedSensitive
 )
 
 var landingRank = map[LandingPolicy]int{LandingManual: 0, LandingSignedAll: 1, LandingSignedSensitive: 2, LandingInJob: 3}
@@ -30,6 +31,14 @@ func (p LandingPolicy) Effective() LandingPolicy {
 	return p
 }
 
+// Landing is the policy of the published node p, manual where there is none.
+func (p *Policy) Landing() LandingPolicy {
+	if p == nil {
+		return LandingManual
+	}
+	return p.LandingPolicy.Effective()
+}
+
 // Looser reports whether p lands more than o.
 func (p LandingPolicy) Looser(o LandingPolicy) bool {
 	return landingRank[p.Effective()] > landingRank[o.Effective()]
@@ -41,11 +50,12 @@ func (p LandingPolicy) Valid() bool {
 	return p == "" || ok
 }
 
-// decodeLandingPolicy never refuses the node: what cannot be read is manual,
-// and an unknown word is kept so a publish writes it back.
+// decodeLandingPolicy never refuses the node: what cannot be read is manual, a
+// null or an empty word too, and an unknown word is kept so a publish writes it
+// back.
 func decodeLandingPolicy(raw json.RawMessage) LandingPolicy {
 	var s string
-	if json.Unmarshal(raw, &s) != nil {
+	if json.Unmarshal(raw, &s) != nil || s == "" {
 		return LandingManual
 	}
 	return LandingPolicy(s)

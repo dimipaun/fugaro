@@ -274,6 +274,10 @@ var ErrReviewSignature = errors.New("the review artifact's signature")
 // hold on a later try.
 var ErrReviewVerifyUnavailable = errors.New("the signature could not be verified")
 
+// ErrReviewCallRefused is a verify call the service will never take: a service of
+// an older release, asked about a field it does not know.
+var ErrReviewCallRefused = errors.New("the service does not take this call")
+
 // verifyOutage marks an error as ErrReviewVerifyUnavailable and leaves its
 // words alone.
 type verifyOutage struct{ error }
@@ -486,7 +490,8 @@ var _ SignatureVerifier = ServiceVerifier{}
 // written for an operator's log and not for a run -- so it is dropped rather
 // than relayed, exactly as the sign route's is.
 func (v ServiceVerifier) Verify(ctx context.Context, digest, signature string) (err error) {
-	// Every failure is an outage but the three that are about the signature.
+	// Every failure is an outage but the three that are about the signature, and a
+	// call the service says it will never take.
 	rejected := false
 	defer func() {
 		if err != nil && !rejected {
@@ -555,6 +560,10 @@ func (v ServiceVerifier) Verify(ctx context.Context, digest, signature string) (
 	}
 	if len(data) > maxReviewVerifyAnswerBytes {
 		return fmt.Errorf("%w: the service's answer is larger than a verify call's", ErrReviewSignature)
+	}
+	if resp.StatusCode == http.StatusBadRequest {
+		rejected = true
+		return fmt.Errorf("%w: %w%s", ErrReviewSignature, ErrReviewCallRefused, reviewRefusalCode(data))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: the service answered %d%s", ErrReviewSignature, resp.StatusCode, reviewRefusalCode(data))

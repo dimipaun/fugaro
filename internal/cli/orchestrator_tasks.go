@@ -435,10 +435,11 @@ func newOrchestratorLandCmd() *cobra.Command {
 		Use:   "land <item>",
 		Short: "Say that an item's pull request may land",
 		Long: "Give your word to land one item's pull request, in any node: where the landing\n" +
-			"policy is `manual`, or the pull request waits for you. The word is for the commit\n" +
-			"the pull request is at now, and a later commit voids it. Every other gate still\n" +
-			"applies: the orchestrator merges once they pass, and this prints what it waits\n" +
-			"for.\n\n" +
+			"policy is `manual`, or the pull request waits for you. Under every policy, one that\n" +
+			"changes agent instructions, fugaro.yaml, .fugaro/, CI files, CODEOWNERS or\n" +
+			"SECURITY.md does. The word is for the commit the pull request is at now, and a\n" +
+			"later commit voids it. Every other gate still applies: the orchestrator merges\n" +
+			"once they pass, and this prints what it waits for.\n\n" +
 			"Only a person gives it: a coding agent's session is refused, here and in\n" +
 			"`fugaro orchestrator patch`. `fugaro orchestrator pause` holds the landing.",
 		Args: cobra.ExactArgs(1),
