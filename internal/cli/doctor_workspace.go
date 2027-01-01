@@ -426,7 +426,7 @@ func workspacePersonalLine(lc *localcfg.Config, on bool, rc routeConfig, routes 
 	if !on {
 		return doctorCheck{ID: id, OK: true, Severity: "info",
 			Problem: state + " is off: no run of it draws on a person's own token, and every call takes the workspace's shared entries",
-			Fix:     "nothing to run for this: turn it on with `" + selfCommand() + " settings set " + creds.PersonSwitchKey + " true`, then run `" + selfCommand() + " update` to publish it"}
+			Fix:     "nothing to run for this: turn it on with `" + selfCommand() + " settings set " + creds.PersonSwitchKey + " true`"}
 	}
 	if !derived {
 		return doctorCheck{ID: id, Severity: "info", unread: true,
