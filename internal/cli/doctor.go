@@ -31,6 +31,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -250,6 +251,10 @@ type doctorProject struct {
 	BaseImages   map[string]string `json:"base_images,omitempty"`
 }
 
+func doctorProjectOf(lc *localcfg.Config) *doctorProject {
+	return &doctorProject{Name: lc.Name, GCPProject: lc.GCPProject, Region: lc.Region, RegistryHost: lc.RegistryHost, BaseImages: lc.BaseImages}
+}
+
 // doctorFugaroYAML is the validity of a checkout's fugaro.yaml.
 type doctorFugaroYAML struct {
 	Path     string           `json:"path"`
@@ -375,6 +380,10 @@ cannot be read, doctor behaves as for an admin.
 With no local Fugaro installation configured, doctor says so and names
 fugaro setup as the fix, rather than guessing at a project.
 
+On a computer signed in with fugaro login, doctor names the project, the person
+and the role, and asks for no gcloud. Where that sign-in has ended, or there is
+none and no gcloud login either, it stops there: the fix is fugaro login.
+
 What doctor prints is a verdict and then only what to do: one line per finding
 with its command under it, the findings fugaro update puts right on one line of
 their ids, and a check's repeated findings on one counted line. --all prints
@@ -482,7 +491,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	if names, err := localcfg.KnownProjects(os.Getenv); err == nil && len(names) == 0 && !namesGCP {
 		o.Checks = append(o.Checks, doctorCheck{ID: "installation", OK: false,
 			Problem: "no Fugaro installation is configured",
-			Fix:     "run fugaro project join <gcp-project>, or fugaro setup for a new project"})
+			Fix:     "run fugaro login with the link an admin sent you, or with gcloud: fugaro project join <gcp-project>, or fugaro setup for a new one"})
 		o.OK = !checksFail(o.Checks, strict)
 		return emitDoctor(cmd, o, asJSON, view)
 	}
@@ -503,6 +512,14 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	sel, lc, err := selectProject(ctx, cloudOpts)
 	if err != nil {
 		return failed(err)
+	}
+	if c := doctorSignInCheck(ctx, lc); c != nil {
+		o.Checks = append(o.Checks, *c)
+		if !c.OK {
+			// Every check below reads the project as the person.
+			o.Project = doctorProjectOf(lc)
+			return emitDoctor(cmd, o, asJSON, view)
+		}
 	}
 	o.Checks = append(o.Checks, sharedConfigChecks(ctx, sel, lc, time.Now())...)
 	// The required-CLI stamp (T5, spec "Doctor"): doctor is exempt from the fence
@@ -644,7 +661,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	if co != nil {
 		o.Secrets = shared.repoSecrets
 	}
-	o.Project = &doctorProject{Name: lc.Name, GCPProject: lc.GCPProject, Region: lc.Region, RegistryHost: lc.RegistryHost, BaseImages: lc.BaseImages}
+	o.Project = doctorProjectOf(lc)
 	for _, out := range outs {
 		o.Checks = append(o.Checks, out.checks...)
 		o.Notes = append(o.Notes, out.notes...)
@@ -731,6 +748,7 @@ func doctorSharedImageDigests(ctx context.Context, lc *localcfg.Config) []doctor
 		return nil
 	}
 	reg := doctorRegistry()
+	reg.Project = lc.GCPProject
 	var out []doctorCheck
 	var unread []string
 	for _, key := range slices.Sorted(maps.Keys(lock.Images)) {
@@ -1161,6 +1179,8 @@ func doctorAPIOptsQuota(lc *localcfg.Config, endpoint string, withQuota bool) []
 	}
 	if lc.Endpoints.NoAuth {
 		opts = append(opts, option.WithoutAuthentication())
+	} else if session := googlecred.ClientOptions(lc.GCPProject); session != nil {
+		opts = append(opts, session...)
 	} else if withQuota && lc.GCPProject != "" {
 		opts = append(opts, option.WithQuotaProject(lc.GCPProject))
 	}
@@ -3059,10 +3079,12 @@ func doctorRulesSkew(ctx context.Context, db *rtdb.Client, lc *localcfg.Config) 
 		// it (mobile identity-pairing task J5r), and a signature-generation
 		// marker already has those shapes and only the shaped task a launch may
 		// carry is new to it (mobile plan task P5.4.3); a brief-generation marker
-		// lacks the phone's read of the live runs, and a live-runs-generation one
-		// only the phone-access switch.
+		// lacks the phone's read of the live runs, a live-runs-generation one the
+		// phone-access switch, and the one after it only the public service's identity.
 		adds := "the mailbox, the device binding and the coordinator's read grant"
 		switch {
+		case gen >= rulesPhoneSwitchGeneration:
+			adds = "the public sign-in service's own identity"
 		case gen >= rulesLiveRunsGeneration:
 			adds = "the phone-access switch"
 		case gen >= rulesBriefGeneration:

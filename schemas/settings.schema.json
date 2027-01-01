@@ -1654,7 +1654,7 @@
           "default": "unset = ci"
         },
         "mobile.enabled": {
-          "default": "unset = false: no phone can join or connect, and no public mobile service runs"
+          "default": "unset = false: no phone can join or connect"
         },
         "mobile_allow.*.uid": {
           "default": "unset = no uid: an entry that names one seeds no device node, and the node is what admits a phone (D231)"

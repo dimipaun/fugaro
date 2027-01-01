@@ -285,7 +285,7 @@ func TestJoinNeedsAGoogleLogin(t *testing.T) {
 	joinRig(t)
 	t.Setenv(personADCPathEnv, "")
 	stubGoogleToken(t, errNoGoogleLogin)
-	joinRefusal(t, "gcloud auth application-default login")
+	joinRefusal(t, "gcloud auth application-default login", "ask an admin for a sign-in link")
 	wantNothingJoined(t)
 }
 
@@ -293,7 +293,7 @@ func TestJoinWithNoAccess(t *testing.T) {
 	joinRig(t)
 	forbidden := statusGCS(t, http.StatusForbidden)
 	sharedBucketOpener = func(ctx context.Context, _ string) (*blobx.Bucket, error) { return forbidden(ctx) }
-	joinRefusal(t, "proj-1234", "ask an admin to run `fugaro update`")
+	joinRefusal(t, "proj-1234", "ask an admin for a sign-in link, or to run `fugaro update`")
 	wantNothingJoined(t)
 }
 

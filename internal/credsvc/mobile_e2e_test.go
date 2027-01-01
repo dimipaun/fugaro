@@ -72,6 +72,9 @@ type mobileE2EFixture struct {
 	hook  *hookedDB
 	audit *bytes.Buffer
 	logs  *bytes.Buffer
+	// computers and lent are the computer routes' deployment and token lender.
+	computers ComputerDeployment
+	lent      fakePersonTokens
 }
 
 // newMobileE2E builds the public service: the real verifier over the real claim
@@ -80,10 +83,7 @@ type mobileE2EFixture struct {
 func newMobileE2E(t *testing.T) *mobileE2EFixture {
 	t.Helper()
 	db := gcpfake.NewRTDB(t)
-	client, err := rtdb.New(db.URL, rtdb.Auth{IDToken: func() string { return "" }})
-	if err != nil {
-		t.Fatalf("the fake database's client: %v", err)
-	}
+	client := newMobileDB(t, db)
 
 	signPub, signKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -213,15 +213,36 @@ func (f *mobileE2EFixture) buildServer() *Server {
 		t.Fatalf("the mobile restore: %v", err)
 	}
 
+	computers, err := NewComputers(ComputersConfig{
+		Project:        project,
+		ChallengeKey:   challengeKey,
+		Deployment:     func(context.Context) (ComputerDeployment, error) { return f.computers, nil },
+		DB:             f.hook,
+		Verifier:       verifier,
+		GoogleKeys:     f.googleKeys,
+		Policy:         policy,
+		Records:        records,
+		ImplicitAdmins: f.implicit,
+		Minter:         minter,
+		Tokens:         &f.lent,
+		Audit:          audit,
+		Log:            slog.New(slog.NewTextHandler(f.logs, nil)),
+		Now:            f.now,
+	})
+	if err != nil {
+		t.Fatalf("the computer routes: %v", err)
+	}
+
 	srv, err := NewServer(Config{
 		Log:      slog.New(slog.NewTextHandler(f.logs, nil)),
 		AuditLog: f.discardLog().Handler(),
 		Now:      f.now,
 		Mobile: &MobileConfig{
-			Pair:    pair,
-			Session: session,
-			Restore: restore,
-			Audit:   audit,
+			Pair:      pair,
+			Session:   session,
+			Restore:   restore,
+			Computers: computers,
+			Audit:     audit,
 		},
 	})
 	if err != nil {
@@ -652,10 +673,7 @@ func TestMobileE2ETheMountIsCrossClass(t *testing.T) {
 // passes every one of them; this is what makes that break fail.
 func TestMobileE2ETheClaimStoreSpendsOnce(t *testing.T) {
 	db := gcpfake.NewRTDB(t)
-	client, err := rtdb.New(db.URL, rtdb.Auth{IDToken: func() string { return "" }})
-	if err != nil {
-		t.Fatalf("the fake database's client: %v", err)
-	}
+	client := newMobileDB(t, db)
 	now := time.Now()
 	store := RTDBClaimStore{DB: client, Now: func() time.Time { return now }}
 

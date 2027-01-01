@@ -39,6 +39,10 @@ const (
 
 	// maxRequestBytes bounds a request body. The body is two short names.
 	maxRequestBytes = 8 << 10
+
+	// joinOrigin serves the two pages of another origin that may call this
+	// service (join/): one deletes an account, one signs a computer in.
+	joinOrigin = "https://join.fugaro.dev"
 )
 
 // The codes a client branches on. They are `lower_snake_case` and stable: an
@@ -118,6 +122,9 @@ func (h *Handler) Mux() *http.ServeMux {
 
 // ServeHTTP answers one call to the assertion route.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if grantJoin(w, r, http.MethodPost) {
+		return
+	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		h.refuse(w, nil, http.StatusMethodNotAllowed, codeMethodNotAllowed, "this route answers POST only")
@@ -158,6 +165,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, AssertionAnswer{Assertion: assertion})
+}
+
+// grantJoin lets joinOrigin's pages call a route by one method and read the
+// answer. It reports whether the call was their preflight, now answered.
+func grantJoin(w http.ResponseWriter, r *http.Request, method string) bool {
+	w.Header().Add("Vary", "Origin")
+	preflight := r.Method == http.MethodOptions
+	if r.Header.Get("Origin") != joinOrigin || !preflight && r.Method != method {
+		return false
+	}
+	w.Header().Set("Access-Control-Allow-Origin", joinOrigin)
+	if preflight {
+		w.Header().Set("Access-Control-Allow-Methods", method)
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		w.WriteHeader(http.StatusNoContent)
+	}
+	return preflight
 }
 
 // refuse answers one refusal and logs one line for it.

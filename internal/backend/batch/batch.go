@@ -56,6 +56,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 )
 
 // discardLogger is every client's logger. Without one, a Google client
@@ -88,10 +89,13 @@ func clientOptions(endpoint string, o Endpoints, httpClient *http.Client, quotaP
 	if httpClient != nil {
 		opts = append(opts, option.WithHTTPClient(httpClient))
 	}
-	if !o.NoAuth {
-		opts = append(opts, option.WithQuotaProject(quotaProject))
+	if o.NoAuth {
+		return opts
 	}
-	return opts
+	if session := googlecred.ClientOptions(quotaProject); session != nil && httpClient == nil {
+		return append(opts, session...)
+	}
+	return append(opts, option.WithQuotaProject(quotaProject))
 }
 
 // Timeouts is where a Batch backend reads a workflow's timeouts from.

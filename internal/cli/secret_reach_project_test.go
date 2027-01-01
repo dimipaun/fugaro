@@ -94,7 +94,7 @@ func TestSettingsAccessProjectPattern(t *testing.T) {
 		"failed lookup":   {&fakeProjects{err: errors.New("boom")}, false},
 	} {
 		useFakeProjects(t, tc.f)
-		err := settingsAccessJudge(context.Background(), in, newBBProjects(&localcfg.Config{}), accesslib.ActionManageRepo, "settings set",
+		err := settingsAccessJudge(context.Background(), &localcfg.Config{}, in, newBBProjects(&localcfg.Config{}), accesslib.ActionManageRepo, "settings set",
 			func() (string, error) { return projectCanon, nil })
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: %v, want allowed %v", name, err, tc.ok)
@@ -123,7 +123,7 @@ func TestSecretReachAndSettingsAccessHoldPins(t *testing.T) {
 		}
 		in := accesslib.Input{AllowRepos: settingsAccessEveryRepo, Grants: []accesslib.Grant{grant},
 			ProjectPins: map[string]string{"workspace-a/core": "{p1}"}}
-		err := settingsAccessJudge(context.Background(), in, newBBProjects(lc), accesslib.ActionManageRepo, "settings set",
+		err := settingsAccessJudge(context.Background(), &localcfg.Config{}, in, newBBProjects(lc), accesslib.ActionManageRepo, "settings set",
 			func() (string, error) { return projectCanon, nil })
 		if (err == nil) != want {
 			t.Errorf("UUID %s: settings access %v, want allowed %v", uuid, err, want)

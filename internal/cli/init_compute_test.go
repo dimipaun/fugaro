@@ -294,6 +294,20 @@ func TestComputeStageProvisionsAfterATypedConfirmation(t *testing.T) {
 // the one-person case below plans a launcher list of nobody and fails, and the
 // first case loses the admin.
 func TestComputeRootTakesTheLaunchersTheModuleGrants(t *testing.T) {
+	t.Run("the signed-in operators' account", func(t *testing.T) {
+		const person = "fugaro-person-operator@proj-1234.iam.gserviceaccount.com"
+		r, _ := accessRig(t, nil, nil, nil, nil)
+		r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"person_operator_account": person})}
+		computeReady(t, r)
+		fakeTerminal(t)
+		out, _, err := executeStdin(t, "", "setup", "--provision-batch")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := members(computeTfvars(t, r)["launchers"]); !slices.Contains(got, "serviceAccount:"+person) {
+			t.Errorf("the compute root's launchers are %v, want %s among them", got, person)
+		}
+	})
 	t.Run("a launcher and an admin", func(t *testing.T) {
 		const launcher, admin = "user:run@example.com", "user:root@example.com"
 		// The installation's own outputs hold both, which is what an

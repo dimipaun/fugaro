@@ -206,7 +206,8 @@ type harness struct {
 	hc    *http.Client
 }
 
-const projectID = "aurora-fp"
+// projectID is the Fugaro project's name, which is not its Firebase project's ID (project).
+const projectID = "aurora-project"
 
 // newHarness skips the test when there is no emulator. Near UTC midnight it
 // waits for the new day so a test never straddles it.
@@ -236,6 +237,8 @@ func newHarnessWithRules(t *testing.T, doc []byte) *harness {
 	h.hc = &http.Client{Transport: nsTransport{h.ns}, Timeout: 30 * time.Second}
 	h.admin = h.client(rtdb.Auth{Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "owner"})})
 	h.deployRules(doc)
+	// The emulator keeps each namespace's parsed rules, and runs out of memory on them.
+	t.Cleanup(func() { h.deployRules([]byte(`{"rules":{".read":false,".write":false}}`)) })
 	h.set("fugaro/project", projectID)
 	return h
 }

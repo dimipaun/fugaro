@@ -12,6 +12,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/dimipaun/fugaro/internal/googlecred"
 )
 
 // ErrPersonProjects is the service refusing, or the call to it failing. It is
@@ -57,8 +59,9 @@ func (s *ServicePersonProjects) PersonProjects(ctx context.Context, req PersonPr
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+id)
-	httpReq.Header.Set(PersonIdentityHeader, id)
+	if err := googlecred.Authorize(httpReq, id); err != nil {
+		return none, fmt.Errorf("%w: %w", ErrPersonProjects, err)
+	}
 	resp, err := serviceCallClient(s.HTTP).Do(httpReq)
 	if err != nil {
 		return none, fmt.Errorf("%w: the credentials service could not be reached", ErrPersonProjects)

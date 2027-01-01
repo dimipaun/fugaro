@@ -103,8 +103,10 @@ func reviewVerifierIdentity(ctx context.Context, env *cloudEnv, serviceURL strin
 	if err != nil {
 		return "", err
 	}
-	_, ts, err := managedCaller(ctx, env.lc)
-	if err != nil {
+	var ts oauth2.TokenSource
+	if s := sessionOf(env.lc); s != nil {
+		ts = s.TokenSource(ctx)
+	} else if _, ts, err = managedCaller(ctx, env.lc); err != nil {
 		return "", userErr("the launcher cannot mint the verifier identity: %v", err)
 	}
 	body, err := json.Marshal(map[string]any{"audience": serviceURL, "includeEmail": true})

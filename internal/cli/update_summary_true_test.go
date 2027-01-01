@@ -76,11 +76,12 @@ func TestVersionChangeSummaryIsExact(t *testing.T) {
 	}
 	got := summaryGroupLines(out)
 	// This fixture has no recorded locations, layer file, default profile or
-	// review-signing key, so its first update writes each: real changes, named.
+	// review-signing key, so its first update writes each: real changes, named. Its
+	// config has no app key either, so the public service's step warns.
 	want := map[string]string{
 		initflow.GroupInfrastructure: "1 cloud resource updated, data locations recorded",
 		initflow.GroupImages:         "base " + convergePrev + " → " + convergeRelease + ", 1 catalog image build started, 1 catalog image rebuilt",
-		initflow.GroupCredentials: fmt.Sprintf("policy migrated to version %d, credentials service updated, generated the review-signing key for account default, required CLI %s → %s, wrote the minimal layer file",
+		initflow.GroupCredentials: fmt.Sprintf("policy migrated to version %d, credentials service updated, generated the review-signing key for account default, required CLI %s → %s, wrote the minimal layer file, Deploying the mobile service",
 			projectpolicy.Version, convergePrev, convergeRelease),
 		initflow.GroupRepositories: "updated acme/app's settings",
 		initflow.GroupMachine:      "plugin " + convergeRelease,

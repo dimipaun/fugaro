@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ import (
 
 	"cloud.google.com/go/kms/apiv1/kmspb"
 
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -32,14 +34,36 @@ import (
 // mobileRunning is a state holding the whole service, running image.
 func mobileRunning(t *testing.T, r *imagesRig, image string, parts ...string) {
 	t.Helper()
+	mobileRunningAs(t, r, image, "", "[]", parts...)
+}
+
+// mobileRunningAsWritten is a state holding the whole service as r's own tfvars have
+// it, at attempt, "" for none.
+func mobileRunningAsWritten(t *testing.T, r *imagesRig, attempt string) {
+	t.Helper()
+	cs, _ := r.tfvars(t)["credentials_service"].(map[string]any)
+	accounts, err := json.Marshal(cs["job_accounts"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	mobileRunningAs(t, r, r.credentialsRef(), attempt, string(accounts), mobileWhole...)
+}
+
+func mobileRunningAs(t *testing.T, r *imagesRig, image, attempt, accounts string, parts ...string) {
+	t.Helper()
+	labels := map[string]any{"fugaro": "managed", "fugaro_role": "mobile"}
+	if attempt != "" {
+		labels["fugaro_attempt"] = attempt
+	}
 	container := map[string]any{"image": image, "env": []any{
 		map[string]any{"name": "FUGARO_FIREBASE_PROJECT", "value": fpID}, map[string]any{"name": "FUGARO_RTDB_URL", "value": r.db.URL},
-		map[string]any{"name": "FUGARO_CREDENTIALS_SERVICE_URL", "value": credentialsServiceURL}, map[string]any{"name": "FUGARO_JOB_ACCOUNTS", "value": "[]"}}}
+		map[string]any{"name": envFirebaseAPIKey, "value": fpAPIKey},
+		map[string]any{"name": "FUGARO_CREDENTIALS_SERVICE_URL", "value": credentialsServiceURL}, map[string]any{"name": "FUGARO_JOB_ACCOUNTS", "value": accounts}}}
 	var res []any
 	for _, a := range parts {
 		row := map[string]any{"address": "module.installation." + a + "[0]"}
 		if a == "google_cloud_run_v2_service.mobile" {
-			row["values"] = map[string]any{"template": []any{map[string]any{"containers": []any{container}}}}
+			row["values"] = map[string]any{"template": []any{map[string]any{"labels": labels, "containers": []any{container}}}}
 		}
 		res = append(res, row)
 	}
@@ -52,106 +76,68 @@ func mobileRunning(t *testing.T, r *imagesRig, image string, parts ...string) {
 	r.save(t)
 }
 
-// The switch holds on every machine: one whose tfvars still say on removes the
-// service, and starts it again when the switch is back on.
-func TestUpdateMobileOffHoldsOnEveryMachine(t *testing.T) {
+// runsMobile reports an apply's document that has the public service in it.
+func runsMobile(doc map[string]any) bool {
+	held, given := doc["mobile_service_held"].([]any)
+	return doc[infra.MobileServiceKey] == true && !given || slices.Contains(held, any("public"))
+}
+
+// Turning phones off removes nothing: every apply keeps the service people sign in
+// to, the switch stays off, and the next update moves no document.
+func TestUpdateMobileOffKeepsTheService(t *testing.T) {
 	r := mobileRig(t)
 	mobileUpdate(t)
 	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
+	servePublicly(r)
 	r.db.Set(mobilesession.EnabledPath, false)
+	before := r.tfvars(t)
 	applies := r.captureApplies(t)
 
 	out := mobileUpdate(t)
 
-	if got := r.tfvars(t)[infra.MobileServiceKey]; got != false {
-		t.Errorf("this machine still records %v:\n%s", got, out)
-	}
-	ran := capturedApplies(t, applies, "installation")
-	if len(ran) == 0 {
-		t.Fatalf("no apply removes the service:\n%s", out)
-	}
-	for _, doc := range ran {
-		held, _ := doc["mobile_service_held"].([]any)
-		if doc[infra.MobileServiceKey] != false || slices.Contains(held, any("service")) || slices.Contains(held, any("public")) || slices.Contains(held, any("database")) || !slices.Contains(held, any("account")) {
-			t.Errorf("an apply ran with switch %v and held %v", doc[infra.MobileServiceKey], held)
+	for _, doc := range capturedApplies(t, applies, "installation") {
+		if !runsMobile(doc) {
+			t.Errorf("an apply takes the service away: %v\n%s", doc, out)
 		}
 	}
+	if got := r.tfvars(t); !reflect.DeepEqual(got, before) {
+		t.Errorf("the update moved the tfvars from\n%v\nto\n%v", before, got)
+	}
 	if got := r.db.Value(mobilesession.EnabledPath); got != false {
-		t.Errorf("this machine's older copy moved the project's record to %v", got)
+		t.Errorf("the switch is %v, want it left off", got)
 	}
-
-	if node, _ := r.db.Value(mobileDeploymentPath).(map[string]any); node["serving"] != false || node["challenge_key"] == nil {
-		t.Errorf("the deployment node is %v, want it kept and not serving", node)
-	}
-	if !strings.Contains(out, "phone access is off, so this update deletes the public mobile service") {
-		t.Errorf("the run does not say what it removes:\n%s", out)
-	}
-
-	r.db.Set(mobilesession.EnabledPath, true)
-	mobileRunning(t, r, r.credentialsRef(), "google_service_account.mobile")
-	if out := mobileUpdate(t); r.tfvars(t)[infra.MobileServiceKey] != true || !strings.Contains(out, "deployed the mobile service") {
-		t.Errorf("the project turned it back on and this machine did not follow:\n%s", out)
+	if node, _ := r.db.Value(mobileDeploymentPath).(map[string]any); node["serving"] != true {
+		t.Errorf("the deployment node is %v, want it serving", node)
 	}
 }
 
-// The record moves while this update is in its shared apply: the service's own
-// step goes by what it says then, and creates nothing on an off or on a record it
-// cannot read.
+// leftByAnOlderRelease is a running service whose release wrote no switch, and a node
+// that says nothing of computers.
+func leftByAnOlderRelease(r *imagesRig) {
+	r.db.Set(mobilesession.EnabledPath, nil)
+	r.db.Set(mobileDeploymentPath+"/gcp_project", nil)
+}
+
+// servePublicly is the public service as Cloud Run answers for it, open to anyone.
+func servePublicly(r *imagesRig) {
+	r.run.SetServicePolicy(tf.MobileServiceName, gcpfake.Binding{Role: "roles/run.invoker", Members: []string{"allUsers"}})
+}
+
+// The switch moves while this update is in its shared apply: the service is deployed
+// whatever it says, and the switch is left as it was set.
 func TestUpdateMobileRecordMovesDuringTheRun(t *testing.T) {
-	for name, tc := range map[string]struct {
-		record any
-		says   string
-		local  bool
-	}{
-		"off":        {false, "phone access was turned off, so the mobile service was not deployed", false},
-		"unreadable": {"maybe", "its switch could not be read", true},
-	} {
+	for name, record := range map[string]any{"off": false, "not a bool": "maybe"} {
 		t.Run(name, func(t *testing.T) {
 			r := mobileRig(t)
-			r.db.Set(mobilesession.EnabledPath, true)
-			applies := r.captureApplies(t)
-			duringFirstApply(t, r, func() { r.db.Set(mobilesession.EnabledPath, tc.record) })
-
+			duringFirstApply(t, r, func() { r.db.Set(mobilesession.EnabledPath, record) })
 			out := mobileUpdate(t)
-
-			if got := r.db.Value(mobilesession.EnabledPath); got != tc.record {
-				t.Fatalf("the record is %v, want %v left alone", got, tc.record)
+			if got := r.db.Value(mobilesession.EnabledPath); got != record {
+				t.Errorf("the switch is %v, want %v left alone", got, record)
 			}
-			if !strings.Contains(out, tc.says) {
-				t.Errorf("the run does not say %q:\n%s", tc.says, out)
-			}
-			ran := capturedApplies(t, applies, "installation")
-			if len(ran) == 0 {
-				t.Fatalf("no shared apply:\n%s", out)
-			}
-			for _, doc := range ran {
-				if _, held := doc["mobile_service_held"]; doc[infra.MobileServiceKey] == true && !held {
-					t.Error("an apply created the service")
-				}
-			}
-			if got := r.tfvars(t)[infra.MobileServiceKey]; got != tc.local {
-				t.Errorf("this machine records %v, want %v", got, tc.local)
-			}
-			if r.db.Value(mobileDeploymentPath) != nil || r.db.Value(mailbox.ConsumerKeyNodePath) != nil {
-				t.Error("a node was published for a service nobody deployed")
+			if node, _ := r.db.Value(mobileDeploymentPath).(map[string]any); node["serving"] != true || !runsMobile(r.tfvars(t)) {
+				t.Errorf("the service was not deployed: %v\n%s", node, out)
 			}
 		})
-	}
-}
-
-// An off that arrives after the shared plan leaves the service up until the next
-// update, and the node goes on saying so.
-func TestUpdateMobileLateOffStaysPending(t *testing.T) {
-	r := mobileRig(t)
-	mobileUpdate(t)
-	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
-	setCredentialsMember(t, r, "image", oldCredentialsRef(convergePrev))
-	duringFirstApply(t, r, func() { r.db.Set(mobilesession.EnabledPath, false) })
-
-	out := mobileUpdate(t)
-
-	if node, _ := r.db.Value(mobileDeploymentPath).(map[string]any); node["serving"] != true {
-		t.Errorf("the node says serving %v for a service no apply removed:\n%s", node["serving"], out)
 	}
 }
 
@@ -218,19 +204,18 @@ func TestLandMobileChoiceIsTheOwnersRunAlone(t *testing.T) {
 }
 
 // An installation of 0.52.0 converges in one update: any off it held becomes the
-// switch, a public service already running stays on, and nothing else ever starts
-// one. What held the old choice is gone afterwards.
+// switch, a public service already running leaves phones on, and nothing else ever
+// turns them on. What held the old choice is gone afterwards.
 func TestUpdateMobileTakesOverAnOlderChoice(t *testing.T) {
 	yes, no := true, false
 	for name, tc := range map[string]struct {
 		tfvars, wanted, policy *bool
 		running                bool
 		want                   any
-		says                   string
 	}{
-		"the policy's published true":          {policy: &yes},
-		"typed on, never deployed":             {tfvars: &yes, policy: &yes, says: "enable_mobile_service no longer starts the mobile service: fugaro settings set mobile.enabled true"},
-		"recorded on, never deployed":          {wanted: &yes, tfvars: &yes},
+		"the policy's published true":          {policy: &yes, want: false},
+		"typed on, never deployed":             {tfvars: &yes, policy: &yes, want: false},
+		"recorded on, never deployed":          {wanted: &yes, tfvars: &yes, want: false},
 		"running":                              {tfvars: &yes, policy: &yes, running: true, want: true},
 		"running, off in the policy":           {tfvars: &yes, policy: &no, running: true, want: false},
 		"running, off in the project's record": {tfvars: &yes, wanted: &no, policy: &yes, running: true, want: false},
@@ -242,6 +227,8 @@ func TestUpdateMobileTakesOverAnOlderChoice(t *testing.T) {
 			if tc.running {
 				mobileUpdate(t)
 				mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
+				servePublicly(r)
+				leftByAnOlderRelease(r)
 			}
 			r.db.Set(mobilesession.EnabledPath, nil)
 			if tc.tfvars != nil {
@@ -265,16 +252,12 @@ func TestUpdateMobileTakesOverAnOlderChoice(t *testing.T) {
 					t.Errorf("%s still holds %v", old, got)
 				}
 			}
-			if !strings.Contains(out, tc.says) {
-				t.Errorf("the run does not say %q:\n%s", tc.says, out)
-			}
-			if on, _ := r.tfvars(t)[infra.MobileServiceKey].(bool); on != (tc.want == true) {
-				t.Errorf("this machine's tfvars say %v:\n%s", on, out)
+			if !runsMobile(r.tfvars(t)) {
+				t.Errorf("the update left no public service:\n%s", out)
 			}
 			for _, doc := range capturedApplies(t, applies, "installation") {
-				held, given := doc["mobile_service_held"].([]any)
-				if public := doc[infra.MobileServiceKey] == true && !given || slices.Contains(held, any("public")); public != (tc.want == true) {
-					t.Errorf("an apply ran with the public service %v: %v held %v", public, doc[infra.MobileServiceKey], held)
+				if tc.running && !runsMobile(doc) {
+					t.Errorf("an apply takes the running service away: %v", doc)
 				}
 			}
 		})
@@ -303,7 +286,7 @@ func TestUpdateKeepsAPhoneConnectedAcrossTheSwitchRule(t *testing.T) {
 				r := mobileRig(t)
 				mobileUpdate(t)
 				mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
-				r.db.Set(mobilesession.EnabledPath, nil)
+				leftByAnOlderRelease(r)
 				r.db.SetRules(previous)
 				r.db.Set(projectpolicy.PathRulesMarker(), 13)
 				tc.fail(t, r)
@@ -360,7 +343,7 @@ func TestUpdateWritesTheSwitchWhenTheApplyIsLeft(t *testing.T) {
 	r := mobileRig(t)
 	mobileUpdate(t)
 	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
-	r.db.Set(mobilesession.EnabledPath, nil)
+	leftByAnOlderRelease(r)
 	r.db.SetRules([]byte(`{"rules":{".read":false,".write":false}}`))
 	r.db.Set(projectpolicy.PathRulesMarker(), 13)
 	r.setPlanAt(t, "installation", planChange{"address": `module.project["` + testutil.ProjectJobNamed("standard", "github", "") + `"].google_cloud_run_v2_job.this`,
@@ -387,7 +370,7 @@ func TestUpdateWritesTheSwitchFromAMachineWithNoDatabase(t *testing.T) {
 	r := mobileRig(t)
 	mobileUpdate(t)
 	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
-	r.db.Set(mobilesession.EnabledPath, nil)
+	leftByAnOlderRelease(r)
 	r.db.SetRules([]byte(`{"rules":{".read":false,".write":false}}`))
 	r.db.Set(projectpolicy.PathRulesMarker(), 13)
 	rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Budget = nil })
@@ -449,9 +432,9 @@ func TestMobileSwitchIsReadAgainBeforeTheRules(t *testing.T) {
 	}
 }
 
-// Only the state says that a service runs. With no switch set, tfvars that claim one
-// start nothing, whoever wrote them, and the switch stays unset.
-func TestUpdateMobileTfvarsNeverOpenTheService(t *testing.T) {
+// Only the state says that a service of an older release runs. With no switch set,
+// tfvars that claim one turn no phone on, whoever wrote them.
+func TestUpdateMobileTfvarsNeverTurnPhonesOn(t *testing.T) {
 	whole := []any{"account", "database", "key", "public", "ring", "role", "service"}
 	for name, tc := range map[string]struct {
 		vars  map[string]any
@@ -479,21 +462,11 @@ func TestUpdateMobileTfvarsNeverOpenTheService(t *testing.T) {
 			if err != nil && !(tc.agent && strings.Contains(err.Error(), "left for you")) {
 				t.Fatalf("%v\n%s", err, out)
 			}
-			docs := capturedApplies(t, applies, "installation")
-			if len(docs) == 0 {
+			if len(capturedApplies(t, applies, "installation")) == 0 {
 				t.Fatalf("no shared apply:\n%s", out)
 			}
-
-			if got := r.db.Value(mobilesession.EnabledPath); got != nil {
-				t.Errorf("the update wrote the switch %v:\n%s", got, out)
-			}
-			for _, doc := range append(docs, r.tfvars(t)) {
-				if held, _ := doc["mobile_service_held"].([]any); doc[infra.MobileServiceKey] != nil || len(held) > 0 {
-					t.Errorf("a document has the service at %v, held %v:\n%s", doc[infra.MobileServiceKey], held, out)
-				}
-			}
-			if r.db.Value(mobileDeploymentPath) != nil {
-				t.Error("a deployment node was published")
+			if got := r.db.Value(mobilesession.EnabledPath); got != false {
+				t.Errorf("the switch is %v, want an explicit off:\n%s", got, out)
 			}
 		})
 	}
@@ -541,32 +514,28 @@ func TestUpdateMobileKeepsAnUnfinishedOff(t *testing.T) {
 	}
 }
 
-// A record nobody can read flips nothing, whichever way this machine leans.
-func TestUpdateMobileUnreadableRecordFlipsNothing(t *testing.T) {
-	for _, local := range []bool{true, false} {
-		for name, parts := range map[string][]string{"deployed": mobileWhole, "not deployed": nil} {
-			t.Run(name, func(t *testing.T) {
-				r := mobileRig(t)
-				recordMobileService(t, r, local)
-				mobileRunning(t, r, r.credentialsRef(), parts...)
-				r.db.Set(mobilesession.EnabledPath, "maybe")
-				applies := r.captureApplies(t)
-				out := mobileUpdate(t)
-				if !strings.Contains(out, "its switch could not be read") {
-					t.Errorf("the run does not say why:\n%s", out)
+// A switch this run cannot read leaves the service as it is, there or not there.
+func TestUpdateMobileUnreadSwitchLeavesTheService(t *testing.T) {
+	for name, parts := range map[string][]string{"deployed": mobileWhole, "not deployed": nil} {
+		t.Run(name, func(t *testing.T) {
+			r := mobileRig(t)
+			if parts != nil {
+				mobileUpdate(t)
+				servePublicly(r)
+			}
+			mobileRunning(t, r, r.credentialsRef(), parts...)
+			refuseSwitchReads(t)
+			applies := r.captureApplies(t)
+			out := mobileUpdate(t)
+			if !strings.Contains(out, "the phone-access switch could not be read") {
+				t.Errorf("the run does not say why:\n%s", out)
+			}
+			for _, doc := range capturedApplies(t, applies, "installation") {
+				if runsMobile(doc) != (parts != nil) {
+					t.Errorf("an apply moved the service: %v", doc)
 				}
-				for _, doc := range capturedApplies(t, applies, "installation") {
-					held, given := doc["mobile_service_held"].([]any)
-					whole := doc[infra.MobileServiceKey] == true && !given
-					if on := whole || slices.Contains(held, any("service")); on != (parts != nil) {
-						t.Errorf("recorded %v: an apply ran with held %v", local, held)
-					}
-				}
-				if got := r.tfvars(t)[infra.MobileServiceKey]; got != local {
-					t.Errorf("the switch moved from %v to %v", local, got)
-				}
-			})
-		}
+			}
+		})
 	}
 }
 
@@ -612,44 +581,6 @@ func TestUpdateMobileLeavesALaterReleasesService(t *testing.T) {
 		if got := doc["mobile_service_config"].(map[string]any)["image"]; got != oldCredentialsRef(later) {
 			t.Errorf("an apply ran the service at %v", got)
 		}
-	}
-}
-
-// Off takes the account's signJwt back, once.
-func TestUpdateMobileOffRevokesTheSigner(t *testing.T) {
-	for name, tc := range map[string]struct {
-		managed []string
-		want    bool
-	}{
-		"granted": {append(runIndexAddresses(), mobileSignerAddress, mobileGrantAddress), true},
-		"revoked": {append(runIndexAddresses(), mobileSignerAddress), false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := mobileRig(t)
-			r.db.Set(mobilesession.EnabledPath, false)
-			mobileRunning(t, r, r.credentialsRef(), "google_service_account.mobile")
-			r.firebaseState(t)
-			mayCreate(t, r.fbRig)
-			r.fbPlan(t, nil, nil, tc.managed)
-			r.script["plan@firebase"] = map[string]any{"exit": 2, "stdout": planJSON(t, planChange{
-				"address": mobileGrantAddress, "type": "google_service_account_iam_member",
-				"change": map[string]any{"actions": []string{"delete"}, "before": map[string]any{}, "after": nil}})}
-			r.save(t)
-			out, errOut, err := executeStdin(t, "", "update")
-			if err != nil {
-				t.Fatalf("%v\n%s%s", err, out, errOut)
-			}
-			if got := slices.Contains(r.applies(t), "firebase"); got != tc.want {
-				t.Fatalf("the Firebase root was applied = %v, want %v\n%s%s", got, tc.want, out, errOut)
-			}
-			if !tc.want {
-				return
-			}
-			vars := r.fbVars(t)
-			if vars["mobile_account"] != nil || vars["mobile_signer_held"] != true {
-				t.Errorf("mobile_account = %v, mobile_signer_held = %v: want the grant gone and the signer kept", vars["mobile_account"], vars["mobile_signer_held"])
-			}
-		})
 	}
 }
 
@@ -705,7 +636,7 @@ func TestAdoptMailboxKeyChecksIt(t *testing.T) {
 		signer  = "projects/" + initProject + "/roles/" + tf.MailboxSignerRole
 		onKey   = "key fugaro-mailbox-consumer"
 		onRing  = "key ring fugaro-mailbox"
-		off     = ": fugaro settings set mobile.enabled false"
+		off     = " and cannot be replaced: no phone or computer can sign in"
 		removal = ": remove it, then update"
 	)
 	grant := func(on, role, member string) func(*cloudMailboxKey) {
@@ -837,8 +768,8 @@ func TestAdoptMailboxKeyChecksIt(t *testing.T) {
 	}
 }
 
-// A key that is refused costs the service alone, and turning phones off, as the
-// line says, ends it.
+// A key that is refused costs the service alone, and the update says so with phones
+// off too: computers sign in with it.
 func TestUpdateGoesOnPastAWrongMailboxKey(t *testing.T) {
 	r := mobileRig(t)
 	k := soundMailboxKey()
@@ -849,15 +780,15 @@ func TestUpdateGoesOnPastAWrongMailboxKey(t *testing.T) {
 	setCredentialsMember(t, r, "image", oldCredentialsRef(convergePrev))
 
 	out := mobileUpdate(t)
-	if !strings.Contains(out, "mobile service not deployed: key fugaro-mailbox-consumer has purpose ENCRYPT_DECRYPT: ") {
+	if !strings.Contains(out, "mobile service not deployed: key fugaro-mailbox-consumer has purpose ENCRYPT_DECRYPT and cannot be replaced: ") {
 		t.Errorf("the update does not name the fault:\n%s", out)
 	}
 	if !strings.Contains(out, "credentials service updated") {
 		t.Errorf("the refusal stopped the rest of the update:\n%s", out)
 	}
 	r.db.Set(mobilesession.EnabledPath, false)
-	if out := mobileUpdate(t); strings.Contains(out, "fugaro-mailbox-consumer") {
-		t.Errorf("the update still speaks of the key with phones off:\n%s", out)
+	if out := mobileUpdate(t); !strings.Contains(out, "fugaro-mailbox-consumer") {
+		t.Errorf("the update does not name the key with phones off:\n%s", out)
 	}
 }
 

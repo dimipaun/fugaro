@@ -980,6 +980,7 @@ var liveCheckScripts = []struct {
 	{"check1702.sh", "check1702_test.sh"},
 	{"check1810.sh", "check1810_test.sh"},
 	{"check1820.sh", "check1820_test.sh"},
+	{"check1870.sh", "check1870_test.sh"},
 }
 
 // liveCheckTimeout is each shard's own deadline. The scripts are independent

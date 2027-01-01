@@ -60,6 +60,8 @@ type SelectInput struct {
 	// --gcp-project: with a joined project's own, the only way a shared config
 	// is found. Never guessed.
 	GCPProject string
+	// GCPFlag is --gcp-project alone, as the person typed it.
+	GCPFlag string
 	// Shared, when set (cloud commands), fetches project name's published
 	// config from the runs bucket of gcpProject, with an optional note. It is
 	// tried only where no local config exists. Nil is the offline commands.
@@ -132,7 +134,8 @@ func (e *MismatchError) Error() string { return e.Msg }
 // config, unless Creating; a local config of the same name wins.
 //
 // A config whose gcp_project is not the one the checkout names is refused,
-// unless --config named it.
+// unless --config named it. One a sign-in link wrote is refused to a checkout that
+// names no gcp_project (CheckLinkedCheckout).
 func Select(in SelectInput) (Selection, *Config, error) {
 	s := selector{in: in}
 	sel, c, err := s.run()
@@ -142,6 +145,11 @@ func Select(in SelectInput) (Selection, *Config, error) {
 			where = "the shared config"
 		}
 		return Selection{}, nil, &MismatchError{Config: c, Msg: fmt.Sprintf("fugaro.yaml says gcp_project %s but %s says %s: fix the wrong one, or pass --config", co.GCPProject, where, c.GCPProject)}
+	}
+	if err == nil && sel.From == "checkout" {
+		if err := CheckLinkedCheckout(in.Getenv, in.Checkout, c, in.GCPFlag); err != nil {
+			return Selection{}, nil, err
+		}
 	}
 	return sel, c, err
 }

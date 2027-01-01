@@ -48,9 +48,11 @@ Subcommands:
 - `fugaro graph` -- Print the project's dependency graph
 - `fugaro help` -- Help about any command
 - `fugaro image` -- Build and inspect a workflow's derived container image
-- `fugaro invite` -- Invite a person to the project from their phone
+- `fugaro invite` -- Invite a person to the project
 - `fugaro issue` -- Read the issues saved on this machine, the ones you reported, and file one on GitHub
 - `fugaro licence` -- Install, read and renew the installation's licence key (Subscription Edition)
+- `fugaro login` -- Sign this computer in to a project with your Google account
+- `fugaro logout` -- End this computer's sign-in to a project
 - `fugaro logs` -- Print a run's logs from Cloud Logging
 - `fugaro mailbox` -- Consume this installation's mailbox: read the phone's messages and answer them
 - `fugaro managed` -- Act on a managed project (a project created by fugaro with the coding agent's refusal removed)
@@ -3837,6 +3839,10 @@ cannot be read, doctor behaves as for an admin.
 With no local Fugaro installation configured, doctor says so and names
 fugaro setup as the fix, rather than guessing at a project.
 
+On a computer signed in with fugaro login, doctor names the project, the person
+and the role, and asks for no gcloud. Where that sign-in has ended, or there is
+none and no gcloud login either, it stops there: the fix is fugaro login.
+
 What doctor prints is a verdict and then only what to do: one line per finding
 with its command under it, the findings fugaro update puts right on one line of
 their ids, and a check's repeated findings on one counted line. --all prints
@@ -5116,11 +5122,12 @@ This command has no subcommands.
 
 ## `fugaro invite`
 
-Invite a person to the project from their phone
+Invite a person to the project
 
-Add a person to the project and print a link to send them. They open it on their
-phone, sign in as that address and accept. The link pairs one phone and lasts 7
-days. It is printed once: Fugaro keeps only a hash of it and sends no mail.
+Add a person to the project and print a link to send them. It signs in one
+computer, with `fugaro login`, and pairs one phone where phone access is on. It
+works for that address only, for 7 days. It is printed once: Fugaro keeps only a
+hash of it and sends no mail.
 
 --role is required for a person who is not on the project yet. A person who is
 keeps their role unless --role names another. The change is the one
@@ -5148,16 +5155,17 @@ Flags:
 
 Subcommands:
 
-- `fugaro invite cancel` -- Void a person's unused invitation
+- `fugaro invite cancel` -- Void a person's invitation
 - `fugaro invite ls` -- List the open invitations
 
 ## `fugaro invite cancel`
 
-Void a person's unused invitation
+Void a person's invitation
 
-Void the invitation an admin issued to a person. It also takes their role at
-project scope away if the invitation is what added them and no phone of theirs
-has ever paired. To remove a person who has paired, run `fugaro user revoke`.
+Void the invitation an admin issued to a person, or what is left of it once their
+phone or their computer has used it. It also takes their role at
+project scope away if the invitation is what added them and no phone or computer
+of theirs has ever joined. To remove a person who has, run `fugaro user revoke`.
 
 An agent session is refused: a person runs it at their own terminal.
 
@@ -5181,8 +5189,8 @@ This command has no subcommands.
 
 List the open invitations
 
-List the invitations an admin issued that nobody has used and that have not
-expired: the address, their role now, the expiry and who issued it. A link is
+List the invitations an admin issued that still admit a phone or a computer and
+have not expired: the address, their role now, the expiry and who issued it. A link is
 never shown again: invite the person again for a new one.
 
 Usage: `fugaro invite ls`
@@ -5852,6 +5860,64 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for status |
 | `--json` | bool | `false` | no | print machine-readable output |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro login`
+
+Sign this computer in to a project with your Google account
+
+Sign this computer in to a project, in your browser. It needs no gcloud and no
+Google Cloud access of your own.
+
+The first time, pass the link an admin sent you (`fugaro invite` prints it), in
+quotes. With no link it signs in to the project your config names, and proves who
+you are with your gcloud login if you have one.
+
+It also installs the Claude Code plugin, which `fugaro update` keeps up to date.
+
+The session is kept in the operating system's keychain and never in a file. It
+ends after 30 days without use, or with `fugaro logout`.
+
+An agent session is refused: a person runs it at their own terminal.
+
+Usage: `fugaro login [LINK]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for login |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro logout`
+
+End this computer's sign-in to a project
+
+End the session `fugaro login` started: remove it from the operating system's
+keychain and end it at the project's service. The project's config stays:
+`fugaro project leave` takes that away too. A gcloud login is not touched.
+
+Usage: `fugaro logout`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for logout |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -7415,7 +7481,7 @@ Pair a phone with this installation
 Show a one-time code for your own phone: scan it in the mobile app, signed
 in with the same address. Any member of the project can, with no database
 access. An admin turns phone access on first, with
-`fugaro settings set mobile.enabled true` and then `fugaro update`.
+`fugaro settings set mobile.enabled true`.
 
 --email naming your own address pairs at the terminal instead, for a mobile
 app older than this release: the operator shows a QR code, the phone scans
@@ -7489,7 +7555,8 @@ List the devices paired with this installation
 
 List the devices paired with this installation: one row per device node
 under config/admin/devices, with the uid (a key, and therefore printable),
-the name, the administered email, the role and the pairing time.
+the name, the administered email, the role and the pairing time. The
+computers signed in with `fugaro login` follow, in the same columns.
 
 It reads with roles/firebasedatabase.admin, and it prints no token, no key
 and no keychain item's value: the node holds none of them, and the item's
@@ -7550,6 +7617,10 @@ installation's own service's ability to verify a message and to forge one.
 
 The person cannot restore the project on any phone until they pair again
 with an invitation or a code. Their other paired phones keep working.
+
+It also signs out every computer of theirs and voids the invitation an admin
+sent them, so a computer needs a new `fugaro invite`. A uid or a name of a
+computer does that alone and leaves their phones paired.
 
 The member record is not deleted here. Revoking a DEVICE must not hand the
 address back to whoever signs in with it next (F34), so the record stays and
@@ -7805,7 +7876,7 @@ Subcommands:
 - `fugaro project job-shape` -- The project's job shapes: the shapes its jobs are deployed as
 - `fugaro project join` -- Work in a project from any directory, with no local config
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
-- `fugaro project leave` -- Undo a join on this machine
+- `fugaro project leave` -- Undo a join or a sign-in on this machine
 - `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
 - `fugaro project repos` -- The project's repositories: what is enrolled, and what each one is missing
@@ -8369,6 +8440,9 @@ This command has no subcommands.
 
 Work in a project from any directory, with no local config
 
+For a person with a gcloud login and access to the project; anyone else runs
+fugaro login with the link an admin sends.
+
 Save the project installed in GCP_PROJECT on this machine, so commands like
 fugaro run and fugaro watch work in it from any directory, with no local config
 and no checkout. It needs access to the project, and changes nothing in it.
@@ -8439,12 +8513,13 @@ This command has no subcommands.
 
 ## `fugaro project leave`
 
-Undo a join on this machine
+Undo a join or a sign-in on this machine
 
-Forget project NAME, joined with fugaro project join: the join, the default
-project if it is this one, its caches and its entry among the projects this
-machine sends your Google login to. Your role and stored token stay in the
-project. A project with a local config here is refused.
+Forget project NAME, joined with fugaro project join or signed in to with
+fugaro login: the sign-in, the config it wrote, which is kept as a backup, the
+join, the default project if it is this one, its caches and its entry among the
+projects this machine sends your Google login to. Your role and stored token stay
+in the project. A project set up here is refused.
 
 Usage: `fugaro project leave NAME`
 
@@ -13156,7 +13231,7 @@ Subcommands:
 - `fugaro user grant` -- Give a person a role at a scope
 - `fugaro user ls` -- List the installation's grants, and the role held in a repository
 - `fugaro user offboard` -- Take a member off the installation: their roster grants, and the secrets they stored
-- `fugaro user onboarding-instructions` -- Print the setup steps to send to a new operator or admin
+- `fugaro user onboarding-instructions` -- Print the setup steps to send to a new person
 - `fugaro user revoke` -- Take a role and scope pair away from a person
 - `fugaro user rm` -- Remove a person from the installation's operators or admins
 
@@ -13372,19 +13447,22 @@ This command has no subcommands.
 
 ## `fugaro user onboarding-instructions`
 
-Print the setup steps to send to a new operator or admin
+Print the setup steps to send to a new person
 
-Print the steps a new operator or admin follows on their own machine, ready to
-paste into a message: the installs, the Google sign-in, fugaro project join and,
-where runs use each person's own pool, their Claude token. MEMBER is an address,
-with or without user: in front.
+Print the steps a new person follows on their own machine, ready to paste into a
+message: the installs, the sign-in and, where runs use each person's own pool,
+their Claude token. MEMBER is an address, with or without user: in front.
 
-Only the message goes to stdout; notes for you go to stderr. It refuses a person
-whose role gives no cloud access, because the steps would fail for them, and says
-when fugaro update has to run first.
+A project-wide operator or viewer signs in with fugaro login where it works. The
+message then carries a new link, issued as fugaro invite does: it is shown only
+now, an earlier link of theirs stops working, and an agent's session is refused.
 
-It only reads and sends nothing, so an agent's session may run it. It needs this
-machine's own project config, as fugaro user grant does.
+Anyone else signs in with gcloud and runs fugaro project join. Nothing is written
+then. It refuses a person whose role gives no cloud access, because the steps
+would fail for them, and says when fugaro update has to run first.
+
+Only the message goes to stdout; notes for you go to stderr. It sends nothing. It
+needs this machine's own project config, as fugaro user grant does.
 
 Usage: `fugaro user onboarding-instructions MEMBER`
 

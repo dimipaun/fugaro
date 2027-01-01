@@ -29,9 +29,8 @@ import (
 // members the invitation does not write — provider and sub — are this file's.
 const (
 	// mobileMemberRoot is where the records live: under config/admin, which the
-	// deployed rules close to every client token (rules.json.tmpl), so the node
-	// is written with the database admin this service's account holds (D6) and
-	// no phone can read or edit its own record.
+	// deployed rules close to every client token but this service's own
+	// (rules.json.tmpl), so no phone can read or edit its own record.
 	mobileMemberRoot = "config/admin/members"
 
 	// mobileMemberVersion is the node's own version, the invitation's
@@ -63,6 +62,8 @@ type mobileMemberNode struct {
 type rtdbMemberStore struct {
 	db  creds.DB
 	now func() time.Time
+	// path is where one address's record lives.
+	path func(address string) (string, error)
 }
 
 // NewMobileMemberStore is the store a deployment wires into MobilePairDeps (I1):
@@ -79,7 +80,7 @@ func NewMobileMemberStore(db creds.DB, now func() time.Time) mobilesession.Membe
 	if now == nil {
 		now = time.Now
 	}
-	return rtdbMemberStore{db: db, now: now}
+	return rtdbMemberStore{db: db, now: now, path: mobileMemberPath}
 }
 
 // mobileMemberPath is the node one address's record lives at. The key is the
@@ -104,7 +105,7 @@ func mobileMemberPath(email string) (string, error) {
 // decides that an empty identity matches anything, and a store that hid the
 // difference would be answering a question its caller did not ask.
 func (s rtdbMemberStore) Member(ctx context.Context, _, email string) (mobilesession.Member, bool, error) {
-	path, err := mobileMemberPath(email)
+	path, err := s.path(email)
 	if err != nil {
 		return mobilesession.Member{}, false, err
 	}
@@ -144,7 +145,7 @@ func (s rtdbMemberStore) Record(ctx context.Context, _ string, member mobilesess
 	if member.Email == "" || member.Provider == "" || member.Sub == "" {
 		return errors.New("credsvc: a member record names an address, a provider and a subject, and this one is missing one of the three")
 	}
-	path, err := mobileMemberPath(member.Email)
+	path, err := s.path(member.Email)
 	if err != nil {
 		return err
 	}
@@ -210,7 +211,7 @@ func (s rtdbMemberStore) Record(ctx context.Context, _ string, member mobilesess
 // interfaces, and the caller that removes a member is the one that reaches
 // them.
 func (s rtdbMemberStore) Remove(ctx context.Context, _, email string) error {
-	path, err := mobileMemberPath(email)
+	path, err := s.path(email)
 	if err != nil {
 		return err
 	}

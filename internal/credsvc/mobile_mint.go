@@ -28,6 +28,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
 )
@@ -48,6 +49,17 @@ func NewDeviceMinter(account string, ts oauth2.TokenSource) (DeviceMinter, error
 		return DeviceMinter{}, err
 	}
 	return DeviceMinter{Signer: signer}, nil
+}
+
+// NewPublicServiceSession signs the public service in to the database as itself,
+// through the signer account. project is the Fugaro project its claim names. It is
+// built here for NewDeviceMinter's reason.
+func NewPublicServiceSession(cfg token.Config, account, project string, ts oauth2.TokenSource, opts ...token.IAMOption) (*token.ServiceSession, error) {
+	signer, err := token.NewIAMSigner(account, ts, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return token.NewServiceSession(cfg, signer, rules.PublicServiceUID, rules.PublicServiceClaim, project), nil
 }
 
 // DeviceMinter is C1's Minter over the device-only signer account.

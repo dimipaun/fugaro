@@ -2035,7 +2035,8 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 
 	// Before the fingerprint, so that a switch another machine moved is a
 	// document that moved.
-	if !r.mobileStep {
+	aside := r.mobileAccount || r.mobileReached
+	if !r.mobileStep && !aside {
 		if err := r.settleMobileChoice(ctx, wd, lc, false); err != nil {
 			return outs, false, err
 		}
@@ -2048,8 +2049,9 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// converged run planned with exactly these bytes, so this one has nothing
 	// to find; the outputs it was written with are what the steps after the
 	// plan read (F29), and the run says "unchanged" rather than "No changes"
-	// because it truly planned nothing.
-	if stored, ok := r.rootUnchanged(ctx, c, spec.StateBucket, wd); ok {
+	// because it truly planned nothing. What an apply aside changes is settled
+	// below this, so its inputs look unmoved.
+	if stored, ok := r.rootUnchanged(ctx, c, spec.StateBucket, wd); ok && !aside {
 		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(stored.Outputs, &raw); err != nil {
 			return outs, false, remote(fmt.Errorf("reading the cached installation outputs: %w", err))
@@ -2562,22 +2564,32 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 		// release left to its running service is written before they deploy.
 		mc := &r.mobileChoice
 		mc.running = infra.MobileServicePublic(st)
-		if mc.running && mc.settled && mc.unread == nil && mc.wanted == nil {
+		if mc.running && mc.settled && mc.unread == nil && mc.wanted == nil && !mc.everywhere {
 			on := true
 			mc.wanted, mc.publish = &on, true
-			if doc, err = infra.SetMobileServiceSwitch(doc, mc.wanted); err != nil {
-				return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
+		}
+		held := st.Addresses()
+		if mc.running {
+			// A binding somebody took away would be made again here, where a policy that
+			// refuses it fails the whole update and not the service's own step.
+			if public, err := mobileServicePublic(ctx, lc); err == nil && !public {
+				held = infra.WithoutMobilePublic(held)
 			}
 		}
 		stays, err := infra.OrchestratorRecorded(doc)
 		if err != nil {
 			return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 		}
-		if doc, r.mobileDrops, err = infra.SettleMobileService(doc, infra.MobileFacts{State: st.Addresses(), Tainted: st.Tainted(),
-			Running: infra.RunningMobileConfig(st), Prior: prior, OrchestratorStays: stays && !retiring, Undecided: r.mobileChoice.unread != nil}); err != nil {
+		if doc, r.mobileDrops, err = infra.SettleMobileService(doc, infra.MobileFacts{State: held, Tainted: st.Tainted(),
+			Running: infra.RunningMobileConfig(st), Prior: prior, Account: r.mobileAccount, OrchestratorStays: stays && !retiring}); err != nil {
 			return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
 		}
 	}
+	doc, drops, err := infra.KeepMobileDatabase(doc, st.Addresses(), r.mobileReached)
+	if err != nil {
+		return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
+	}
+	r.mobileDrops = append(r.mobileDrops, drops...)
 	if bytes.Equal(doc, found) {
 		return nil
 	}

@@ -359,32 +359,12 @@ resource "google_project_iam_member" "credentials_database" {
   depends_on = [google_project_iam_custom_role.credentials_database]
 }
 
-# ... and the SAME role, unconditioned, to the public mobile service's account
-# (mobile plan task P5; O1's go, 2026-11-18). The mobile routes read the kill
-# switches and the pairing policy and write the device nodes, all of it under
-# the same prefix this service's own writes use — so they need exactly the two
-# permissions above and nothing more, and this account is the second and last
-# member the role is bound to.
-#
-# It is created exactly when the service is and not merely when the private one
-# is (local.mobile_service_on, mobile_service.tf's local): a binding to an
-# account that no switch created would be a plan bound on a member nothing
-# makes, which IAM accepts and the apply fails on.
-#
-# It is a row of ITS OWN rather than a second member in the binding above: one
-# binding carrying two members is the same reachability, but a plan cannot say
-# which of them a widening was for, and internal/infra/tf's grant dispatch reads
-# a grant's member to know whose principal it is (isCredentialsMember beside
-# isMobileMember). Two accounts, two rows, two readings.
-#
-# It is in this file, beside the role's declaration and the private service's own
-# binding, so that the whole of the database role's reach is one screen — a
-# reader of a plan sees the one custom role and the two accounts bound to it —
-# and deploy/terraform/terraform_test.go's tree walk counts every project grant
-# whose body names either account, which is what keeps a third one from being
-# written somewhere else.
+# An earlier release bound the same role to the public mobile service's account.
+# The role bypasses the database's rules, so a break-in there could write the
+# roster. `fugaro update` keeps the binding while the revision that needs it may
+# still serve, and then removes it; nothing creates one.
 resource "google_project_iam_member" "mobile_database" {
-  count = local.mobile_on["database"] ? 1 : 0
+  count = local.mobile_on["account"] && var.mobile_database_kept ? 1 : 0
 
   project = var.credentials_service.firebase_project
   role    = "projects/${var.credentials_service.firebase_project}/roles/fugaroCredentialsDatabase"

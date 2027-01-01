@@ -92,6 +92,7 @@ func openIssueShared(ctx context.Context, agent string) (*issueShared, error) {
 	if err := requireManaged(ctx, managedCommandFrom(ctx), lc); err != nil {
 		return sh, err
 	}
+	sh.deps.Lookup = func(ctx context.Context) (string, error) { return callerOf(ctx, lc, mineCaller) }
 	sh.installation = issues.Digest(lc.BucketURL())
 	b, err := mineOpen(ctx, lc)
 	if err != nil {

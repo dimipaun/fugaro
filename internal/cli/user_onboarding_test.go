@@ -12,6 +12,8 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -252,5 +254,116 @@ func TestOnboardingRunsInAnAgentSession(t *testing.T) {
 		if rq.Method != http.MethodGet {
 			t.Errorf("Cloud Storage was written: %s %s", rq.Method, rq.Path)
 		}
+	}
+}
+
+// signInOnboardRig is an installation where people sign in with `fugaro login`,
+// run by its admin.
+func signInOnboardRig(t *testing.T, grants ...accesslib.Grant) (*pairFixture, *gcpfake.Run) {
+	t.Helper()
+	run := gcpfake.NewRun(t)
+	f := newPairFixture(t, pairMe, pairInviteEndpoint, func(cfg *string, _ *pairFixture) {
+		*cfg = strings.Replace(*cfg, "runs_bucket: unused-bucket", "runs_bucket: fugaro-runs-proj-1234", 1)
+		*cfg = strings.Replace(*cfg, "endpoints: { no_auth: true,", "endpoints: { no_auth: true, run: "+run.URL+",", 1)
+	})
+	f.pairSeedConsumerKey(t)
+	userRevokeMobileAs(t)
+	noAgentSession(t)
+	f.phonesOff()
+	run.SetServicePolicy(tf.MobileServiceName, gcpfake.Binding{Role: "roles/run.invoker", Members: []string{"allUsers"}})
+	f.pairSeedGrants(t, append(grants, pairGrant(t, pairMe, accesslib.RoleAdmin, "project"))...)
+	node := rigDerived(v3Node(nil))
+	node["model_routing"] = map[string]any{"entries": []any{map[string]any{"match": "claude-*", "chain": []any{map[string]any{"kind": "launcher-pool"}}}}}
+	f.db.Set(projectpolicy.PathShared(), node)
+	return f, run
+}
+
+func TestOnboardingWithASignInLink(t *testing.T) {
+	for role, token := range map[accesslib.Role]bool{accesslib.RoleOperator: true, accesslib.RoleViewer: false} {
+		t.Run(string(role), func(t *testing.T) {
+			f, _ := signInOnboardRig(t, pairGrant(t, onboardNew, role, "project"))
+			out, errOut, err := onboard(t, onboardNew)
+			if err != nil {
+				t.Fatal(err)
+			}
+			link := inviteLinkIn(t, out)
+			if f.inviteSlot(t, onboardNew)["nonce_hash"] != mobilesession.InviteNonceHash(link.Nonce) {
+				t.Error("the link is not the stored invitation's")
+			}
+			url, err := link.URL()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := SignInText(onboardNew, "aurora", url, pairT0.Add(mobilesession.InviteLinkLifetime), token); out != want {
+				t.Errorf("the message is\n%s\nwant\n%s", out, want)
+			}
+			if strings.Contains(out, "gcloud") || strings.Contains(out, "project join") || strings.Contains(out, "accounts add") != token {
+				t.Errorf("the wrong steps:\n%s", out)
+			}
+			if errOut != onboardProj+onboardSend {
+				t.Errorf("stderr %q", errOut)
+			}
+			if !inviteHas(t, f, "user:"+onboardNew+" ("+string(role)+") at project") {
+				t.Error("the role changed")
+			}
+			// Again is a new link, and the admin is told the old one is dead.
+			out, errOut, err = onboard(t, onboardNew)
+			if err != nil || inviteLinkIn(t, out).Nonce == link.Nonce || !strings.Contains(errOut, inviteReplacedText+"\n") || strings.Contains(errOut, mobilesession.InviteLinkBase) {
+				t.Errorf("again: %v\n%s", err, errOut)
+			}
+		})
+	}
+}
+
+func TestOnboardingIssuesNoLinkInAnAgentSession(t *testing.T) {
+	f, _ := signInOnboardRig(t, pairGrant(t, onboardNew, accesslib.RoleOperator, "project"))
+	agentSession(t)
+	out, _, err := onboard(t, onboardNew)
+	if ExitCode(err) != ExitUserError || out != "" || !strings.Contains(err.Error(), "user onboarding-instructions new@example.com") {
+		t.Errorf("out %q, err = %v, want a refusal naming the command", out, err)
+	}
+	if f.db.Value(mobilesession.InviteRoot) != nil {
+		t.Error("a refused command issued a link")
+	}
+}
+
+// An admin and a person with repositories' roles keep what they had where others
+// sign in, and where it is not known whether they can, no link is made.
+func TestOnboardingKeepsTheGcloudSteps(t *testing.T) {
+	const noCloud = "'s role gives no cloud access yet"
+	for name, tc := range map[string]struct {
+		role    accesslib.Role
+		scope   string
+		unread  bool
+		refused string
+	}{
+		"an admin":                     {accesslib.RoleAdmin, "project", false, ""},
+		"a repository's operator":      {accesslib.RoleOperator, "github/acme/app", false, noCloud},
+		"every repository's viewer":    {accesslib.RoleViewer, "all-repos", false, noCloud},
+		"an operator, sign-in unread":  {accesslib.RoleOperator, "project", true, ""},
+		"a viewer, and sign-in unread": {accesslib.RoleViewer, "project", true, "could not check whether new@example.com can use fugaro login"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, run := signInOnboardRig(t, pairGrant(t, onboardNew, tc.role, tc.scope))
+			if tc.unread {
+				run.Close()
+			}
+			out, errOut, err := onboard(t, onboardNew)
+			if f.db.Value(mobilesession.InviteRoot) != nil {
+				t.Error("a link was issued")
+			}
+			if tc.refused != "" {
+				if err == nil || out != "" || !strings.Contains(err.Error(), tc.refused) {
+					t.Errorf("out %q, err = %v, want %q", out, err, tc.refused)
+				}
+				return
+			}
+			if err != nil || out != OnboardingText(onboardNew, "aurora", "proj-1234", true, true) {
+				t.Errorf("%v\n%s", err, out)
+			}
+			if strings.Contains(errOut, "whether fugaro login works could not be read") != tc.unread {
+				t.Errorf("stderr %q", errOut)
+			}
+		})
 	}
 }

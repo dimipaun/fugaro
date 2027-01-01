@@ -30,42 +30,58 @@ func NewMobileDeviceTokens(keys KeySource, firebaseProject string, devices Mobil
 	return mobileDeviceTokens{keys: keys, project: firebaseProject, devices: devices, now: now}
 }
 
-// VerifyDevice makes the signature, audience, issuer, time and uid checks verifyRun
-// makes for a run's token. A token that fails one is ErrUnverified; any other error
-// but errMobileDeviceGone is the service's own failure.
+// firebaseTokenUID makes the signature, audience, issuer and time checks verifyRun
+// makes for a run's token and answers the uid, or "" where the two uid claims
+// disagree. why is a refusal of the token; err is the service's own failure.
+func firebaseTokenUID(ctx context.Context, keys KeySource, project string, now time.Time, idToken string) (uid, why string, err error) {
+	head, claims, err := decodeJWT(idToken)
+	if err != nil {
+		return "", "is not a JWT", nil
+	}
+	if claimString(head, "alg") != "RS256" {
+		return "", "is not signed with RS256", nil
+	}
+	key, err := keys.Key(ctx, claimString(head, "kid"))
+	if errors.Is(err, ErrUnknownKeyID) {
+		return "", "is signed with a key Google does not publish", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if verifySignature(idToken, key) != nil {
+		return "", "does not verify", nil
+	}
+	if claimString(claims, "aud") != project || claimString(claims, "iss") != firebaseIssuer(project) {
+		return "", "was issued by another Firebase project", nil
+	}
+	if exp, ok := claimInt(claims, "exp"); !ok || !now.Before(time.Unix(exp, 0)) {
+		return "", "has expired", nil
+	}
+	if iat, ok := claimInt(claims, "iat"); ok && time.Unix(iat, 0).After(now.Add(clockSkew)) {
+		return "", "is issued in the future", nil
+	}
+	uid = claimString(claims, "sub")
+	if uid != claimString(claims, "user_id") {
+		return "", "", nil
+	}
+	return uid, "", nil
+}
+
+// VerifyDevice answers the device a phone's token names. A token that fails a check
+// is ErrUnverified; any other error but errMobileDeviceGone is the service's own
+// failure.
 func (v mobileDeviceTokens) VerifyDevice(ctx context.Context, idToken string) (MobileDeviceProof, error) {
 	refuse := func(why string) (MobileDeviceProof, error) {
 		return MobileDeviceProof{}, fmt.Errorf("%w: the device token %s", ErrUnverified, why)
 	}
-	head, claims, err := decodeJWT(idToken)
-	if err != nil {
-		return refuse("is not a JWT")
-	}
-	if claimString(head, "alg") != "RS256" {
-		return refuse("is not signed with RS256")
-	}
-	key, err := v.keys.Key(ctx, claimString(head, "kid"))
-	if errors.Is(err, ErrUnknownKeyID) {
-		return refuse("is signed with a key Google does not publish")
-	}
+	uid, why, err := firebaseTokenUID(ctx, v.keys, v.project, v.now(), idToken)
 	if err != nil {
 		return MobileDeviceProof{}, err
 	}
-	if verifySignature(idToken, key) != nil {
-		return refuse("does not verify")
+	if why != "" {
+		return refuse(why)
 	}
-	if claimString(claims, "aud") != v.project || claimString(claims, "iss") != firebaseIssuer(v.project) {
-		return refuse("was issued by another Firebase project")
-	}
-	now := v.now()
-	if exp, ok := claimInt(claims, "exp"); !ok || !now.Before(time.Unix(exp, 0)) {
-		return refuse("has expired")
-	}
-	if iat, ok := claimInt(claims, "iat"); ok && time.Unix(iat, 0).After(now.Add(clockSkew)) {
-		return refuse("is issued in the future")
-	}
-	uid := claimString(claims, "sub")
-	if uid != claimString(claims, "user_id") || mobileDeviceUIDValid(uid) != nil {
+	if mobileDeviceUIDValid(uid) != nil {
 		return refuse("names no device")
 	}
 	device, found, err := v.devices.Device(ctx, uid)

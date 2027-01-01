@@ -25,6 +25,12 @@
         ]
       },
       {
+        "regex": "^/computer(/.*)?$",
+        "headers": [
+          { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://identitytoolkit.googleapis.com/v1/ https://fugaro-identity-nbpo4min6a-ul.a.run.app/assertion; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests" }
+        ]
+      },
+      {
         "source": "/.well-known/*",
         "headers": [{ "key": "Content-Type", "value": "application/json" }]
       }

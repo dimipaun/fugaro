@@ -9,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/dimipaun/fugaro/internal/googlecred"
 )
 
 // Fixtures are built at run time: no literal here is or looks like a credential.
@@ -55,7 +57,7 @@ func TestPersonProxyClientSendsIDTokenOnly(t *testing.T) {
 		if !strings.HasPrefix(c.path, "/v1/bitbucket/proxy/2.0/repositories/ws/repo/") {
 			t.Errorf("call to %s, want the proxy prefix", c.path)
 		}
-		if c.hdr.Get("Authorization") != "Bearer "+id || c.hdr.Get(personProxyIdentity) != id || c.hdr.Get(personProxyMark) != "1" {
+		if c.hdr.Get("Authorization") != "Bearer "+id || c.hdr.Get(googlecred.PersonHeader) != id || c.hdr.Get(personProxyMark) != "1" {
 			t.Errorf("call to %s carries the wrong identity headers", c.path)
 		}
 	}

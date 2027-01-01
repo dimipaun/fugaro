@@ -181,7 +181,7 @@ describe('the environment view says which side the credentials are on', () => {
     // rather than a document string" has to mean for a sentence drawn beside a
     // document's.
     expect(ENVIRONMENT_CREDENTIALS_IN_DISTRO).toContain('distribution’s own')
-    expect(ENVIRONMENT_CREDENTIALS_IN_DISTRO).toContain('gcloud auth application-default login')
+    expect(ENVIRONMENT_CREDENTIALS_IN_DISTRO).toContain('`fugaro login`, or for an admin `gcloud auth application-default login`')
     const sentence = sanitizeText(ENVIRONMENT_CREDENTIALS_IN_DISTRO, 'sentence')
     expect(sentence.ok && sentence.text).toBe(ENVIRONMENT_CREDENTIALS_IN_DISTRO)
     const held = sanitizeRefusal(ENVIRONMENT_CREDENTIALS_HELD_BY_CONSOLE)
