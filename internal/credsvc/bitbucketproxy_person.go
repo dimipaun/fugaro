@@ -45,7 +45,7 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 	orchestrator := false
 	var noClass readNoClassError
 	if errors.As(err, &noClass) {
-		// The orchestrator daemon reads one pull request and nothing else (G6a).
+		// The orchestrator daemon makes the landing reads and nothing else.
 		if o, oerr := s.cfg.Auth.VerifyOrchestrator(ctx, tok); oerr == nil {
 			caller, err, orchestrator = o, nil, true
 		} else if !errors.Is(oerr, ErrUnverifiedJob) {
@@ -90,7 +90,7 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 	if req.Kind == gitproxy.KindFetch {
 		purpose = PurposeBitbucketFetch
 	}
-	if orchestrator && req.Call != gitproxy.CallPRRead {
+	if orchestrator && !gitproxy.OrchestratorMay(req) {
 		s.refuseProxy(ctx, w, id, purpose, credential, gitproxy.ReasonCallNotAllowed)
 		return
 	}
@@ -124,7 +124,7 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 		s.refuseProxyRepository(ctx, w, id, purpose, credential, gitproxy.ReasonNotAdmitted, req.Repo, canonical)
 		return
 	}
-	person := gitproxy.Identity{ReadOnly: true, Person: true}
+	person := gitproxy.Identity{ReadOnly: true, Person: true, Orchestrator: orchestrator}
 	// A git fetch hands over the source, so it is the operators' alone, never the
 	// coordinator's: they build a catalog image's ARM half from it (#7129).
 	if req.Kind == gitproxy.KindFetch {

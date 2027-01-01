@@ -11,9 +11,10 @@ package credsvc
 // It is bitbucket.go's route with the credential changed, and the four things
 // that make that route what it are this one's too:
 //
-//   - The caller is a PERSON or the coordinator, and nobody else. The
+//   - The caller is a PERSON, the coordinator or the orchestrator, and nobody else. The
 //     coordinator is admitted as a class of its own (VerifyReadCaller) and
-//     minted CoordinatorTokenPermissions, never the person set. VerifyPersonCaller is C3.9f's
+//     minted CoordinatorTokenPermissions, never the person set; the orchestrator
+//     is too, with OrchestratorReadTokenPermissions. VerifyPersonCaller is C3.9f's
 //     mechanism against the installation's people list, and the route is
 //     answered ahead of RequestFromHTTP for the reason the verify route is:
 //     a person holds no run identity, and the shared parse refuses a call that
@@ -372,8 +373,7 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 			// In a class and failing its checks: say that, not "not a person".
 			err = cerr
 		default:
-			// The orchestrator daemon reads pull requests and CI, never the
-			// person's contents read.
+			// The orchestrator daemon reads what landing needs, by a set of its own.
 			o, oerr := s.cfg.Auth.VerifyOrchestrator(ctx, tok)
 			switch {
 			case oerr == nil:

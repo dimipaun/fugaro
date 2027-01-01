@@ -25,7 +25,7 @@ None is part of what a person approves, so none moves the approval digest.
 | `land` | a person's word: `by`, `at`, and `head_sha`, the only head it is good for | AI2 | LD6 |
 | `footprint` | the plan's globs for the task; absent is unknown, never "nothing" | the plan import | MV6, the landing gate |
 
-`step` and `move` are checked as names only. LD7 and MV0 own their vocabularies.
+`move` is one of the names in [next-move.md](next-move.md). `step` is checked as a name only; LD7 owns its vocabulary.
 
 A plan whose footprints would take its node over 24 KB is imported without them. A re-import that leaves a footprint out clears the old one; an item already launched keeps what it has.
 

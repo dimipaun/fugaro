@@ -148,10 +148,13 @@ var coordinatorTokenPermissions = map[string]string{
 }
 
 // orchestratorReadTokenPermissions is the orchestrator daemon's read set: the
-// coordinator's, plus the two that answer for CI. A set of its own, so the
-// coordinator's cannot gain them (D5445).
+// coordinator's, the two that answer for CI, and contents, which comparing
+// two commits and reading fugaro.yaml need: GitHub grants it for the whole
+// repository or not at all. A set of its own, so the coordinator's cannot gain
+// them (D5445).
 var orchestratorReadTokenPermissions = map[string]string{
 	"pull_requests": "read", "metadata": "read", "checks": "read", "statuses": "read",
+	"contents": "read",
 }
 
 // OrchestratorReadTokenPermissions is a copy of orchestratorReadTokenPermissions.
