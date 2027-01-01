@@ -16,7 +16,7 @@ import (
 // mergeHost is pull request 12 of acme/web as Bitbucket answers it. Each field
 // is what one test changes.
 type mergeHost struct {
-	state, draft, repo, branch, base, author, short, tip, queues string
+	title, state, draft, repo, branch, base, author, short, tip, queues string
 
 	userStatus, prStatus, tipStatus, queueStatus int
 
@@ -25,6 +25,7 @@ type mergeHost struct {
 	drop   bool // the connection is cut with no answer to the merge
 
 	calls  []string
+	puts   []string
 	merges int
 }
 
@@ -51,10 +52,14 @@ func (h *mergeHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(h.queueStatus, h.queues)
 	case "GET " + repo + "/pullrequests/12":
-		reply(h.prStatus, fmt.Sprintf(`{"id":12,"state":%q,"draft":%s,"author":%s,"source":{"branch":{"name":%q},"commit":{"hash":%q},"repository":%s},"destination":{"branch":{"name":%q}}}`,
-			h.state, h.draft, h.author, h.branch, h.short, h.repo, h.base))
+		reply(h.prStatus, fmt.Sprintf(`{"id":12,"title":%q,"state":%q,"draft":%s,"author":%s,"source":{"branch":{"name":%q},"commit":{"hash":%q},"repository":%s},"destination":{"branch":{"name":%q}}}`,
+			h.title, h.state, h.draft, h.author, h.branch, h.short, h.repo, h.base))
 	case "GET " + repo + "/refs/branches":
 		reply(h.tipStatus, fmt.Sprintf(`{"values":[{"name":"fugaro/x","target":{"hash":%q}}]}`, h.tip))
+	case "PUT " + repo + "/pullrequests/12":
+		b, _ := io.ReadAll(r.Body)
+		h.puts = append(h.puts, string(b))
+		reply(h.status, h.answer)
 	case "POST " + repo + "/pullrequests/12/merge":
 		h.merges++
 		if h.drop {
@@ -210,5 +215,71 @@ func TestBitbucketMergeIsNotTheProvidersMerge(t *testing.T) {
 	}
 	if len(h.calls) != 0 {
 		t.Errorf("Bitbucket saw %q", h.calls)
+	}
+}
+
+func TestBitbucketDraftRechecksHeadAndBase(t *testing.T) {
+	for name, tc := range map[string]struct {
+		title, draft string
+		want         bool
+		puts         []string
+	}{
+		"ready":                       {title: "Add search", draft: "true", puts: []string{`{"draft":false,"title":"Add search"}`}},
+		"ready, with the prefix":      {title: "[DRAFT] Add search", draft: "false", puts: []string{`{"draft":false,"title":"Add search"}`}},
+		"ready already":               {title: "Add search", draft: "false"},
+		"a draft again":               {title: "Add search", draft: "false", want: true, puts: []string{`{"draft":true,"title":"Add search"}`}},
+		"a draft already":             {title: "Add search", draft: "true", want: true},
+		"a draft already, by prefix ": {title: "[DRAFT] Add search", draft: "false", want: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, w, recorded := landable(), wanted(), 0
+			h.title, h.draft, h.answer = tc.title, tc.draft, fmt.Sprintf(`{"id":12,"title":"Add search","draft":%v}`, tc.want)
+			w.Record = func() error { recorded += 1 + len(h.puts); return nil }
+			err := h.open(t).DraftRechecked(ctx, w, tc.want)
+			if err != nil || strings.Join(h.puts, "|") != strings.Join(tc.puts, "|") || recorded != len(tc.puts) || h.merges != 0 {
+				t.Errorf("err = %v, wrote %q, recorded %d", err, h.puts, recorded)
+			}
+		})
+	}
+}
+
+func TestBitbucketDraftChangesNothingElse(t *testing.T) {
+	other := strings.Repeat("2", 40)
+	for name, tc := range map[string]struct {
+		host   func(*mergeHost)
+		want   func(*MergeWant)
+		reason string
+		puts   int
+	}{
+		"the head moved":              {host: func(h *mergeHost) { h.short, h.tip = other[:12], other }, reason: MergeHeadMoved},
+		"only the branch's tip moved": {host: func(h *mergeHost) { h.tip = other }, reason: MergeHeadMoved},
+		"the base moved":              {host: func(h *mergeHost) { h.base = "release" }, reason: MergeBaseChanged},
+		"another branch":              {host: func(h *mergeHost) { h.branch = "fugaro/y" }, reason: MergeOtherBranch},
+		"a fork":                      {host: func(h *mergeHost) { h.repo = `{"full_name":"mallory/web"}` }, reason: MergeFork},
+		"a person's pull request":     {host: func(h *mergeHost) { h.author = `{"uuid":"{person}"}` }, reason: MergeOtherAuthor},
+		"merged":                      {host: func(h *mergeHost) { h.state = "MERGED" }, reason: MergeNotOpen},
+		"an unreadable tip":           {host: func(h *mergeHost) { h.tipStatus = 403 }, reason: MergeUnread},
+		"no expected head":            {want: func(w *MergeWant) { w.Head = "" }, reason: MergeBadCall},
+		"a record that failed":        {want: func(w *MergeWant) { w.Record = func() error { return errors.New("no log") } }, reason: MergeUnrecorded},
+		"Bitbucket refuses":           {host: func(h *mergeHost) { h.status = 400 }, reason: MergeDraftRefused, puts: 1},
+		"a token that may not":        {host: func(h *mergeHost) { h.status = 403 }, reason: MergeNotPermitted, puts: 1},
+		"Bitbucket's own limit":       {host: func(h *mergeHost) { h.status = 429 }, reason: MergeRateLimited, puts: 1},
+		"still a draft after":         {host: func(h *mergeHost) { h.answer = `{"id":12,"draft":true}` }, reason: MergeUnread, puts: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, w := landable(), wanted()
+			h.draft = "true"
+			if tc.host != nil {
+				tc.host(h)
+			}
+			if tc.want != nil {
+				tc.want(&w)
+			}
+			err := h.open(t).DraftRechecked(ctx, w, false)
+			var r *MergeRefusal
+			if !errors.As(err, &r) || r.Reason != tc.reason || len(h.puts) != tc.puts || h.merges != 0 {
+				t.Errorf("err = %v, want %s; wrote %q", err, tc.reason, h.puts)
+			}
+		})
 	}
 }
