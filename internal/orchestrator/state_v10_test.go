@@ -11,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 const (
@@ -83,7 +84,7 @@ func TestStateV10RefusesBadFields(t *testing.T) {
 	for name, spoil := range map[string]func(w *orchestrator.WorkItem, it *orchestrator.Intent){
 		"landing step":    func(w *orchestrator.WorkItem, _ *orchestrator.Intent) { w.Landing.Step = "" },
 		"landing time":    func(w *orchestrator.WorkItem, _ *orchestrator.Intent) { w.Landing.At = time.Time{} },
-		"move":            func(w *orchestrator.WorkItem, _ *orchestrator.Intent) { w.LastMove.Move = "two words" },
+		"move":            func(w *orchestrator.WorkItem, _ *orchestrator.Intent) { w.LastMove.Move = "merge" },
 		"move head":       func(w *orchestrator.WorkItem, _ *orchestrator.Intent) { w.LastMove.HeadSHA = "main" },
 		"runs left":       func(w *orchestrator.WorkItem, _ *orchestrator.Intent) { *w.RunsLeft = -1 },
 		"its own piece":   func(w *orchestrator.WorkItem, _ *orchestrator.Intent) { w.SplitFrom = w.ID },
@@ -286,5 +287,12 @@ func TestStateV10ImportKeepsTheFootprint(t *testing.T) {
 	if _, err := applyAs(t, raised, orchestrator.DecisionAgent, "agent", now, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert,
 		WorkItem: &orchestrator.WorkItemOp{ID: "A", Footprint: &feet}}); !errors.Is(err, orchestrator.ErrActorNotAllowed) {
 		t.Fatalf("the decision agent widened a footprint: %v", err)
+	}
+}
+
+// A split piece becomes an item, so its limits are the item's.
+func TestV10NextMovePieceFitsAnItem(t *testing.T) {
+	if runstore.MaxMoveTitle != orchestrator.MaxTitleRunes || runstore.MaxMovePieceBrief != orchestrator.MaxBriefRunes {
+		t.Error("a split piece and a backlog item are bounded differently")
 	}
 }

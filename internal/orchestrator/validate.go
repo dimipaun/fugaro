@@ -15,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/tier"
@@ -386,7 +387,7 @@ func validateV10(w WorkItem) error {
 	if l := w.Landing; l != nil && (!idRE.MatchString(l.Step) || l.At.IsZero()) {
 		return bad("landing step")
 	}
-	if m := w.LastMove; m != nil && (!idRE.MatchString(m.Move) || m.At.IsZero() || m.HeadSHA != "" && !headRE.MatchString(m.HeadSHA)) {
+	if m := w.LastMove; m != nil && (!runstore.MoveName(m.Move).Valid() || m.At.IsZero() || m.HeadSHA != "" && !headRE.MatchString(m.HeadSHA)) {
 		return bad("last move")
 	}
 	if w.RunsLeft != nil && *w.RunsLeft < 0 {
