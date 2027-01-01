@@ -1125,7 +1125,8 @@ func (s *Service) seatChanged(ctx context.Context, e Event, sub Subscription) er
 //
 // A credit is not counted (the owner's ruling of 2027-01-01): Paddle states a
 // charge's `grand_total` after credits, so subtracting one again would revoke a
-// licence that is still paid for.
+// licence that is still paid for. A running charge that credit paid, in whole or
+// in part, keeps the licence whatever is refunded: a refund does not say what became of it.
 //
 // The money decides and not Paddle's `type`, whose `full` is one transaction's: a
 // seat added part-way through a period is a transaction of its own.
@@ -1170,6 +1171,9 @@ func (s *Service) refundedInFull(ctx context.Context, e Event) (bool, error) {
 	kept := int64(0)
 	for _, n := range charges {
 		if running(n) {
+			if credit := n.totals().Credit; credit != "" && credit != "0" {
+				return false, nil
+			}
 			kept += n.grandTotalMicros()
 		}
 	}

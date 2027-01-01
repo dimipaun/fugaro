@@ -23715,7 +23715,7 @@ the seats **still readable** and the key **still installed**, because a withdraw
 - **Seat changes and a partial refund, by hand.** The script does not drive these. On a **second** sandbox
   purchase, in another workspace, add a seat, remove a seat mid-period, then refund part of a charge: the entitlement stays
   **`active`** after each. Record the events Paddle sends: whether the removed seat's credit is an adjustment
-  or a negative line, and the `grand_total` of the charge that follows. Only refunds count as money
+  or a negative line, and the `grand_total` and `credit` of the charge that follows. Only refunds count as money
   returned, because `grand_total` is documented as already net of credits.
 - **The tick after the refund.** The installation hears about a withdrawal only from its **own** check
   (**K4.1**): the portal's record and the local store say nothing to it until then. So after the refund the

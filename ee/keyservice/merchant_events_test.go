@@ -407,9 +407,9 @@ func TestAnEventDoesNotUndoARevocation(t *testing.T) {
 	}
 }
 
-// money is one body with the amount and the billing period a case states, which
-// the canonical event has no field for.
-func (f *fixture) money(t *testing.T, e Event, amount string, starts, ends time.Time) *httptest.ResponseRecorder {
+// money is one body with the amount, the billing period and any credit a case
+// states, which the canonical event has no field for.
+func (f *fixture) money(t *testing.T, e Event, amount string, starts, ends time.Time, credit ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	e.OccurredAt = f.now
 	var body map[string]any
@@ -418,7 +418,11 @@ func (f *fixture) money(t *testing.T, e Event, amount string, starts, ends time.
 	}
 	data := body["data"].(map[string]any)
 	delete(data, "details")
-	data["totals"] = map[string]any{"total": amount}
+	totals := map[string]any{"grand_total": amount}
+	if len(credit) > 0 {
+		totals["credit"] = credit[0]
+	}
+	data["totals"] = totals
 	if e.Type == EventPurchase {
 		data["billing_period"] = map[string]any{"starts_at": starts.Format(time.RFC3339), "ends_at": ends.Format(time.RFC3339)}
 	}
@@ -512,6 +516,39 @@ func TestAProrationCreditAfterAPartialRefundKeepsTheLicence(t *testing.T) {
 		if got := f.onlyEntitlement(t).Status; got != entitlementActive {
 			t.Errorf("after %s the licence is %s, want %s", step.event.ID, got, entitlementActive)
 		}
+	}
+}
+
+// A period paid from the customer's credit balance is paid for, though the charge
+// itself states little or nothing due.
+func TestARefundKeepsAPeriodPaidByCredit(t *testing.T) {
+	const sub = "sub-acme.example"
+	for name, paid := range map[string]struct{ due, credit string }{"the whole charge": {"0", "12000"}, "part of it": {"1000", "11000"}} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.purchase("evt-1", "acme.example", 5, 30)
+			f.advance(31 * 24 * time.Hour)
+			ends := f.now.Add(30 * 24 * time.Hour)
+			charge := func(id string) Event {
+				return Event{ID: "evt-" + id, Type: EventPurchase, Subscription: sub, Transaction: "txn-" + id, Organisation: "acme.example", WorkspaceID: workspaceID, Seats: 5}
+			}
+			refund := func(id string) Event {
+				return Event{ID: "r-" + id, Type: EventRefund, Subscription: sub, Transaction: "txn-" + id}
+			}
+			for _, rec := range []*httptest.ResponseRecorder{
+				f.money(t, charge("renewal"), paid.due, f.now, ends, paid.credit),
+				f.money(t, charge("seat"), "2000", f.now, ends),
+				f.money(t, refund("seat"), "2000", time.Time{}, time.Time{}),
+				f.money(t, refund("renewal"), paid.due, time.Time{}, time.Time{}),
+			} {
+				if rec.Code != http.StatusOK {
+					t.Fatalf("a delivery was answered %d: %s", rec.Code, rec.Body)
+				}
+			}
+			if got := f.onlyEntitlement(t).Status; got != entitlementActive {
+				t.Errorf("the licence is %s, want %s", got, entitlementActive)
+			}
+		})
 	}
 }
 

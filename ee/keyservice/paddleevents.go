@@ -143,6 +143,8 @@ type paddleTransaction struct {
 type paddleTotals struct {
 	GrandTotal string `json:"grand_total"`
 	Total      string `json:"total"`
+	// Credit is what the customer's credit balance paid, already out of GrandTotal.
+	Credit string `json:"credit"`
 }
 
 // paddleItem is one line of what was sold. The quantity is the seats: the
