@@ -173,14 +173,46 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 	recorded := err == nil
 	if err := e.grantMobileSigner(ctx, outs); err != nil {
 		r.warn(oneLineCLI("the mobile service cannot sign anyone in yet: " + mobileCause(err)))
+		if db != nil {
+			if err := setDeploymentMember(ctx, db, mobileSignerUnproven, true); err != nil {
+				r.warn(oneLineCLI("that was not recorded: " + err.Error()))
+			}
+		}
 		return
 	}
 	if !recorded {
 		return
 	}
+	if err := e.mobileServes(ctx, after); err != nil {
+		r.warn(oneLineCLI("fugaro login may not work yet: " + err.Error()))
+		return
+	}
 	if err := e.publishComputerDeployment(ctx, db); err != nil {
 		r.warn(oneLineCLI("fugaro login may not work yet: " + err.Error()))
 	}
+}
+
+// mobileServes is an error unless the service's traffic is on the image vars names.
+// Terraform cannot say so: its state holds the new image of a revision that never
+// started, and its next plan is empty while the old one still serves.
+func (e *initEngine) mobileServes(ctx context.Context, vars []byte) error {
+	config, err := infra.MobileServiceConfigOf(vars)
+	if err != nil {
+		return err
+	}
+	image, deployed, why := e.liveImage(ctx, tf.MobileServiceName)
+	switch {
+	case why != "":
+		return errors.New(why)
+	case !deployed:
+		return errors.New("Cloud Run has no service " + tf.MobileServiceName)
+	}
+	// Cloud Run names a revision's image by its digest alone.
+	_, serving, _ := strings.Cut(image, "@")
+	if _, want, _ := strings.Cut(infra.MobileConfigImage(config), "@"); want == "" || serving != want {
+		return errors.New("the public service still runs its earlier image, the new one did not start")
+	}
+	return nil
 }
 
 // applyMobileService applies the installation root with after for its tfvars,
@@ -372,6 +404,7 @@ func (e *initEngine) publishComputerDeployment(ctx context.Context, db *rtdb.Cli
 		return err
 	}
 	next := maps.Clone(node)
+	delete(next, mobileSignerUnproven)
 	if err := e.computerDeployment(ctx, next); err != nil || reflect.DeepEqual(node, next) {
 		return err
 	}

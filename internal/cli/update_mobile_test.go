@@ -301,6 +301,7 @@ func mobileRig(t *testing.T) *imagesRig {
 	rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Budget.FirebaseAPIKey = fpAPIKey })
 	mobileOutputs(t, r)
 	r.db.Set(mobilesession.EnabledPath, true)
+	r.run.SetServiceImages(tf.MobileServiceName, r.credentialsRef())
 	return r
 }
 
@@ -535,6 +536,15 @@ func TestUpdateGrantsWhileNobodyCanSignIn(t *testing.T) {
 			refuseMobileApply(t, r)
 		}, "mobile service not deployed"},
 		"its signer is not granted": {func(*testing.T, *imagesRig) {}, "the mobile service cannot sign anyone in yet"},
+		"its new revision never started": {func(t *testing.T, r *imagesRig) {
+			holdSigner(t, r)
+			mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
+			r.run.SetServiceImages(tf.MobileServiceName, oldCredentialsRef(convergePrev))
+		}, "the new one did not start"},
+		"its revision cannot be read": {func(t *testing.T, r *imagesRig) {
+			holdSigner(t, r)
+			r.run.SetServiceImages(tf.MobileServiceName)
+		}, "Cloud Run has no service"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := mobileRig(t)
@@ -562,6 +572,39 @@ func TestUpdateGrantsWhileNobodyCanSignIn(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A signer's grant that is lost takes nothing from computers already signed in, and a new
+// operator gets cloud access until an update has the grant again.
+func TestUpdateGrantsWhileTheSignerIsUnproven(t *testing.T) {
+	const admin, added = "user:root@example.com", "user:new@example.com"
+	r := mobileRig(t)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(), "intake": intakeServiceOutput(), "mobile_service_account": mobileTestAccount,
+		"history_service_account": historyAccount, "history_job": nil, "launchers": []string{admin}, "operators": []string{admin},
+	})}
+	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
+	servePublicly(r)
+	signInDocument(t, r, nil)
+	r.db.Set(mobileDeploymentPath, map[string]any{"endpoint": mobileTestURL, "api_key": fpAPIKey, "serving": true, "config": "project: aurora",
+		"services": []any{credentialsServiceURL}, "signer_account": "fugaro-device-signer@" + initProject + ".iam.gserviceaccount.com"})
+	r.db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(admin, accesslib.RoleAdmin), projectGrant(added, accesslib.RoleOperator)))
+	r.save(t)
+
+	mobileUpdate(t)
+	out := mobileUpdate(t)
+	if got := members(r.tfvars(t)["launchers"]); !slices.Contains(got, added) {
+		t.Errorf("the second update grants %v, want %s too:\n%s", got, added, out)
+	}
+	if node := deploymentNode(r); node["config"] == nil || node["services"] == nil || node[mobileSignerUnproven] != true {
+		t.Errorf("the node is %v", node)
+	}
+
+	holdSigner(t, r)
+	out = mobileUpdate(t)
+	if node := deploymentNode(r); node["config"] == nil || node[mobileSignerUnproven] != nil {
+		t.Errorf("the grant is back and the node is %v\n%s", node, out)
 	}
 }
 
