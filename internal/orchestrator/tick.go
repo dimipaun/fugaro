@@ -119,6 +119,10 @@ type Tick struct {
 	// that may start all the same, and stopped is whether it may have been told to
 	// stop. Nil is a daemon with no runs bucket.
 	Fence func(ctx context.Context, repo, runID string) (stopped bool, err error)
+	// Replace is Fence for a run another is about to take the place of. It may be
+	// asked again, and answers runstore.ErrCancelled once anyone cancelled the
+	// run. Without it no task is replaced.
+	Replace func(ctx context.Context, repo, runID string) (stopped bool, err error)
 	// Notifier is where a finished run and a question for a person go, or nil
 	// for a daemon that tells nobody.
 	Notifier Notifier
@@ -2258,8 +2262,15 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				skipped = true
 				continue
 			}
+			start := func() (State, error) {
+				next, err := starter.Start(ctx, c.state, a, c.now)
+				if errors.Is(err, ErrStaleTask) {
+					return c.renew(ctx, starter, next, a, err)
+				}
+				return next, err
+			}
 			if err == nil {
-				next, err = starter.Start(ctx, c.state, a, c.now)
+				next, err = start()
 			}
 			if errors.Is(err, ErrItemClaimed) || errors.Is(err, ErrContextPin) {
 				ticket.Done(err)
@@ -2303,7 +2314,7 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 					return cerr
 				}
 				if moved {
-					next, err = starter.Start(ctx, c.state, a, c.now)
+					next, err = start()
 				}
 				if errors.Is(err, ErrTooLarge) {
 					ticket.Release()

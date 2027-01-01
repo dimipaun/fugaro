@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -102,6 +103,7 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 		spec.KnownFailures = &task.KnownFailures{FixCI: true}
 		return nil
 	}
+	o.ciUnread = true
 	co, _, _, _, _, err := launchWorkflowShape(ctx, env, spec)
 	if err != nil {
 		warnNoList(warn, "fugaro.yaml not read", err)
@@ -112,6 +114,7 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 	}
 	k := co.Workflows[spec.Workflow].KnownFailures
 	if k == nil {
+		o.ciUnread = false
 		return nil
 	}
 	if p := env.repoProvider(spec.Repo, co); p != gitprov.KindGitHub {
@@ -149,6 +152,7 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 		fmt.Fprintf(warn, "fugaro: warning: CI is red on %s but names no failing test; launching with no known failures\n", oneLineCLI(branch))
 		return nil
 	}
+	o.ciUnread = false
 	limit := config.DefaultKnownFailuresMax
 	if k.Max != nil {
 		limit = *k.Max
@@ -177,6 +181,20 @@ func knownFailuresGate(ctx context.Context, env *cloudEnv, o *runOptions, slug s
 		fmt.Fprintf(warn, "fugaro: %d tests already failing in CI; the run leaves them alone\n", len(names))
 	}
 	return nil
+}
+
+// sameKnownFailures reports whether two lists excuse the same tests; the commit
+// and the time they were read at change with every CI run.
+func sameKnownFailures(a, b *task.KnownFailures) bool {
+	read := func(k *task.KnownFailures) (bool, []string) {
+		if k == nil {
+			return false, nil
+		}
+		return k.FixCI, slices.Sorted(slices.Values(k.Tests))
+	}
+	aFix, aTests := read(a)
+	bFix, bTests := read(b)
+	return aFix == bFix && slices.Equal(aTests, bTests)
 }
 
 // usableTestName is whether task.Validate takes name. A cut or cleaned name

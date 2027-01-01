@@ -2868,13 +2868,57 @@ func (s *Store) ReadRecord(ctx context.Context) (*Record, error) {
 }
 
 // RequestCancel asks the running runner to stop and finalize. A marker already
-// there stands: replacing a RequestCancelNow one would let the run push.
+// there stands: replacing a RequestCancelNow one would let the run push. Only
+// MarkReplaced's gives way, or this cancel would leave no trace.
 func (s *Store) RequestCancel(ctx context.Context) error {
-	err := s.create(ctx, "cancel", []byte(time.Now().UTC().Format(time.RFC3339)), "text/plain")
-	if errors.Is(err, ErrExists) {
-		return nil
+	now := []byte(time.Now().UTC().Format(time.RFC3339))
+	err := s.create(ctx, "cancel", now, "text/plain")
+	if !errors.Is(err, ErrExists) {
+		return err
 	}
+	if word, _, err := s.cancelWord(ctx); err != nil || word != replacedWord {
+		return err
+	}
+	return s.PutFile(ctx, "cancel", now, "text/plain")
+}
+
+// ErrCancelled is a run whose cancel marker is not the daemon's own.
+var ErrCancelled = errors.New("it was cancelled")
+
+// replacedWord is the marker's second line when the daemon put another run in
+// this one's place. Every release refuses to start a run that has a marker,
+// whatever it says.
+const replacedWord = "replaced"
+
+// MarkReplaced keeps a run that never started from starting, for a daemon about
+// to start another in its place. It answers ErrCancelled over anyone's cancel.
+func (s *Store) MarkReplaced(ctx context.Context) error {
+	err := s.create(ctx, "cancel", []byte(time.Now().UTC().Format(time.RFC3339)+"\n"+replacedWord+"\n"), "text/plain")
+	if !errors.Is(err, ErrExists) {
+		return err
+	}
+	_, err = s.Replaced(ctx)
 	return err
+}
+
+// Replaced reports whether the run carries MarkReplaced's marker, and answers
+// ErrCancelled for any other.
+func (s *Store) Replaced(ctx context.Context) (bool, error) {
+	word, found, err := s.cancelWord(ctx)
+	if err == nil && found && word != replacedWord {
+		err = ErrCancelled
+	}
+	return err == nil && found, err
+}
+
+// cancelWord is the cancel marker's second line.
+func (s *Store) cancelWord(ctx context.Context) (word string, found bool, err error) {
+	data, err := s.ReadFile(ctx, "cancel")
+	if errors.Is(err, ErrNotFound) {
+		return "", false, nil
+	}
+	_, word, _ = strings.Cut(string(data), "\n")
+	return strings.TrimSpace(word), err == nil, err
 }
 
 // cancelNowWord is the marker's second line when the cancel was --now.
@@ -2888,15 +2932,8 @@ func (s *Store) RequestCancelNow(ctx context.Context) error {
 
 // CancelNowRequested reports whether the cancel marker is RequestCancelNow's.
 func (s *Store) CancelNowRequested(ctx context.Context) (bool, error) {
-	data, err := s.ReadFile(ctx, "cancel")
-	if errors.Is(err, ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	_, word, _ := strings.Cut(string(data), "\n")
-	return strings.TrimSpace(word) == cancelNowWord, nil
+	word, _, err := s.cancelWord(ctx)
+	return word == cancelNowWord, err
 }
 
 // CancelRequested reports whether a cancel marker exists.

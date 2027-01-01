@@ -195,6 +195,8 @@ type run struct {
 	rec        *runstore.Record
 	spec       *task.Spec
 	taskDigest string // of the task.json bytes spec was parsed from
+	// claimedTask is the task digest the claimed identity names, or "".
+	claimedTask string
 	// pluginDirs are the laid-out plugin folders of the task's pinned skill
 	// set (skills.go), passed to coding stages; nil when it pins none.
 	pluginDirs []string

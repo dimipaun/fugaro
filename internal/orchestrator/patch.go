@@ -175,7 +175,8 @@ type IntentOp struct {
 	ReleaseBump []ReleaseBump `json:"release_bump,omitempty"`
 	// Kind and Engine travel with the declaration alone (schema 10). So do Base
 	// and TaskDigest, which an open intent that names no task may also take once,
-	// before its run starts.
+	// before its run starts. With a run ID they replace the task of an open intent
+	// whose run never started.
 	Kind       IntentKind `json:"kind,omitempty"`
 	Engine     string     `json:"engine,omitempty"`
 	Base       string     `json:"base,omitempty"`
@@ -187,6 +188,16 @@ type IntentOp struct {
 func (op IntentOp) declares() bool {
 	return op.RunID != nil || op.SpecDigest != nil || op.ApprovalAt != nil || op.Context != nil || op.PublicationInputs != nil ||
 		op.PR != 0 || op.ReleaseBump != nil || op.Kind != "" || op.Engine != ""
+}
+
+// renewedBy reports whether op gives the open intent another stored task under
+// another run ID, and nothing else.
+func (it Intent) renewedBy(op IntentOp) bool {
+	if it.Outcome != "" || it.TaskDigest == "" || op.Outcome != nil || op.RunID == nil || *op.RunID == it.RunID || op.Base == "" || op.TaskDigest == "" {
+		return false
+	}
+	op.RunID = nil
+	return !op.declares()
 }
 
 // ApproveOp is a person's go for one work item. It carries the digest the
@@ -674,6 +685,15 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	for j := range s.Intents {
 		if s.Intents[j].ID != op.ID {
 			continue
+		}
+		if s.Intents[j].renewedBy(op) {
+			if w.RunID == s.Intents[j].RunID {
+				w.RunID = *op.RunID
+			}
+			// A new claim window: the new run starts now.
+			s.Intents[j].RunID, s.Intents[j].At = *op.RunID, stamp(a.Now)
+			s.Intents[j].Base, s.Intents[j].TaskDigest = op.Base, op.TaskDigest
+			return nil
 		}
 		names := op.Base != "" || op.TaskDigest != ""
 		if op.declares() || names && (op.Outcome != nil || s.Intents[j].Outcome != "" || s.Intents[j].TaskDigest != "") {

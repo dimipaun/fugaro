@@ -68,6 +68,11 @@ func (r *run) nextMove(ctx context.Context, data []byte) (error, failure.Class) 
 	if err := r.briefNamesTask(brief.Facts.PR); err != nil {
 		return err, failure.ConfigInvalid
 	}
+	// Asked before the stage: an answer nobody can sign is paid for and lost.
+	signer, err := r.nextMoveSigner()
+	if err != nil {
+		return fmt.Errorf("the judge's answer could not be signed, so it was not asked: %w", err), failure.InfraError
+	}
 	res, err, class := r.judgeStage(ctx, NextMovePrompt(brief), NextMoveSchema)
 	if err != nil {
 		return err, class
@@ -78,7 +83,7 @@ func (r *run) nextMove(ctx context.Context, data []byte) (error, failure.Class) 
 		r.rec.NextMove = &runstore.NextMove{Model: model, Unreadable: true}
 		return err, failure.ReviewUnread
 	}
-	if err := r.signNextMove(ctx, raw, brief, sha256Hex(string(data))); err != nil {
+	if err := r.signNextMove(ctx, signer, raw, brief, sha256Hex(string(data))); err != nil {
 		return fmt.Errorf("the judge's answer could not be signed, so there is none: %w", err), failure.InfraError
 	}
 	r.rec.NextMove = &runstore.NextMove{Answer: &answer, Model: model}
@@ -141,19 +146,31 @@ type nextMoveDocument struct {
 	Answer      json.RawMessage `json:"answer"`
 }
 
+// nextMoveSigner is the run's signer, or why the service would sign no answer of
+// this run: it signs only for a task that names a pull request, and the signature
+// kept also covers the task the identity names.
+func (r *run) nextMoveSigner() (ReviewSigner, error) {
+	signer, err := r.reviewSigner()
+	switch {
+	case err != nil:
+		return nil, err
+	case len(r.spec.ReviewPRs) == 0:
+		return nil, fmt.Errorf("%w: the task names no pull request", ErrReviewSignature)
+	case r.claimedTask == "":
+		return nil, fmt.Errorf("%w: this run's identity does not say which task it was launched with", ErrReviewSignature)
+	}
+	return signer, nil
+}
+
 // signNextMove writes the answer and its signature under the run's own prefix.
 // The signature stored is the one that also covers the run's task, so that it
 // also says which judge was launched; a run that can get none has no answer.
-func (r *run) signNextMove(ctx context.Context, answer []byte, b runstore.MoveBrief, briefDigest string) error {
+func (r *run) signNextMove(ctx context.Context, signer ReviewSigner, answer []byte, b runstore.MoveBrief, briefDigest string) error {
 	data, err := plainJSON(nextMoveDocument{
 		Kind: nextMoveKind, Version: runstore.MoveVersion,
 		Run: r.rec.RunID, Repository: r.d.Store.Slug(), PR: b.Facts.PR, Head: b.Facts.Head,
 		BriefDigest: briefDigest, Answer: answer,
 	})
-	if err != nil {
-		return err
-	}
-	signer, err := r.reviewSigner()
 	if err != nil {
 		return err
 	}

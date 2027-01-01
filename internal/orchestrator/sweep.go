@@ -260,19 +260,29 @@ func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, 
 
 // neverStarted reports whether no run of runID has started. One may have since
 // this cycle read it, or have no launch record; an answer that cannot be had is no.
-func (c *cycle) neverStarted(ctx context.Context, itemID, runID string) bool {
+func (c *cycle) neverStarted(ctx context.Context, w WorkItem, runID string) bool {
+	return c.mayHaveStarted(ctx, w, runID) == nil
+}
+
+// mayHaveStarted is why neverStarted says no.
+func (c *cycle) mayHaveStarted(ctx context.Context, w WorkItem, runID string) error {
 	reports, err := c.tick.Runs.Runs(ctx, []string{runID})
-	if err != nil || slices.ContainsFunc(reports, func(r RunReport) bool { return r.Started || !r.Deadline.IsZero() }) {
-		return false
+	switch {
+	case err != nil:
+		return fmt.Errorf("its run could not be read: %w", err)
+	case slices.ContainsFunc(reports, func(r RunReport) bool { return r.Started || !r.Deadline.IsZero() }):
+		return errors.New("its run started meanwhile")
+	case c.mayBeGoing(ctx, w.ID, runID):
+		return c.why[sweepKey(c.state.AgentID, w)]
 	}
-	return !c.mayBeGoing(ctx, itemID, runID)
+	return nil
 }
 
 // neverStarts is neverStarted for an attempt about to be closed: the run is also
 // kept from starting later (Tick.Fence), which stopped is about. It notes what
 // stands in the way.
 func (c *cycle) neverStarts(ctx context.Context, w WorkItem, runID string) (never, stopped bool) {
-	if !c.neverStarted(ctx, w.ID, runID) {
+	if !c.neverStarted(ctx, w, runID) {
 		return false, false
 	}
 	if c.tick.Fence == nil {

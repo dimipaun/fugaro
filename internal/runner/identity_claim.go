@@ -208,6 +208,7 @@ func (r *run) holdClaimedIdentity(custom string) error {
 		return r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run",
 			"task.json was rewritten after this run was launched, so nothing ran; start a new run (fugaro run with the same task)")
 	}
+	r.claimedTask = c.TaskDigest
 	if c.Workflow != "" && r.spec != nil && c.Workflow != r.spec.Workflow {
 		// OpenRunBucket claims before the task is read, so it holds no spec yet and
 		// this comparison waits for the claim the run makes with one.
