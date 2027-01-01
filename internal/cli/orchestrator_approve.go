@@ -124,8 +124,9 @@ func newOrchestratorUnapproveCmd() *cobra.Command {
 		Use:   "unapprove <item>...",
 		Short: "Take back the approval of items that have not started",
 		Long: "Take back the approval of items no run is going for, so the daemon starts\n" +
-			"nothing for them until they are approved again. An item that is running or in\n" +
-			"review is refused: `fugaro cancel` stops its run.\n\n" +
+			"nothing for them until they are approved again. A running item is\n" +
+			"refused: `fugaro cancel` stops its run. So is one in review:\n" +
+			"`fugaro orchestrator pause` keeps it from landing.\n\n" +
 			"--plan and --backlog name the node the items are in.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

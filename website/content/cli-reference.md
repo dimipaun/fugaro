@@ -7549,8 +7549,9 @@ This command has no subcommands.
 Take back the approval of items that have not started
 
 Take back the approval of items no run is going for, so the daemon starts
-nothing for them until they are approved again. An item that is running or in
-review is refused: `fugaro cancel` stops its run.
+nothing for them until they are approved again. A running item is
+refused: `fugaro cancel` stops its run. So is one in review:
+`fugaro orchestrator pause` keeps it from landing.
 
 --plan and --backlog name the node the items are in.
 

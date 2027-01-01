@@ -258,9 +258,11 @@ func TestUnapproveNamesWhatStopsASpentApproval(t *testing.T) {
 	at := orchestratorTestNow.Add(-2 * time.Hour)
 	spent := shardItem("wi-1", "Spent", "small")
 	spent.Phase, spent.RunID, spent.Attempts, spent.SpentApprovalAt = orchestrator.PhaseFailed, "20261107-100000-bbbb", 2, &at
+	spent.RunsLeft = new(int)
+	*spent.RunsLeft = 2
 	never := shardItem("wi-2", "Never approved", "small")
 	seed := func(path string, held bool) {
-		s := orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID,
+		s := orchestrator.State{SchemaVersion: 10, AgentID: orchestratorTestID,
 			Role: orchestrator.RoleOrchestrator, WorkItems: []orchestrator.WorkItem{spent, never}}
 		for n, run := range []string{"20261107-090000-aaaa", "20261107-100000-bbbb"} {
 			s.Intents = append(s.Intents, orchestrator.Intent{ID: orchestrator.IntentID("wi-1", n+1), RunID: run,
