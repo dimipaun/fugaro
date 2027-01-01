@@ -96,8 +96,17 @@ func (f *orchestratorFollowUpLauncher) follow(ctx context.Context, req orchestra
 		}
 		return named, followUpBusy(err)
 	}
+	info, err := l.hostPR(ctx, req.Spec.Repo, req.Spec.PR)
+	if err != nil {
+		return named, err
+	}
+	// The chain's branch is the runs' own word, and its run is whose brief a
+	// review of this pull request is held to.
+	if info.SourceBranch != l.chain.Branch {
+		return named, followUpRefused(userErr("PR #%d is on branch %s, not the one its runs recorded: continue it by hand", req.Spec.PR, oneLine(info.SourceBranch)))
+	}
 	if req.Retry {
-		if err := l.checkUntouched(ctx, slug, req); err != nil {
+		if err := l.checkUntouched(ctx, slug, req, info.HeadSHA); err != nil {
 			return named, err
 		}
 	}
@@ -137,11 +146,26 @@ func followUpAttemptErr(err error) error {
 // before the run's push. A refusal is final, so a mismatch waits it out.
 const hostLag = 5 * time.Minute
 
+// hostPR is the pull request as its host has it. What it cannot read is busy.
+func (l *orchestratorLauncher) hostPR(ctx context.Context, repo string, pr int) (gitprov.PRInfo, error) {
+	if l.pullRequest == nil {
+		return gitprov.PRInfo{}, followUpBusy(userErr("this daemon has no host to read PR #%d from", pr))
+	}
+	info, err := l.pullRequest(ctx, repo, pr)
+	switch {
+	case err != nil:
+		return info, followUpBusy(shortErr{fmt.Sprintf("PR #%d could not be read", pr), err})
+	case info.SourceBranch == "":
+		return info, followUpBusy(userErr("the host named no branch for PR #%d", pr))
+	}
+	return info, nil
+}
+
 // checkUntouched refuses a retry on a pull request that moved on: the newest run
 // that worked on it is not the item's, or its head is neither one a run pushed
 // nor the one the approval's first attempt started from. What it cannot read is
 // busy, never a launch over a person's commit.
-func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, req orchestrator.FollowUpRequest) error {
+func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, req orchestrator.FollowUpRequest, head string) error {
 	pr := req.Spec.PR
 	busy := func(format string, a ...any) error { return followUpBusy(userErr(format, a...)) }
 	for _, row := range l.chain.Runs {
@@ -176,14 +200,7 @@ func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, 
 		}
 		break
 	}
-	if l.pullRequest == nil {
-		return busy("this daemon has no host to read the head of PR #%d from", pr)
-	}
-	info, err := l.pullRequest(ctx, req.Spec.Repo, pr)
-	if err != nil {
-		return followUpBusy(shortErr{fmt.Sprintf("the head of PR #%d could not be read", pr), err})
-	}
-	head, lagging := info.HeadSHA, false
+	lagging := false
 	if head == "" {
 		return busy("the host named no head for PR #%d", pr)
 	}

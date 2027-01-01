@@ -243,6 +243,10 @@ type runOptions struct {
 	// any other a launcher adds (R13). A file over MaxReviewSpecBytes is
 	// refused with its size rather than clipped (R4).
 	specFile string
+	// reviewOf is the spec a daemon's review is already settled on, and reviewRead
+	// how the ladder's reads the stored tasks it is made of (launchSpecAsk.Read).
+	reviewOf   *task.ReviewSpec
+	reviewRead func(ctx context.Context, slug, id string) (*task.Spec, error)
 	// ownerRuled is --owner-ruled: the repository owner's answer to the
 	// findings a run on this PR left for them (OD1). A follow-up whose
 	// previous run stopped waiting on owner decisions is refused without it
@@ -3577,9 +3581,11 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 	// carries a none with the reason instead of no block at all — the review
 	// says so in its artifact, and the person reads why it judged the code
 	// alone.
-	ask := launchSpecAsk{PRs: o.pr, CodeOnly: o.codeOnly, SpecFile: o.specFile}
-	if spec.ReviewSpec, err = resolveLaunchSpec(ctx, env, slug, ask, warn); err != nil {
-		return "", nil, err
+	if spec.ReviewSpec = o.reviewOf; spec.ReviewSpec == nil {
+		ask := launchSpecAsk{PRs: o.pr, CodeOnly: o.codeOnly, SpecFile: o.specFile, Read: o.reviewRead}
+		if spec.ReviewSpec, err = resolveLaunchSpec(ctx, env, slug, ask, warn); err != nil {
+			return "", nil, err
+		}
 	}
 	if total > 0 {
 		spec.Overrides.TotalTimeout = total.String()

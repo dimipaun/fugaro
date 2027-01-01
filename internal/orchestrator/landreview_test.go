@@ -81,7 +81,7 @@ func TestLandReviewLaunchedOnce(t *testing.T) {
 	if want := []string{"prepare " + it.RunID, "start " + it.RunID}; !slices.Equal(h.jobs.steps, want) {
 		t.Errorf("the launch went %v, want %v", h.jobs.steps, want)
 	}
-	if spec := h.jobs.specs[0]; spec.Kind != orchestrator.IntentReview || spec.PR != 7 || spec.Recipe != orchestrator.RecipeReview || spec.Repo != mergeRepo {
+	if spec := h.jobs.specs[0]; spec.Kind != orchestrator.IntentReview || spec.PR != 7 || spec.Recipe != orchestrator.RecipeReview || spec.Repo != mergeRepo || spec.Reviews != landRunA {
 		t.Errorf("the review was launched as %+v", spec)
 	}
 	if it.ID != "wi-1:2" || it.PR != 7 || it.TaskDigest != v10Digest || it.Outcome != "" {
@@ -302,12 +302,15 @@ func TestLandReviewLaunchedOnceThenAPerson(t *testing.T) {
 		"it asks for changes": {orchestrator.OutcomeSucceeded, "", func(a orchestrator.ReviewAsk) (orchestrator.LandReview, error) {
 			return orchestrator.LandReview{RunID: a.RunID, HeadSHA: a.HeadSHA, Base: a.Base, Verdict: "needs-fixes"}, nil
 		}, "asks for changes"},
+		"it ships with a major issue": {orchestrator.OutcomeSucceeded, "", func(a orchestrator.ReviewAsk) (orchestrator.LandReview, error) {
+			return orchestrator.LandReview{RunID: a.RunID, HeadSHA: a.HeadSHA, Base: a.Base, Verdict: runstore.VerdictShip}, nil
+		}, "lists a blocker or major issue"},
 		"its signature is not ours": {orchestrator.OutcomeSucceeded, "", func(orchestrator.ReviewAsk) (orchestrator.LandReview, error) {
 			return orchestrator.LandReview{}, errors.New("the signature does not verify")
 		}, "the signature does not verify"},
 		"its run was halted": {orchestrator.OutcomeRefused, "its budget is spent", nil, "its budget is spent"},
 		"it names another run": {orchestrator.OutcomeSucceeded, "", func(a orchestrator.ReviewAsk) (orchestrator.LandReview, error) {
-			return orchestrator.LandReview{RunID: landRunB, HeadSHA: a.HeadSHA, Base: a.Base, Verdict: runstore.VerdictShip}, nil
+			return orchestrator.LandReview{RunID: landRunB, HeadSHA: a.HeadSHA, Base: a.Base, Verdict: runstore.VerdictShip, Clean: true}, nil
 		}, "says nothing of this commit"},
 	} {
 		h := needsReview(t, 5)

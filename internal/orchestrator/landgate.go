@@ -96,6 +96,8 @@ type LandReview struct {
 	Base    string
 	// Verdict is the artifact's own word; only runstore.VerdictShip lands.
 	Verdict string
+	// Clean is that it lists no blocker and no major issue, which a ship may.
+	Clean bool
 }
 
 // LandGate decides whether a pull request may land now (D4974, D4980), with one
@@ -163,9 +165,15 @@ func LandGate(f LandFacts) (LandVerdict, string) {
 		}
 	}
 
-	reviewed := f.Review != nil && f.Review.HeadSHA == pr.HeadSHA && f.Review.Base == pr.Base && launchedReview(f.State, item.ID, f.Review.RunID)
+	// Manual asks for a person's word and for no review, so a review that does not
+	// pass does not overrule the word (D4980).
+	said := f.Policy.Effective() == projectpolicy.LandingManual && item.Land != nil && item.Land.By != "" && item.Land.HeadSHA == pr.HeadSHA
+	reviewed := !said && f.Review != nil && f.Review.HeadSHA == pr.HeadSHA && f.Review.Base == pr.Base && launchedReview(f.State, item.ID, f.Review.RunID)
 	if reviewed && f.Review.Verdict != runstore.VerdictShip {
 		return LandNeedsPerson, "The separate review asks for changes: read it, then fix or merge the pull request by hand."
+	}
+	if reviewed && !f.Review.Clean {
+		return LandNeedsPerson, "The separate review says ship but lists a blocker or major issue: read it, then fix or merge by hand."
 	}
 	signed := false
 	switch f.Policy {
