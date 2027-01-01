@@ -22493,6 +22493,9 @@ that has to be watched rather than asserted.
   the roster as an admin: **SIGNED** is the pass. A second login that is no admin must be refused.
 - **The replies verify.** The consumer's replies verify with its own KMS consumer key (**J6**) — the
   assertion path end to end rather than a unit test's fake signer.
+- **Email sign-in on a real phone.** After the address is confirmed, **I've confirmed it** works without
+  signing in again, and the phone offers to save the password. On iOS, a screen reader announces the status,
+  in sign-in and in pairing. In the identity project's Firebase console, email enumeration protection is on.
 
 **What has to exist before it runs.** A **sandbox installation** (never `belong`, never your working one)
 brought to the previous version, upgraded with `fugaro update`, with the consumer key applied and its public
