@@ -137,7 +137,7 @@ func checkGitHubApp(ctx context.Context, lc *localcfg.Config, repo, appID string
 		return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation was not checked: no App ID or repository to check it for"}
 	}
 	notChecked := func(why string) appCheck {
-		return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation on " + repo + " was not checked: " + why + "; run `" + selfCommand() + " doctor`"}
+		return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation on " + repo + " was not checked: " + why + "; run `" + selfCommand() + " doctor " + checkGitHubAppFlag + "`"}
 	}
 	pc, err := appPersonCheck(lc)
 	if err != nil {
@@ -171,7 +171,14 @@ func checkGitHubApp(ctx context.Context, lc *localcfg.Config, repo, appID string
 	}
 	lacks := func(gaps []string, who string) (string, string) {
 		g := strings.Join(gaps, ", ")
-		return fmt.Sprintf("GitHub App %s on %s lacks %s, for %s", appID, repo, g, who),
+		line := func(repo string) string {
+			return fmt.Sprintf("GitHub App %s on %s lacks %s, for %s", appID, repo, g, who)
+		}
+		problem := line(repo)
+		if over := len(problem) - 140; over > 0 {
+			problem = line(repo[:max(0, len(repo)-over-3)] + "...")
+		}
+		return problem,
 			"to use it, add " + g + " to the App's permissions, then accept it on the installation"
 	}
 	if len(other) > 0 {

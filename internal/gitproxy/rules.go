@@ -156,9 +156,20 @@ func OrchestratorMay(req Request) bool {
 	case CallBranchList:
 		return len(req.Query) == 1 && branchByNameRE.MatchString(req.Query.Get("q"))
 	case CallSrcRead:
-		return req.Path == "fugaro.yaml" && !req.Listing && len(req.Query) == 0 && validHash(req.Rev)
+		return req.Path == "fugaro.yaml" && !req.Listing && len(req.Query) == 0 && fullHashes(req.Rev)
 	}
-	return req.Call.orchestratorOnly()
+	return req.Call.orchestratorOnly() && fullHashes(req.Rev)
+}
+
+// fullHashes reports whether rev, one commit or a pair, abbreviates none: a
+// branch can be named like a short hash.
+func fullHashes(rev string) bool {
+	for h := range strings.SplitSeq(rev, "..") {
+		if len(h) != 40 || !validHash(h) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c Call) personOnly() bool {

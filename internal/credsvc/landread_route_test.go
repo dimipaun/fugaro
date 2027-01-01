@@ -123,6 +123,28 @@ func TestLandReadRouteRefusesEveryOtherCaller(t *testing.T) {
 				s.onlyAuditLine(t)
 			})
 		}
+		t.Run(read+" for a build", func(t *testing.T) {
+			s, up, _ := buildProxySvc(t)
+			buildGrant(t, s)
+			before := len(s.auditLines(t))
+			resp, body := s.buildProxyCall(t, http.MethodGet, proxyPath(rest), nil)
+			proxyRefused(t, resp, body, http.StatusBadRequest, ErrorRequestRefused, gitproxy.ReasonCallNotAllowed)
+			if n := up.count(); n != 0 {
+				t.Errorf("the upstream saw %d calls, want none", n)
+			}
+			if n := len(s.auditLines(t)) - before; n != 1 {
+				t.Errorf("the refusal wrote %d audit lines, want one", n)
+			}
+		})
+		t.Run(read+" for a review job", func(t *testing.T) {
+			s, up, _ := proxyReviewSvc(t)
+			resp, body := s.proxyCallAs(t, http.MethodGet, proxyPath(rest), nil, s.reviewRunTokenOf(t, testBitbucketRepo, 3), s.reviewJobToken(), s.job)
+			proxyRefused(t, resp, body, http.StatusBadRequest, ErrorRequestRefused, gitproxy.ReasonCallNotAllowed)
+			if n := up.count(); n != 0 {
+				t.Errorf("the upstream saw %d calls, want none", n)
+			}
+			s.onlyAuditLine(t)
+		})
 		for caller, account := range map[string]string{"a verifier": testVerifierSA, "a launcher outside the people list": testLauncherAccount} {
 			t.Run(read+" for "+caller, func(t *testing.T) {
 				s, up, _ := proxySvc(t, func(s *svc, cfg *Config) {
@@ -146,21 +168,26 @@ func TestLandReadRouteRefusesEveryOtherCaller(t *testing.T) {
 
 func TestLandReadRouteServesNothingBesideTheRead(t *testing.T) {
 	for name, tc := range map[string]struct{ method, rest string }{
-		"another file":             {http.MethodGet, "/src/" + landBase + "/secrets.env"},
-		"a fugaro.yaml elsewhere":  {http.MethodGet, "/src/" + landBase + "/sub/fugaro.yaml"},
-		"fugaro.yaml as a listing": {http.MethodGet, "/src/" + landBase + "/fugaro.yaml/"},
-		"fugaro.yaml at a name":    {http.MethodGet, "/src/main/fugaro.yaml"},
-		"every branch":             {http.MethodGet, "/refs/branches"},
-		"another branch filter":    {http.MethodGet, "/refs/branches?q=name%7E%22a%22"},
-		"a filter with more in it": {http.MethodGet, "/refs/branches?q=name%3D%22a%22+OR+name%3D%22b%22"},
-		"one commit":               {http.MethodGet, "/commit/" + landHead},
-		"a diff by branch":         {http.MethodGet, "/diffstat/main..dev"},
-		"the whole diff":           {http.MethodGet, "/diff/" + landSpec},
-		"a diff by other rules":    {http.MethodGet, "/diffstat/" + landSpec + "?topic=false"},
-		"a status written":         {http.MethodPost, "/commit/" + landHead + "/statuses/build"},
-		"a status list by POST":    {http.MethodPost, "/commit/" + landHead + "/statuses"},
-		"a merge":                  {http.MethodPost, "/pullrequests/3/merge"},
-		"branch restrictions":      {http.MethodGet, "/branch-restrictions"},
+		"another file":                {http.MethodGet, "/src/" + landBase + "/secrets.env"},
+		"a fugaro.yaml elsewhere":     {http.MethodGet, "/src/" + landBase + "/sub/fugaro.yaml"},
+		"fugaro.yaml as a listing":    {http.MethodGet, "/src/" + landBase + "/fugaro.yaml/"},
+		"fugaro.yaml at a name":       {http.MethodGet, "/src/main/fugaro.yaml"},
+		"fugaro.yaml at a short hash": {http.MethodGet, "/src/deadbee/fugaro.yaml"},
+		"a diff by short hashes":      {http.MethodGet, "/diffstat/deadbee.." + landBase},
+		"conflicts by a short base":   {http.MethodGet, "/file-conflicts/" + landHead + "..deadbee"},
+		"checks at a short hash":      {http.MethodGet, "/commit/deadbee/statuses"},
+		"commits from a short hash":   {http.MethodGet, "/commits/deadbee"},
+		"every branch":                {http.MethodGet, "/refs/branches"},
+		"another branch filter":       {http.MethodGet, "/refs/branches?q=name%7E%22a%22"},
+		"a filter with more in it":    {http.MethodGet, "/refs/branches?q=name%3D%22a%22+OR+name%3D%22b%22"},
+		"one commit":                  {http.MethodGet, "/commit/" + landHead},
+		"a diff by branch":            {http.MethodGet, "/diffstat/main..dev"},
+		"the whole diff":              {http.MethodGet, "/diff/" + landSpec},
+		"a diff by other rules":       {http.MethodGet, "/diffstat/" + landSpec + "?topic=false"},
+		"a status written":            {http.MethodPost, "/commit/" + landHead + "/statuses/build"},
+		"a status list by POST":       {http.MethodPost, "/commit/" + landHead + "/statuses"},
+		"a merge":                     {http.MethodPost, "/pullrequests/3/merge"},
+		"branch restrictions":         {http.MethodGet, "/branch-restrictions"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, up := orchestratorProxySvc(t)
