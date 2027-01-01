@@ -75,7 +75,9 @@ func newOrchestratorPatchCmd() *cobra.Command {
 			"Nothing here asks for a confirmation, and\n" +
 			"--json, a pipe and a coding agent's session work like any other command.\n" +
 			"An item that is already running takes no approval: a work_item_approve of one\n" +
-			"refuses the patch, and a plan_approve skips it.\n\n" +
+			"refuses the patch, and a plan_approve skips it. So it is, in a coding agent's\n" +
+			"session, with one whose approval has used up its runs: only a person approves\n" +
+			"it again. Before that a session's new approval goes on with the runs left.\n\n" +
 			"An approval carries the digest of the spec it approves, which\n" +
 			"`fugaro orchestrator state --json` prints for each item: an approval whose\n" +
 			"digest is not the item's now is refused, and an edit to the spec revokes it.\n" +
@@ -114,6 +116,108 @@ type orchestratorPatchDoc struct {
 	Ops     int    `json:"ops"`
 	// SkippedRunning is the items a plan approval left out because a run is going.
 	SkippedRunning []string `json:"skipped_running,omitempty"`
+	// SkippedRunsSpent is the items it left out because only the owner may approve
+	// them again.
+	SkippedRunsSpent []string `json:"skipped_runs_spent,omitempty"`
+	// RunsLeft is, by item, what an agent session's approval left: it went on with
+	// the count the item had.
+	RunsLeft map[string]int `json:"runs_left,omitempty"`
+}
+
+// runsGoOn is what is left for each item p approved by a session that had a count
+// before, and the line that says so.
+func runsGoOn(s, next orchestrator.State, p orchestrator.Patch, by orchestrator.Class) (left map[string]int, line string) {
+	if by == orchestrator.Person {
+		return nil, ""
+	}
+	var said []string
+	for _, id := range approvedIDs(p) {
+		was, _ := s.Item(id)
+		w, ok := next.Item(id)
+		if !ok || w.Approved == nil || left[id] > 0 || was.Approved != nil && was.Approved.At.Equal(w.Approved.At) || !s.RunsGoOn(was) {
+			continue
+		}
+		if left == nil {
+			left = map[string]int{}
+		}
+		left[id] = next.RunsLeft(w)
+		said = append(said, fmt.Sprintf("%s %d", safetext.Field(id), left[id]))
+	}
+	if len(said) == 0 {
+		return nil, ""
+	}
+	return left, "runs left: " + strings.Join(said, ", ") + "\n"
+}
+
+// approvedIDs is every item p asks to approve.
+func approvedIDs(p orchestrator.Patch) (ids []string) {
+	for _, op := range p.Ops {
+		if op.Approve != nil {
+			ids = append(ids, op.Approve.ID)
+		}
+		if op.PlanApprove != nil {
+			for _, it := range op.PlanApprove.Items {
+				ids = append(ids, it.ID)
+			}
+		}
+	}
+	return ids
+}
+
+// approver is who sends p. At a person's own terminal a document that only
+// approves is the person's word, which another approval of an item whose runs are
+// used up needs; anything else is a session's. The marker is a mitigation: an
+// agent that unsets it has its person's credentials and reads as the person.
+func approver(cmd *cobra.Command, p orchestrator.Patch) orchestrator.Class {
+	if approvalOps(p) == len(p.Ops) && agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())) == "" {
+		return orchestrator.Person
+	}
+	return orchestrator.Session
+}
+
+// needOwner is the items p approves that only the owner may approve again.
+func needOwner(s orchestrator.State, p orchestrator.Patch) (ids []string) {
+	for _, id := range approvedIDs(p) {
+		if w, ok := s.Item(id); ok && s.NeedsOwner(w) && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// spentErr is the refusal of an approval only the owner may give, with the line
+// that gives it, or nil for any other error.
+func (o cloudOptions) spentErr(err error, s orchestrator.State, p orchestrator.Patch, name, node string) error {
+	var spent *orchestrator.RunsSpentError
+	if !errors.As(err, &spent) {
+		return nil
+	}
+	ids := needOwner(s, p)
+	if len(ids) == 0 {
+		// The document itself filed the item again.
+		ids = []string{spent.ID}
+	}
+	if spent.Twin != "" {
+		return userErr("nothing was written: %s has run this task, so the owner approves: %s", safetext.Field(spent.Twin), o.approveCommand(name, node, ids...))
+	}
+	return userErr("nothing was written: runs used up, so the owner approves again: %s", o.approveCommand(name, node, ids...))
+}
+
+// warnSpentNotApproved names the used-up items a session's plan approval skipped,
+// with the owner's line for them, and returns their ids.
+func (o cloudOptions) warnSpentNotApproved(cmd *cobra.Command, s orchestrator.State, p orchestrator.Patch, by orchestrator.Class, name string) []string {
+	ids := needOwner(s, p)
+	if by == orchestrator.Person || len(ids) == 0 {
+		return nil
+	}
+	node := ""
+	for _, op := range p.Ops {
+		if op.PlanApprove != nil {
+			node = op.PlanApprove.Node
+		}
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), "Warning: runs used, so not approved. The owner approves: %s\n", o.approveCommand(name, node, ids...))
+	return ids
 }
 
 // approvalOps counts the ops of p that approve something: a work item, or a
@@ -285,7 +389,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	if o.answer || o.build != nil {
 		p.BaseRev = s.Rev
 	}
-	actor := orchestrator.Actor{Class: orchestrator.Session, Now: now}
+	actor := orchestrator.Actor{Class: approver(cmd, p), Now: now}
 	approvals := approvalOps(p)
 	if approvals > 0 {
 		// An approval is recorded with the name of the person whose credentials
@@ -312,6 +416,9 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		}
 		if running := (*orchestrator.ItemRunningError)(nil); errors.As(err, &running) {
 			return userErr("%v: nothing was written", running)
+		}
+		if refused := o.spentErr(err, s, p, o.name, o.nodeName()); refused != nil {
+			return refused
 		}
 		return userErr("%v: nothing was written", err)
 	}
@@ -370,20 +477,23 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		return dbErr(lc, err, true)
 	}
 	logPersonWrite(cmd, db, id, node.Path(), s, next, p)
-	skipped := warnRunningNotApproved(cmd, s, p)
+	skipped, spent := warnRunningNotApproved(cmd, s, p), o.warnSpentNotApproved(cmd, s, p, actor.Class, o.name)
+	left, goesOn := runsGoOn(s, next, p, actor.Class)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
 			Version: orchestratorOutputVersion, Kind: "patch", ID: id,
-			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops), SkippedRunning: skipped,
+			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops), SkippedRunning: skipped, SkippedRunsSpent: spent, RunsLeft: left,
 		})
 	}
 	if o.report != nil {
 		o.report(w, &orchestratorTarget{lc: lc, id: id, node: node, db: db}, next)
+		fmt.Fprint(w, goesOn)
 		return nil
 	}
 	fmt.Fprintf(w, "wrote %d %s as a %s: orchestrator %s is at rev %d\n",
 		len(p.Ops), plural(len(p.Ops), "op", "ops"), actor.Class, safetext.Field(id), next.Rev)
+	fmt.Fprint(w, goesOn)
 	return nil
 }
 

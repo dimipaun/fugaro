@@ -62,7 +62,7 @@ func verifyDaemonReview(ctx context.Context, lc *localcfg.Config, id orchestrato
 	}
 	taskSig, err := read(runner.ReviewTaskSignName)
 	if errors.Is(err, runstore.ErrNotFound) {
-		return none, fmt.Errorf("%w: run %s does not say which task it was launched with (a run on Batch, or on a job image older than this release, does not)", runner.ErrReviewArtifact, run)
+		return none, errors.New("it does not say which task it ran: it ran on Batch, or its job image is old (run `fugaro update`)")
 	}
 	if err != nil {
 		return none, fmt.Errorf("the task signature of run %s cannot be read: %w", run, err)
@@ -82,7 +82,12 @@ func verifyDaemonReview(ctx context.Context, lc *localcfg.Config, id orchestrato
 	}
 	verifier.TaskDigest = taskDigest
 	sum := sha256.Sum256(data)
-	if err := verifier.Verify(ctx, hex.EncodeToString(sum[:]), strings.TrimSpace(string(taskSig))); err != nil {
+	err = verifier.Verify(ctx, hex.EncodeToString(sum[:]), strings.TrimSpace(string(taskSig)))
+	if errors.Is(err, runner.ErrReviewCallRefused) {
+		// It took the call above, which names no task.
+		return none, fmt.Errorf("the credentials service is older than Fugaro and cannot check its task, run `fugaro update`: %w", err)
+	}
+	if err != nil {
 		return none, fmt.Errorf("run %s is not shown to have run the task the daemon wrote: %w", run, err)
 	}
 	// The signature does not say which base the daemon expects, so a pull

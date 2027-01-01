@@ -281,7 +281,7 @@
           "description": "The revision the write landed at, one past the revision the run read: the document is a report of a write that happened, and there is no refusal here because a refusal is an error and not a document."
         },
         "actor": {
-          "description": "Which class of actor made the write. `session` is a run that landed the patch, and a session lands every op of the vocabulary but work_item_land — approving a work item or a plan's items, setting the goal and closing a decision included — because it acts for the person whose credentials it holds (D1225 as amended 2026-11-29); an approval records that person's name. `person` is a write an earlier release landed behind a typed confirmation. The two other classes are not here on purpose: nothing a caller passes makes this command the daemon or the decision agent.",
+          "description": "Which class of actor made the write. `session` is a run that landed the patch, and a session lands every op of the vocabulary but work_item_land and another approval of an item whose runs are used up — approving a work item or a plan's items, setting the goal and closing a decision included — because it acts for the person whose credentials it holds (D1225 as amended 2026-11-29); an approval records that person's name. `person` is a document that only approves, sent from a person's own terminal, or a write an earlier release landed behind a typed confirmation. The two other classes are not here on purpose: nothing a caller passes makes this command the daemon or the decision agent.",
           "enum": ["session", "person"]
         },
         "ops": {
@@ -295,6 +295,18 @@
           "minItems": 1,
           "items": { "type": "string" },
           "description": "The items a plan approval did not approve because a run of their task is going. Absent when it skipped none."
+        },
+        "skipped_runs_spent": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" },
+          "description": "The items an agent session's plan approval did not approve because their runs are used up: only a person approves them. Absent when it skipped none."
+        },
+        "runs_left": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": "integer", "minimum": 0 },
+          "description": "By item id, the runs left after an agent session approved an item that had a count: its approval goes on with it. Absent when there is none."
         }
       }
     },

@@ -59,7 +59,9 @@ func newOrchestratorApproveCmd() *cobra.Command {
 		Short: "Approve queued items, or list the ones waiting for approval",
 		Long: "Approve work items as they stand in the queue now, so the daemon may spend\n" +
 			"money on them, and print what was approved. It asks nothing. An item that is\n" +
-			"already running is refused.\n\n" +
+			"already running is refused. One whose approval has used up its runs is\n" +
+			"approved again by a person only: a coding agent's session is refused,\n" +
+			"and before that its approval goes on with the runs left.\n\n" +
 			"With no item it approves nothing: it lists the items waiting for approval,\n" +
 			"in your queue, its plans and the backlog, with the command for each.\n\n" +
 			"--dry-run prints the named items with their whole briefs and approves\n" +
@@ -138,6 +140,8 @@ func newOrchestratorUnapproveCmd() *cobra.Command {
 					switch {
 					case w.Phase == orchestrator.PhaseRunning || w.Phase == orchestrator.PhaseReview:
 						return p, userErr("%s has started (%s), so nothing was written: `fugaro cancel` stops its run", safetext.Field(w.ID), w.Phase)
+					case w.Approved == nil && w.Phase.Startable() && !s.NeedsApproval(w):
+						// A split task: its pieces hold the approval, and clearing it ends them.
 					case w.Approved == nil && orchestrator.LadderMayRun(s, w):
 						// --plan and --backlog take no hold (onlyStops).
 						stop := "`hold: true`"
@@ -199,7 +203,7 @@ func (o *orchestratorPatchOptions) namedItems(s orchestrator.State, ids []string
 	for _, id := range ids {
 		w, ok := s.Item(id)
 		if !ok {
-			return nil, userErr("no item %s here, so nothing was written: `%s` lists the waiting ones", safetext.Field(id), o.approveCommand(o.name, o.nodeName(), ""))
+			return nil, userErr("no item %s here, so nothing was written: `%s` lists the waiting ones", safetext.Field(id), o.approveCommand(o.name, o.nodeName()))
 		}
 		if w.Phase.Done() {
 			return nil, userErr("%s is %s, so nothing was written", safetext.Field(id), w.Phase)
@@ -209,13 +213,13 @@ func (o *orchestratorPatchOptions) namedItems(s orchestrator.State, ids []string
 	return items, nil
 }
 
-// approveCommand is the line that approves id in one node of an orchestrator,
-// or lists what waits when id is empty. node is a ShardName, "" for the state's.
+// approveCommand is the line that approves ids in one node of an orchestrator,
+// or lists what waits when there is none. node is a ShardName, "" for the state's.
 // It repeats the flags that selected the project: a backlog id is a date and a
 // number, so without them the line could approve another project's item.
-func (o cloudOptions) approveCommand(name, node, id string) string {
+func (o cloudOptions) approveCommand(name, node string, ids ...string) string {
 	c := "fugaro orchestrator approve"
-	if id != "" {
+	for _, id := range ids {
 		c += " " + safetext.Field(id)
 	}
 	switch node {
@@ -446,7 +450,7 @@ func (o cloudOptions) approvalHints(s orchestrator.State, name, node string) str
 		}
 	}
 	if n > maxApprovalHints {
-		return fmt.Sprintf("%d items wait for approval: %s\n", n, o.approveCommand(name, node, ""))
+		return fmt.Sprintf("%d items wait for approval: %s\n", n, o.approveCommand(name, node))
 	}
 	return b.String()
 }

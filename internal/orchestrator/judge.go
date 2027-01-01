@@ -324,7 +324,7 @@ func (c *cycle) stalledFacts(ctx context.Context, w WorkItem) (StalledFacts, Mov
 	f.Land.Now, f.Land.Running, f.Land.State, f.Land.ItemID, f.Land.Cross, f.Land.RunID = c.now, true, c.state, w.ID, c.cross, last.RunID
 
 	left := runsLeft(c.state, w)
-	now.LandingPolicy, now.CapReached, now.RunsLeft = string(policy.Effective()), &f.CapReached, &left
+	now.LandingPolicy, now.CapReached, now.RunsLeft = string(policy), &f.CapReached, &left
 	now.Strengths, now.SplitFrom, now.Footprint = f.Strengths, w.SplitFrom, w.Footprint
 	c.history(&now.Situation, w, own, f)
 	now.Class = failure.Unclassified

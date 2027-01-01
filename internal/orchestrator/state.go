@@ -276,7 +276,8 @@ type Class string
 // The four classes. A session acts for the person whose credentials it holds,
 // so it lands every op a person may — approving a work item or a plan's items,
 // setting the goal, closing a decision that waits on a person (the owner's
-// ruling of 2026-11-29, amending D1225) — but the word to land (applyLand). The daemon and the decision agent act
+// ruling of 2026-11-29, amending D1225) — but the word to land (applyLand)
+// and another approval of an item whose runs are used up (RunsSpentError). The daemon and the decision agent act
 // with nobody watching and land none of those: the daemon's cycle never
 // approves what it filed (D1226), and the decision agent proposes rather than
 // decides.
@@ -548,6 +549,10 @@ type WorkItem struct {
 	// whose count is its parent's. It is a field of its own, and not the
 	// approval's attempts, because every other reader takes only two there.
 	RunsLeft *int `json:"runs_left,omitempty"`
+	// RunsKept is what was left of the count when the approval came off, and 0 once
+	// the runs are used up: a session's approval goes on from it, and only a
+	// person's starts a new count. RunsLeft is 0 then, as nothing may start.
+	RunsKept *int `json:"runs_kept,omitempty"`
 	// SplitFrom is the item this one is a piece of.
 	SplitFrom string `json:"split_from,omitempty"`
 	// Land is a person's word to land the pull request at one head.
@@ -672,6 +677,11 @@ type Archived struct {
 	ID      string    `json:"id"`
 	Outcome string    `json:"outcome"`
 	At      time.Time `json:"at"`
+	// RunsKept is the item's own (schema 10), for one filed again under its id.
+	RunsKept *int `json:"runs_kept,omitempty"`
+	// PlanTask is the plan task that used those runs (schema 10), so that no
+	// other item of it starts a count of its own.
+	PlanTask string `json:"plan_task,omitempty"`
 }
 
 // Decision is a question the loop could not answer itself. It waits on the
@@ -855,6 +865,10 @@ func (w WorkItem) clone() WorkItem {
 		n := *w.RunsLeft
 		w.RunsLeft = &n
 	}
+	if w.RunsKept != nil {
+		n := *w.RunsKept
+		w.RunsKept = &n
+	}
 	if w.Land != nil {
 		l := *w.Land
 		w.Land = &l
@@ -1004,7 +1018,7 @@ func DecisionCalls(s State, now time.Time) Counters {
 // run the daemon took over" and "the work that was read" one question
 // (D2702).
 var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "spent_approval_by", "attempts", "note", "approved", "escalation", "adopted", "bump",
-	"landing", "last_move", "runs_left", "split_from", "land", "footprint"}
+	"landing", "last_move", "runs_left", "runs_kept", "split_from", "land", "footprint"}
 
 // SpecDigest is the digest of everything a person approves when they approve
 // a work item: every field but the bookkeeping list, hashed in declaration
@@ -1386,7 +1400,7 @@ func retainItems(s State, now time.Time) ([]WorkItem, []Archived, int) {
 		kept := make([]WorkItem, 0, len(work))
 		for _, w := range work {
 			if finished > keptTerminal && agedOut(work, s.Intents, s.Decisions, w, now) == nil && !awaitsRetry(s, w) {
-				archived = append(archived, Archived{ID: w.ID, Outcome: string(w.Phase), At: now})
+				archived = append(archived, s.archivedLine(w, string(w.Phase), now))
 				finished--
 				dropped = true
 				continue
@@ -1911,8 +1925,8 @@ func TierKnown(name string) bool { return tier.Known(tier.Tier(name)) }
 // follows it up as it does one it launched itself.
 //
 // What it writes is three ops of the two classes that own them, and the order
-// is the fence's: the declaration as a session (what a run is about is a
-// session's to write), the approval as a session acting for the person, and the
+// is the fence's: the declaration and the approval as the class that launched
+// (a person, or a session acting for one), and the
 // attempt — the phase, the run id, the count — as the daemon, which is the one
 // class applyUpsert leaves those to. Nothing here is a new rule: the item is
 // the shape adoption writes for a run already in flight (adoptedRun), the
@@ -1941,10 +1955,12 @@ type LaunchItem struct {
 	PlanTask string
 	// RunsPerTask is Actor.RunsPerTask, for the approval this launch may be.
 	RunsPerTask projectpolicy.RunsPerTask
-	// By names the person whose launch this is: the approval's By and the
-	// session the declaration and the approval are written as (D1225 as amended
-	// 2026-11-29).
+	// By names the person whose launch this is: the approval's By and the name
+	// the declaration and the approval are written under.
 	By string
+	// Class is who launched: the person, or an agent's Session, whose launch
+	// starts no new count once the item's runs are used up.
+	Class Class
 }
 
 // LaunchShard is the node a launch's item belongs in: the plan's own where the
@@ -2001,7 +2017,7 @@ func RegisterLaunch(s State, in LaunchItem, now time.Time) (State, string, error
 	if err != nil {
 		return s, "", err
 	}
-	person := Actor{Class: Session, Name: cleanLine(in.By, MaxActorNameRunes), Now: now, RunsPerTask: in.RunsPerTask}
+	person := Actor{Class: in.Class, Name: cleanLine(in.By, MaxActorNameRunes), Now: now, RunsPerTask: in.RunsPerTask}
 	w, exists := s.Item(id)
 	if !exists || w.Approved == nil {
 		// The declaration is written for a new item, and for one that stands

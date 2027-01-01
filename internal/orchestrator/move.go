@@ -376,8 +376,22 @@ func mergeQueue(dst, src State, copied map[string]bool) (next State, moved []Wor
 		}
 	}
 	for _, a := range src.Archived {
-		if !slices.ContainsFunc(next.Archived, func(o Archived) bool { return o.ID == a.ID }) {
+		// An id may have been archived twice, and its newest line holds its count.
+		if !slices.ContainsFunc(dst.Archived, func(o Archived) bool { return o.ID == a.ID && o.At.Equal(a.At) }) {
 			next.Archived = append(next.Archived, a)
+		}
+	}
+	// Whichever copy of an item stands, a session goes on with the lower count.
+	for _, q := range []State{dst, src} {
+		for _, w := range q.WorkItems {
+			i, ok := next.indexOf(w.ID)
+			if !ok || onParentsCount(w) {
+				continue
+			}
+			o := &next.WorkItems[i]
+			if n, had := countLeft(next, *o); q.keeps(w) != nil && (!had || *q.keeps(w) < n) {
+				o.RunsKept = q.keeps(w)
+			}
 		}
 	}
 	// History never keeps live work from moving.

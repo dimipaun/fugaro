@@ -71,7 +71,7 @@ func runOrchestratorHealth(cmd *cobra.Command, o *orchestratorHealthOptions) err
 	if err != nil {
 		return dbErr(t.lc, err, false)
 	}
-	snap.ApproveCommand = o.approveCommand(o.name, "", "")
+	snap.ApproveCommand = o.approveCommand(o.name, "")
 	line := watch.MergeOrchestrator(watch.View{Now: now}, t.lc.Name, &snap).Orchestrator
 	doc := orchestratorHealthDoc{Version: orchestratorOutputVersion, Kind: "health", ID: t.id, JSONOrchestrator: line.JSON()}
 	if line == nil {
