@@ -241,7 +241,7 @@ func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd 
 				r.countExtra(counts) // the stage's row says what this root would do
 				return plan, nil
 			}
-			if err := r.confirmPlanned(counts.Brief()+" "+what, "nothing was applied", plan, r.notCoveredFirebase(plan, imports)); err != nil {
+			if err := r.confirmPlanned(counts.Brief()+" "+what, "this plan was not applied", plan, r.notCoveredFirebase(plan, imports)); err != nil {
 				return plan, err
 			}
 		}
@@ -1168,9 +1168,10 @@ func (r *initRun) adoptBudgetDatabase(ctx context.Context, c *infra.Clients, t *
 		return false, initErr(err)
 	}
 	next := *lc
-	if ok, why, fix := r.budgetDatabaseFromState(ctx, c, bin, spec.StateBucket, fp, &next); fix != "" {
-		// Not through oneLineCLI, which would cut the command; both parts are clean.
-		r.declined = "no budget database was recorded: " + why + ". A project owner runs " + fix
+	if ok, why, other := r.budgetDatabaseFromState(ctx, c, bin, spec.StateBucket, fp, &next); other != "" {
+		when, move := unusedFirebaseState(other, spec.StateBucket)
+		r.warn(when + "\n  " + move)
+		r.declined = "no budget database was recorded: " + copyBudgetBlock(other)
 		return true, nil
 	} else if !ok {
 		r.declined = oneLineCLI("no budget database was recorded: " + why + "; this machine creates none over a Firebase root this installation already has, so a project owner runs " + selfCommand() + " " + r.o.doorName() + " once")

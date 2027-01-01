@@ -281,25 +281,37 @@ func TestAForeignFirebaseStateIsMovedAside(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	move := "gcloud storage mv gs://" + initStateBucket + "/" + object + " gs://" + initStateBucket + "/" + infra.StatePrefixFirebase + ".old"
-	if !strings.Contains(out, move) {
-		t.Errorf("update does not name %q on the screen:\n%s", move, out)
+	const (
+		useIt = "the budget database is in project other-fp: copy the `budget:` block from a machine whose config has it"
+		when  = "only if no machine uses project other-fp's database any more (the state cannot show it), run this, then `fugaro update`:"
+	)
+	if !strings.Contains(out, "no budget database was recorded: "+useIt) || !strings.Contains(out, when+"\n  `"+move+"`") {
+		t.Errorf("update does not name both ways, the move behind its condition:\n%s", out)
 	}
+	fixText := useIt + "; " + when + " `" + move + "`"
 	if got := r.applies(t); slices.Contains(got, "firebase") {
 		t.Errorf("the run applied over another project's state: %v", got)
 	}
 	lc := r.localConfig(t)
-	if other, fix := foreignFirebaseState(t.Context(), lc); other != "other-fp" || !strings.Contains(fix, move) {
+	if other, fix := foreignFirebaseState(t.Context(), lc); other != "other-fp" || fix != fixText {
 		t.Errorf("doctor reads project %q and the fix %q", other, fix)
 	}
-	if got := doctorPolicyChecks(t.Context(), lc, nil, doctorRoutingLayer{}); !strings.Contains(got[0].Fix, move) {
+	if got := doctorPolicyChecks(t.Context(), lc, nil, doctorRoutingLayer{}); got[0].Fix != fixText {
 		t.Errorf("the policy check: %+v", got[0])
 	}
 	c, err := newInitClients(t.Context(), lc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := doctorFirebasePeople(t.Context(), lc, c.CRM); len(got) != 1 || !strings.Contains(got[0].Fix, move) || !strings.Contains(got[0].Problem, "other-fp") {
+	if got := doctorFirebasePeople(t.Context(), lc, c.CRM); len(got) != 1 || got[0].Fix != fixText || !strings.Contains(got[0].Problem, "other-fp") {
 		t.Errorf("the people check: %+v", got)
+	}
+
+	// The same state is this installation's own where the config names its project.
+	same := *lc
+	same.GCPProject, same.Terraform.StateBucket = "other-fp", initStateBucket
+	if other, fix := foreignFirebaseState(t.Context(), &same); other != "" || fix != "" {
+		t.Errorf("an installation's own state reads as project %q's, fix %q", other, fix)
 	}
 
 	if err := bucket.WriteAll(t.Context(), infra.StatePrefixFirebase+".old", state, nil); err != nil {

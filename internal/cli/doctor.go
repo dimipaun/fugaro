@@ -2090,8 +2090,8 @@ func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, retired []stri
 		// there is no node to read, and the runs take their ceiling from the
 		// job environment, exactly as they did before this model (P3).
 		fix := "fugaro update --firebase-project " + firebaseProjectIDWord(lc.GCPProject) + " --name " + lc.Name + " adds the backend the policy is published to."
-		if other, move := foreignFirebaseState(ctx, lc); move != "" {
-			fix = "the Firebase state is project " + pluginwire.Printable(other) + "'s: a project owner runs " + move
+		if _, foreign := foreignFirebaseState(ctx, lc); foreign != "" {
+			fix = foreign
 		}
 		checks := []doctorCheck{{ID: "policy-published", Severity: "info",
 			Problem: fmt.Sprintf("project %s has no Firebase budget backend, so it cannot publish a project policy: runs take their ceiling from the job environment", lc.Name),

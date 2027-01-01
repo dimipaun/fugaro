@@ -28,7 +28,7 @@ func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 		if other, fix := foreignFirebaseState(ctx, lc); fix != "" {
 			return []doctorCheck{{ID: id, Severity: "info", unread: true,
 				Problem: "cannot tell who may read the budget database: the Firebase state is project " + pluginwire.Printable(other) + "'s",
-				Fix:     "a project owner runs " + fix}}
+				Fix:     fix}}
 		}
 		return []doctorCheck{{ID: id, Severity: "info", unread: true,
 			Problem: "cannot tell who may read the budget database: budget.rtdb_url is not set in the project's config",

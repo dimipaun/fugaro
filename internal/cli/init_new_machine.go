@@ -239,8 +239,8 @@ func roleNotes(outs infra.InstallationOutputs, door string) []string {
 // None of the four is a secret (the API key is restricted by design) and nothing
 // the outputs do not hold is written: not the mode, not the caps. ok is whether
 // the block was filled; why says why it was not, in one line ready to print, and
-// fix is set only where `fugaro update` cannot fill it either.
-func (r *initRun) budgetDatabaseFromState(ctx context.Context, c *infra.Clients, bin, stateBucket, fp string, next *localcfg.Config) (ok bool, why, fix string) {
+// other is the project the state names when it is not fp.
+func (r *initRun) budgetDatabaseFromState(ctx context.Context, c *infra.Clients, bin, stateBucket, fp string, next *localcfg.Config) (ok bool, why, other string) {
 	switch exists, err := infra.StateExists(ctx, c, stateBucket, infra.StatePrefixFirebase); {
 	case err != nil:
 		return false, "the Firebase root's state could not be listed: " + oneLineCLI(err.Error()), ""
@@ -271,7 +271,7 @@ func (r *initRun) budgetDatabaseFromState(ctx context.Context, c *infra.Clients,
 		return false, oneLineCLI(err.Error()), ""
 	}
 	if fo.FirebaseProject != fp {
-		return false, "the Firebase state is project " + pluginwire.Printable(fo.FirebaseProject) + "'s, not " + fp + "'s", foreignFirebaseStateFix(stateBucket)
+		return false, "the Firebase state is project " + pluginwire.Printable(fo.FirebaseProject) + "'s, not " + fp + "'s", fo.FirebaseProject
 	}
 	if err := infra.CheckFirebaseOutputsFor(fo, fp, next.Endpoints.NoAuth); err != nil {
 		return false, oneLineCLI(err.Error()), ""
@@ -300,11 +300,19 @@ func (r *initRun) budgetDatabaseFromState(ctx context.Context, c *infra.Clients,
 	return true, "", ""
 }
 
-// foreignFirebaseStateFix is the one way past a Firebase state that names another
-// project: no command adopts it or applies over it. The new name does not end in
-// .tfstate, which `project destroy` would refuse as a root it does not know.
-func foreignFirebaseStateFix(stateBucket string) string {
-	return fmt.Sprintf("`gcloud storage mv gs://%[1]s/%[2]s/default.tfstate gs://%[1]s/%[2]s.old`, then `fugaro update`", stateBucket, infra.StatePrefixFirebase)
+// copyBudgetBlock is what a machine with no database does where the Firebase state
+// names project other: another machine may be using that database.
+func copyBudgetBlock(other string) string {
+	return "the budget database is in project " + pluginwire.Printable(other) + ": copy the `budget:` block from a machine whose config has it"
+}
+
+// unusedFirebaseState is when the state of project other may be moved aside, and
+// the command. Moved while a machine still uses that database, the next update
+// makes a second one and the machines part. The new name does not end in .tfstate,
+// which `project destroy` would refuse as a root it does not know.
+func unusedFirebaseState(other, stateBucket string) (when, move string) {
+	return "only if no machine uses project " + pluginwire.Printable(other) + "'s database any more (the state cannot show it), run this, then `fugaro update`:",
+		fmt.Sprintf("`gcloud storage mv gs://%[1]s/%[2]s/default.tfstate gs://%[1]s/%[2]s.old`", stateBucket, infra.StatePrefixFirebase)
 }
 
 // foreignFirebaseState is the other project lc's Firebase state names and the
@@ -328,7 +336,8 @@ func foreignFirebaseState(ctx context.Context, lc *localcfg.Config) (project, fi
 	if err != nil || fo.FirebaseProject == lc.GCPProject {
 		return "", ""
 	}
-	return fo.FirebaseProject, foreignFirebaseStateFix(bucket)
+	when, move := unusedFirebaseState(fo.FirebaseProject, bucket)
+	return fo.FirebaseProject, copyBudgetBlock(fo.FirebaseProject) + "; " + when + " " + move
 }
 
 // newMachineBudget fills next's budget section from the Firebase root's outputs
@@ -336,9 +345,10 @@ func foreignFirebaseState(ctx context.Context, lc *localcfg.Config) (project, fi
 // backend without an owner's update --firebase-project. What it cannot read
 // leaves the section as it is, saying why; the config is still written.
 func (r *initRun) newMachineBudget(ctx context.Context, e *initEngine, next *localcfg.Config) {
-	ok, why, fix := r.budgetDatabaseFromState(ctx, e.c, e.bin, e.spec.StateBucket, e.lc.GCPProject, next)
-	if fix != "" {
-		fmt.Fprintf(r.w, "the budget section of the local config was left empty: %s. A project owner runs %s\n", why, fix)
+	ok, why, other := r.budgetDatabaseFromState(ctx, e.c, e.bin, e.spec.StateBucket, e.lc.GCPProject, next)
+	if other != "" {
+		// Never the move: a teammate's first update is where the database is in use.
+		fmt.Fprintf(r.w, "the budget section was left empty: %s\n", copyBudgetBlock(other))
 		return
 	}
 	if !ok {

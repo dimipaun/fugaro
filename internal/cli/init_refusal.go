@@ -110,7 +110,7 @@ const managedDeleteAdviceTerminal = "This is a managed project: deleting or repl
 // whether the project is managed could not be read at all. It keeps the fact
 // the agent's text states — this refusal names no way past it — and drops the
 // instruction to report to the owner, which the owner is.
-const managedReadFailedTerminal = "Whether this is a managed project could not be read, so this refusal names no way past it: nothing was applied — rerun once the read answers."
+const managedReadFailedTerminal = "Whether this is a managed project could not be read, so this refusal names no way past it. This plan was not applied: rerun."
 
 // refusalIsShort is whether this run's guard refusal is the block above rather
 // than Guard's own text: the standalone --repo door, a person at a real
