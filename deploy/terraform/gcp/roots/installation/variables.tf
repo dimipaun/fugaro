@@ -307,7 +307,8 @@ variable "intake" {
     # The root passes this block to the module whole (main.tf), so a member
     # added here is a member the module can read; the module's own type and
     # validation are what hold it to its shape.
-    people = optional(list(string), [])
+    people  = optional(list(string), [])
+    attempt = optional(number)
   })
   default = null
 }
@@ -340,6 +341,7 @@ variable "voice_service" {
     account_id = string
     service    = string
     image      = string
+    attempt    = optional(number)
   })
   default = null
 }
@@ -413,6 +415,7 @@ variable "credentials_service" {
     signer_account          = optional(string, "")
     roster_service_accounts = optional(list(string), [])
     implicit_admins         = optional(list(string), [])
+    attempt                 = optional(number)
   })
   # The credentials service (D146, D147): every `fugaro update` writes this
   # block (DON1, the owner's ruling of 2026-11-05), so the service is part of
@@ -492,6 +495,7 @@ variable "orchestrator" {
     rtdb_url          = string
     scheduler_job     = string
     scheduler_region  = string
+    attempt           = optional(number)
   })
   # The resident orchestrator (mobile plan tasks P5.1b and P5.1c), OFF by
   # default: null creates nothing, so an installation that has not opted in

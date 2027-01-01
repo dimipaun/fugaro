@@ -104,7 +104,7 @@ func TestCoversReadTheStoredNameOfADeletedGrant(t *testing.T) {
 }
 
 // The old half of a replace is read exactly as it is stored: with a new half the
-// managed cover admits, each stored path is still refused.
+// managed cover admits, each stored path is still refused, and the refusal says how.
 func TestManagedCoverReadsAReplacesOldHalfAsStored(t *testing.T) {
 	for typ, rc := range managedKeptFixture {
 		attr, prefix := storedName(typ)
@@ -121,7 +121,8 @@ func TestManagedCoverReadsAReplacesOldHalfAsStored(t *testing.T) {
 					t.Fatalf("a replace with short names on both halves is refused: %q", out)
 				}
 				rc.Change.Before[attr] = prefix + str(rc.Change.Before[attr])
-				if out, _ := c.NotCoveredSplit(managedPlan(rc), nil); len(out) != 1 || !strings.Contains(out[0], prefix) {
+				if out, _ := c.NotCoveredSplit(managedPlan(rc), nil); len(out) != 1 || !strings.Contains(out[0], prefix) ||
+					!strings.Contains(out[0], "apply its removal first, then add it again") {
 					t.Errorf("refusals %q, want one naming %q", out, prefix)
 				}
 			})

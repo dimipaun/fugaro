@@ -241,7 +241,8 @@ wildcards are refused (reconciliation F42 — the operator and admin roles carry
 the token signer's own role, so a domain: member would grant a whole domain the
 right to mint an operator's identity, and a grant cannot be matched against a
 caller the CLI cannot read). fugaro setup --operator/--admin remains the door
-for a whole list, group members included.
+for a whole list; a new group or service account joins an existing installation
+by --operator only.
 
 add and rm read the installation's own outputs first and refuse when they
 disagree with this machine's config: a list written here replaces the

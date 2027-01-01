@@ -547,6 +547,58 @@ func TestMobileAttemptMovesOneLabel(t *testing.T) {
 	}
 }
 
+// Each service's attempt is the same one label, and none leaves the service as an
+// earlier release made it.
+func TestAnAttemptMovesOneLabelOfEachService(t *testing.T) {
+	spec := credentialsMobileSpecOf(t)
+	image := spec.CredentialsService.Image
+	blocks := map[string]any{
+		"credentials_service": spec.CredentialsService,
+		"intake":              Intake(image),
+		"voice_service":       VoiceServiceSpec{AccountID: VoiceAccountID, Service: VoiceServiceName, Image: image},
+		OrchestratorKey:       orchestratorBlock(t, spec, spec.CredentialsService.FirebaseProject),
+	}
+	plan := func(attempt any) map[string]map[string]any {
+		t.Helper()
+		extra := map[string]any{}
+		for key, spec := range blocks {
+			var block map[string]any
+			b, err := json.Marshal(spec)
+			if err == nil {
+				err = json.Unmarshal(b, &block)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if attempt != nil {
+				block[mobileAttempt] = attempt
+			}
+			extra[key] = block
+		}
+		_, rows := installationPlanWith(t, spec, extra)
+		templates := map[string]map[string]any{}
+		for key, addr := range attemptServices {
+			templates[key] = rows[addr].After["template"].([]any)[0].(map[string]any)
+		}
+		return templates
+	}
+	firsts, agains := plan(nil), plan(1)
+	for key, role := range map[string]string{"credentials_service": "credentials", "intake": "intake", "voice_service": "voice", OrchestratorKey: "orchestrator"} {
+		first, again := firsts[key], agains[key]
+		if want := map[string]any{"fugaro": "managed", "fugaro_role": role}; !reflect.DeepEqual(first["labels"], any(want)) {
+			t.Errorf("%s: a first try has the labels %v, want %v", key, first["labels"], want)
+		}
+		if want := map[string]any{"fugaro": "managed", "fugaro_role": role, mobileAttemptLabel: "1"}; !reflect.DeepEqual(again["labels"], any(want)) {
+			t.Errorf("%s: another attempt has the labels %v, want %v", key, again["labels"], want)
+		}
+		delete(first, "labels")
+		delete(again, "labels")
+		if !reflect.DeepEqual(first, again) {
+			t.Errorf("%s: another attempt changes more of the template than its labels", key)
+		}
+	}
+}
+
 // The owners the roster names nowhere reach both services as one value, and a
 // flood of the public one stays bounded.
 func TestCredentialsMobileCarriesThePrivateServicesAdmins(t *testing.T) {

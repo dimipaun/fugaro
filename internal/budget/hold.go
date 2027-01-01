@@ -221,11 +221,11 @@ func LiftHold(ctx context.Context, db KillDB, path, by string, now time.Time) (p
 	})
 }
 
-// SetHoldUnlessHeld writes h at path unless a hold with another reason is in
-// force there. One with h's own reason is its earlier writer's, and is replaced.
-func SetHoldUnlessHeld(ctx context.Context, db KillDB, path string, h Hold, now time.Time) (set bool, err error) {
+// SetHoldUnlessHeld writes h at path unless a hold other than dead is in force
+// there. dead is one whose writer is known to be gone, nil for none.
+func SetHoldUnlessHeld(ctx context.Context, db KillDB, path string, h Hold, dead *Hold, now time.Time) (set bool, err error) {
 	_, set, err = writeHold(ctx, db, path, func(cur Hold) (Hold, bool) {
-		return h, !cur.InForce(now) || cur.Reason == h.Reason
+		return h, !cur.InForce(now) || dead != nil && cur == *dead
 	})
 	return set, err
 }
