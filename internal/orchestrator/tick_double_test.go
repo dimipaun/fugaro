@@ -65,17 +65,15 @@ func TestEventAndPollMakeOneDecision(t *testing.T) {
 	now := o6Now()
 	approved := now.Add(-time.Hour)
 
-	// The position both roads meet: wi-1's run has finished and wi-2 waits on
-	// it. The run was cancelled, so the fold leaves wi-1 cancelled and wi-2 is free
-	// to start in the same cycle that folds it. (A run that succeeded waits for its
-	// pull request, or for a person when it names none.)
+	// The position both roads meet: wi-1's run has finished and wi-2 waits for the
+	// one place it held, so wi-2 is free to start in the same cycle that folds it.
 	w1, it1 := o6OpenItem("wi-1", doubleRun, approved, now.Add(-30*time.Minute))
 	w2 := o6Item("wi-2", orchestrator.PhaseQueued, approved)
-	w2.DependsOn = []string{"wi-1"}
 	w2 = o6ApprovedBy(w2, approved)
 
 	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w1, w2}, []orchestrator.Intent{it1}), now, doubleNext)
-	h.reader.reports = []orchestrator.RunReport{{RunID: doubleRun, Started: true, Finished: true, Outcome: orchestrator.OutcomeCancelled}}
+	h.reader.reports = []orchestrator.RunReport{{RunID: doubleRun, Started: true, Finished: true, Outcome: orchestrator.OutcomeSucceeded}}
+	h.tick.Caps.MaxRunning = 1
 
 	// The wait, over the daemon's own node and the run-side nodes of the
 	// repository the state names (E1, D2708).
@@ -94,7 +92,7 @@ func TestEventAndPollMakeOneDecision(t *testing.T) {
 	// The run's end, as the registry writes it: one outcome under the day,
 	// which is the write E1 exists for.
 	outcome := budget.PathOutcome(budget.Day(now), doubleSlug, doubleRun)
-	if err := db.Patch(ctx, "", map[string]any{outcome: map[string]any{"status": "cancelled"}}); err != nil {
+	if err := db.Patch(ctx, "", map[string]any{outcome: map[string]any{"status": "succeeded"}}); err != nil {
 		t.Fatalf("writing the outcome a run leaves as it ends: %v", err)
 	}
 	select {
@@ -116,11 +114,11 @@ func TestEventAndPollMakeOneDecision(t *testing.T) {
 	}
 	after := h.rev()
 
-	// The decision, as the node carries it: the dependency is over and the
-	// dependent is running under the attempt the same cycle recorded.
+	// The decision, as the node carries it: the finished item is done and the
+	// one that waited is running under the attempt the same cycle recorded.
 	decided := h.state()
-	if w := item(t, decided, "wi-1"); w.Phase != orchestrator.PhaseCancelled {
-		t.Errorf("the cancelled run left wi-1 %s", w.Phase)
+	if w := item(t, decided, "wi-1"); w.Phase != orchestrator.PhaseDone {
+		t.Errorf("the finished run left wi-1 %s, and it left no pull request to wait on", w.Phase)
 	}
 	if w := item(t, decided, "wi-2"); w.Phase != orchestrator.PhaseRunning || w.RunID != doubleNext {
 		t.Errorf("wi-2 is %+v, and the cycle that folded its dependency started it", w)
