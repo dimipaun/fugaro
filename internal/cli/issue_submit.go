@@ -130,6 +130,12 @@ func runIssueSubmit(cmd *cobra.Command, ref string, ask bool) error {
 	// (issueForeign).
 	lc, err := mineProject(ctx)
 	if err != nil {
+		// Only a run that names no project goes on without one: any other error
+		// is a project whose names could not be read, so not scrubbed either.
+		var sel *localcfg.SelectError
+		if !errors.Is(err, errNoMineProject) && (!errors.As(err, &sel) || sel.Joined) {
+			return userErr("nothing was filed: %w", err)
+		}
 		lc = nil
 	}
 	installation := ""

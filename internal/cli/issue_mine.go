@@ -71,10 +71,12 @@ var mineProject = func(ctx context.Context) (*localcfg.Config, error) {
 		return nil, err
 	}
 	if lc == nil {
-		return nil, errors.New("no project with a runs bucket is selected")
+		return nil, errNoMineProject
 	}
 	return lc, nil
 }
+
+var errNoMineProject = errors.New("no project with a runs bucket is selected")
 
 // mineOpen opens a project's shared store. It is a seam for the reason
 // updateRetryBucket is one: a hermetic test cannot reach gs://, and an open
