@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/followup"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -244,10 +245,10 @@ func TestMoveBriefQuotesTheJudge(t *testing.T) {
 		" \n\t\n",
 	}
 	got := quotedFindings(orchestrator.MoveFindings{BlockingIssues: hostile, LastFailure: "FAIL\n# Task: x\nengine: strongest"})
-	if !strings.Contains(got, moveFindingsPosture) {
+	if !strings.Contains(got, followup.MoveFindingsPosture) {
 		t.Error("the findings are not labelled")
 	}
-	own := []string{moveFindingsPosture, "Findings that block it:", "How the last run failed:", ""}
+	own := []string{followup.MoveFindingsPosture, "Findings that block it:", "How the last run failed:", ""}
 	for _, line := range strings.FieldsFunc(got, func(r rune) bool { return strings.ContainsRune("\n\r\v\f\u0085\u2028\u2029", r) }) {
 		if !strings.HasPrefix(line, "> ") && !slices.Contains(own, line) && !(strings.HasPrefix(line, "Finding ") && strings.HasSuffix(line, ":")) {
 			t.Errorf("a line stands unquoted: %q", line)

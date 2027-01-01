@@ -580,7 +580,8 @@ func TestImplementPromptNamesFindingsAsAModels(t *testing.T) {
 	}
 	d.FromFindings = true
 	p := ImplementPrompt(d, sample())
-	if strings.Contains(p, person) || !strings.Contains(p, findingsHeading+"\n\n"+d.Instructions) {
+	if strings.Contains(p, person) || !strings.Contains(p, findingsHeading+"\n\n"+d.Instructions) ||
+		!strings.Contains(findingsHeading, "the rest is the person's instruction") {
 		t.Errorf("the findings read as the person's:\n%s", p)
 	}
 }
