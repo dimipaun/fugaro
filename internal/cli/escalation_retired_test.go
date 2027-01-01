@@ -3,9 +3,12 @@ package cli
 //fugaro:labels update,settings
 
 import (
+	"cmp"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -48,12 +51,17 @@ func TestEscalationSettingsRetiredByUpdate(t *testing.T) {
 		published string // the bucket's block, "" for none
 		teammate  string // what an older CLI published since; none is no block
 		lostBase  bool
+		block     string // the file's block, oldEscalation when empty
+		ended     []string
 	}{
 		"owner":                  {published: oldEscalation},
 		"agent session":          {published: oldEscalation, agent: true},
 		"never published":        {},
 		"changed by a teammate":  {published: oldEscalation, teammate: strings.Replace(oldEscalation, "40", "55", 1)},
 		"dropped by a teammate":  {published: oldEscalation, teammate: "none"},
+		"no limit set":           {published: oldEscalation, block: "escalation:\n  enabled: true\n  ready_drafts: true\n  cost_ceiling:\n", ended: []string{}},
+		"a cost ceiling":         {published: oldEscalation, block: "escalation:\n  cost_ceiling: 40\n", ended: []string{costCeilingLine}},
+		"no readied drafts":      {published: oldEscalation, block: "escalation: {ready_drafts: false}\n", ended: []string{readyDraftsLine}},
 		"the merge base is gone": {published: oldEscalation, lostBase: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -81,9 +89,10 @@ func TestEscalationSettingsRetiredByUpdate(t *testing.T) {
 			if gen != "" {
 				setProjectGen(t, p.cfg, gen)
 			}
-			if err := os.WriteFile(p.cfg, []byte(readFileString(t, p.cfg)+oldEscalation), 0o600); err != nil {
+			if err := os.WriteFile(p.cfg, []byte(readFileString(t, p.cfg)+cmp.Or(tc.block, oldEscalation)), 0o600); err != nil {
 				t.Fatal(err)
 			}
+			before := readFileString(t, p.cfg)
 			if tc.agent {
 				t.Setenv("CLAUDECODE", "1")
 			}
@@ -95,8 +104,17 @@ func TestEscalationSettingsRetiredByUpdate(t *testing.T) {
 					lines = append(lines, l)
 				}
 			}
-			if len(lines) != 1 || !strings.Contains(lines[0], "landing_policy") || len(lines[0]) > 140 {
-				t.Errorf("the update says %q, want one short line naming landing_policy", lines)
+			ended := tc.ended
+			if ended == nil {
+				ended = []string{costCeilingLine, readyDraftsLine}
+			}
+			if len(lines) == 0 || !strings.Contains(lines[0], "landing_policy") || !slices.Equal(lines[1:], ended) {
+				t.Fatalf("the update says %q, want one line naming landing_policy, then %q", lines, ended)
+			}
+			for _, l := range lines {
+				if len(l) > 140 {
+					t.Errorf("%d characters: %s", len(l), l)
+				}
 			}
 			if got := settingsOnly(t, p.cfg); got != clean {
 				t.Errorf("the update did not cut exactly the block:\n%s", lineDiff(clean, got))
@@ -104,8 +122,10 @@ func TestEscalationSettingsRetiredByUpdate(t *testing.T) {
 			if doc := p.published(t); !tc.agent && strings.Contains(doc, "escalation") {
 				t.Errorf("the published config keeps the block:\n%s", doc)
 			}
-			if backups, _ := filepath.Glob(p.cfg + ".bak-*"); len(backups) == 0 {
-				t.Error("no backup of the file it changed")
+			_, name, _ := strings.Cut(strings.TrimSuffix(lines[0], ")"), "(backup ")
+			if got := readFileString(t, filepath.Join(filepath.Dir(p.cfg), name)); strings.Join(strings.Fields(got), " ") != strings.Join(strings.Fields(before), " ") {
+				// An earlier step may re-indent the block, so the words are compared.
+				t.Errorf("the backup it names is not the file before the cut:\n%s", lineDiff(before, got))
 			}
 
 			if again := p.update(t); strings.Contains(again, "escalation") {
@@ -176,6 +196,56 @@ func TestEscalationSettingsRetiredStillLoad(t *testing.T) {
 	}
 	if _, _, err := execute(t, "settings", "set", "escalation.enabled", "true", "--layer", "local"); err == nil {
 		t.Error("escalation.enabled is still written")
+	}
+}
+
+// TestEscalationSettingsRetiredPlanOnly: a plan writes nothing and says why.
+func TestEscalationSettingsRetiredPlanOnly(t *testing.T) {
+	p := newPinRig(t)
+	p.update(t)
+	p.appendConfig(t, oldEscalation)
+	before := readFileString(t, p.cfg)
+	backups, _ := filepath.Glob(p.cfg + ".bak-*")
+
+	out, errOut, err := executeStdin(t, "", "update", "--plan-only")
+	if err != nil {
+		t.Fatalf("update --plan-only: %v\n%s%s", err, out, errOut)
+	}
+	if !strings.Contains(out+errOut, fmt.Sprintf(escalationWarn, "--plan-only writes nothing")) {
+		t.Errorf("the plan does not say the block stays:\n%s%s", out, errOut)
+	}
+	if got := readFileString(t, p.cfg); got != before {
+		t.Errorf("--plan-only changed the file:\n%s", lineDiff(before, got))
+	}
+	if now, _ := filepath.Glob(p.cfg + ".bak-*"); !slices.Equal(now, backups) {
+		t.Errorf("--plan-only wrote a backup: %q", now)
+	}
+}
+
+// TestEscalationSettingsRetiredPublishKeepsTheFile: a publish before update
+// sends the block nowhere and leaves it in this machine's file.
+func TestEscalationSettingsRetiredPublishKeepsTheFile(t *testing.T) {
+	r := bytesRig(t, projProjectKeys+oldEscalation)
+	r.mustPublish()
+	if obj, _ := r.object(); strings.Contains(string(obj), "escalation") {
+		t.Errorf("the publish sent the block:\n%s", obj)
+	}
+	block := projectKeyNodes(r.projectBytes())[localcfg.RetiredEscalationKey]
+	if len(endedEscalationLimits(block)) != 2 {
+		t.Errorf("the publish took the block out of the file:\n%s", r.projectBytes())
+	}
+}
+
+// TestEscalationSettingsRetiredAliasReason: a block another key aliases stays,
+// with the reason in one plain line.
+func TestEscalationSettingsRetiredAliasReason(t *testing.T) {
+	p := newPinRig(t)
+	p.update(t)
+	p.appendConfig(t, "escalation: {r3_after_hours: &n 9}\nissues: {nudge_after_days: *n}\n")
+	said := p.update(t)
+	want := fmt.Sprintf(escalationWarn, "another key uses a YAML alias into it")
+	if !strings.Contains(said, want) || len(want) > 140 {
+		t.Errorf("the update does not say %q:\n%s", want, said)
 	}
 }
 
