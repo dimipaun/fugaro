@@ -154,8 +154,13 @@ func (l *launchRun) registerBatch(ctx context.Context, w http.ResponseWriter, be
 		// Only a recorded id can be claimed, so the write did land: the run is going.
 		return true
 	}
-	derr := be.Delete(ctx, string(rec.Job))
-	if err := errors.Join(werr, derr); err != nil {
+	// A ticket still standing may belong to a registered run, so its job is kept:
+	// that run goes on, and a retry deletes the job of one that is not registered.
+	err = werr
+	if werr == nil {
+		err = be.Delete(ctx, string(rec.Job))
+	}
+	if err != nil {
 		s.log.Error("credsvc: a Batch launch could not be undone", "repository", req.Slug, "run", req.Run, "error", err)
 		l.settle(ctx, launchAmbiguous)
 		s.refuseLaunchUnknown(ctx, w, l.ask.Caller.Account)

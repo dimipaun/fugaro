@@ -326,7 +326,8 @@ func TestABatchJobWhoseIdIsNotRecordedIsDeleted(t *testing.T) {
 			if m, _ := b.mark(t); m.State != tc.mark {
 				t.Errorf("the mark is %q, want %q", m.State, tc.mark)
 			}
-			if left := len(b.bf.IDs()); (left != 0) != (tc.deleteFails != 0) {
+			kept := tc.deleteFails != 0 || tc.withdrawErr != nil
+			if left := len(b.bf.IDs()); (left != 0) != kept {
 				t.Errorf("%d jobs are left", left)
 			}
 			rec, found, err := b.store.Get(context.Background(), b.slug, b.run)
@@ -337,7 +338,7 @@ func TestABatchJobWhoseIdIsNotRecordedIsDeleted(t *testing.T) {
 
 			// A retry ends with one job, whose id is the recorded one.
 			b.st.registerErr, b.st.withdrawErr, b.bf.FailDeleteWith = nil, nil, 0
-			if tc.deleteFails != 0 {
+			if kept {
 				b.answered(t, b.launcherToken(), b.ask(), StatusUnavailable, identitywire.LaunchUnknown)
 			}
 			b.launched(t, b.launcherToken(), b.ask())
@@ -345,6 +346,18 @@ func TestABatchJobWhoseIdIsNotRecordedIsDeleted(t *testing.T) {
 				t.Errorf("after the retry %d jobs, id %q", len(b.bf.IDs()), b.recordOf(t).JobID)
 			}
 		})
+	}
+}
+
+// A registration that landed with its answer lost, under a withdrawal that
+// failed, leaves a run that can claim: its job must still be there.
+func TestALostRegistrationThatCouldNotBeWithdrawnKeepsItsJob(t *testing.T) {
+	b := newBatchRig(t)
+	lost := errors.New("the database did not answer")
+	b.st.registerErr, b.st.withdrawErr, b.st.lands = lost, lost, true
+	b.answered(t, b.launcherToken(), b.ask(), StatusUnavailable, identitywire.LaunchUnknown)
+	if len(b.bf.Deletes()) != 0 || len(b.bf.IDs()) != 1 || b.recordOf(t).JobID == "" {
+		t.Errorf("deleted %v, %d jobs left, id %q: want the registered run's job kept", b.bf.Deletes(), len(b.bf.IDs()), b.recordOf(t).JobID)
 	}
 }
 
