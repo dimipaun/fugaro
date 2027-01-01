@@ -54,6 +54,23 @@ print("" if v is None else v)
 PY
 }
 
+# dry_run: with --dry-run, prints PLAN and ends there.
+dry_run() {
+  [ -n "$DRY_RUN" ] || return 0
+  say "plan: nothing is called and nothing is launched"
+  while IFS= read -r line; do say "  $line"; done <<<"$PLAN"
+  fact dry-run PASS "the plan was printed and nothing was called"
+  exit 0
+}
+
+refuse_agent() {
+  local found="" marker
+  for marker in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE CURSOR_AGENT AI_AGENT; do
+    [ -z "${!marker:-}" ] || found="${found}${found:+, }$marker"
+  done
+  [ -z "$found" ] || stop "this shell carries $found: a coding agent's session, and no agent runs Check $CHECK. Run it yourself"
+}
+
 # begin ARGV...: reads the arguments and refuses every place this must not run.
 begin() {
   local usage="Usage: bash scripts/live-checks/check$CHECK.sh --checkout <a sandbox checkout> [--workflow <name>] [--base-ref <branch>] [--dry-run]"
@@ -75,17 +92,9 @@ begin() {
     *) stop "unknown argument $1. $usage" ;;
     esac
   done
-  if [ -n "$DRY_RUN" ]; then
-    say "plan: nothing is called and nothing is launched"
-    while IFS= read -r line; do say "  $line"; done <<<"$PLAN"
-    fact dry-run PASS "the plan was printed and nothing was called"
-    exit 0
-  fi
-  local found="" marker t
-  for marker in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE CURSOR_AGENT AI_AGENT; do
-    [ -z "${!marker:-}" ] || found="${found}${found:+, }$marker"
-  done
-  [ -z "$found" ] || stop "this shell carries $found: a coding agent's session, and no agent runs Check $CHECK. Run it yourself"
+  dry_run
+  refuse_agent
+  local t
   case "$WAIT_SECONDS:$POLL_SECONDS" in
   *[!0-9:]* | :* | *: | 0:* | *:0) stop "CHECK_WAIT_SECONDS and CHECK_POLL_SECONDS must be whole numbers of at least 1" ;;
   esac

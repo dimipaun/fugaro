@@ -12,7 +12,7 @@ const (
 // doctorAudiences is the reconciliation's audience table. An entry ending in *
 // is a prefix; anything else is exact.
 var doctorAudiences = map[string]string{
-	doctorAudienceEveryone: `installation env-* xdg-temp-dir project-default release secrets cli-version
+	doctorAudienceEveryone: `installation sign-in env-* xdg-temp-dir project-default release secrets cli-version
 		cli-below-required policy-newer-than-binary plugin-* repo-plugin-pin repo-budget-mode fugaro-yaml
 		repo-yaml-version image-map-both-members vision-coder security-list-unused gcp-project-line
 		shared-config issues-pending claude-accounts-stored creds-broken creds-unknown-state

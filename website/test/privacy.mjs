@@ -819,6 +819,8 @@ export const SIGN_IN_HOSTS = Object.freeze({
   // The address the browser opens, and the contract's recorded example of it.
   'internal/mobilesession/contract.go': 'join.fugaro.dev',
   'internal/computersession/testdata/page.json': 'join.fugaro.dev',
+  // The page a refused person is sent to, to delete an older account.
+  'internal/cli/login.go': 'join.fugaro.dev',
   // The keys a project checks the service's proofs with, and the app's own sign-in.
   'internal/assertion/pinned.go': IDENTITY_HOST,
   'mobile/src/identity/config.js': IDENTITY_HOST,
@@ -2014,7 +2016,7 @@ test('a sign-in file may name its own host, and no other file or host passes', (
     for (const planted of [other, host, `api.${host}`, `x.${own}`]) {
       assert.equal(refused(rel, `${repoFile(rel)}\n"https://${planted}/"`), 1, `${rel} naming ${planted} was not refused`)
     }
-    assert.equal(refused('internal/cli/login.go', `"https://${own}/"`), 1, `another file naming ${own} was not refused`)
+    assert.equal(refused('internal/cli/root.go', `"https://${own}/"`), 1, `another file naming ${own} was not refused`)
   }
 })
 
