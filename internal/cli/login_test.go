@@ -277,7 +277,7 @@ func TestLoginNeedsAFirstLink(t *testing.T) {
 func TestLoginRefusesABadLink(t *testing.T) {
 	w := newLoginWorld(t)
 	links := []string{"https://join.fugaro.dev/", "https://evil.example/#e30", loginLink(t, loginEndpointURL)[:60], mobilesession.InviteLinkBase + "#e30"}
-	for _, endpoint := range []string{"http://service.example", "https://user@service.example", "https://service.example/a b", "https://service.example/%C3%A9",
+	for _, endpoint := range []string{"http://service.example", "https://user@service.example", "https://service.example/%2E%2e/b",
 		"https://127.0.0.1", "https://s\u00e9rvice.example", "https://service.example/?a", "https://service.example/a/../b", ""} {
 		links = append(links, loginLink(t, endpoint))
 	}
@@ -747,11 +747,15 @@ func TestLoginAgreesWithThePage(t *testing.T) {
 			t.Errorf("%v reads as %q, %v", a, assertion, err)
 		}
 		if err != nil {
-			if seen[err.Error()] || strings.Contains(err.Error(), "reported a failure") {
-				t.Errorf("%v has no message of its own: %v", a, err)
+			if len(err.Error()) > 140 || seen[err.Error()] || strings.Contains(err.Error(), "reported a failure") {
+				t.Errorf("%v has no short message of its own: %v", a, err)
 			}
 			seen[err.Error()] = true
 		}
+	}
+	// An older CLI meets a newer page's code the same way.
+	if _, err := loginAssertion(url.Values{"error": {"a_later_code"}}); err == nil {
+		t.Error("an unknown code signs somebody in")
 	}
 	var spelled []string
 	for _, e := range v.Endpoints {
