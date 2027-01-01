@@ -66,6 +66,7 @@ As of 2026-12-30 (US Eastern), after release 0.53.0: read from `main` at `889d25
 | licensing | 23/24 | owner-run L0.2 (confirm the CLA bot's allow-list); the next Terms version is a redline with counsel |
 | local-runs | 20/20 | owner-run Checks 1420, 1421 and the second half of 1422 (first half passed 2026-12-22), after 0.47.0 and `fugaro update`; docs/local-runs |
 | location-preference | 18/18 | owner-run Check 820 (821 waived 2026-12-27); the owner redeploys the key service with LP15 |
+| login-without-gcloud | 9/9 | built, not released; the owner deploys the computer page and the identity service's image (docs/mobile-identity-pairing/join-page.md), then owner-run Check 1870, not run; docs/superpowers/specs/2026-12-31-login-without-gcloud-design.md |
 | merge-judge-slot | 4/4 | owner-run Check 1450, after `fugaro update` on 0.52.0; D4591–D4596 answered; docs/merge-judge-slot |
 | mobile | 73/75 | owner P2.3 and P4.4 and their owner-run checks 81 and 89 (82 waived 2026-12-27). Not counted in the 75: the voice-session plan (6/26), which has no row here and waits on D207 and the approval of VS2 |
 | mobile-auth | not counted | owner Checks 621 to 627; P5's D231 gap (revoking the last device empties the node, so the next publish re-seeds the revoked entry), a follow-up awaiting the owner's decision |

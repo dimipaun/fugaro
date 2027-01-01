@@ -71,6 +71,7 @@ var doctorShorts = map[string]doctorShort{
 	"policy-vs-jobs":    {"the jobs run an image older than this Fugaro, so they do not read a published policy.", ""},
 	holdCheckID:         {"new runs are on hold.", ""},
 	"installation":      {"no Fugaro installation is configured.", "run `fugaro setup`"},
+	doctorSignInID:      {"whether this computer is signed in to the project.", ""},
 	"fugaro-yaml":       {"this checkout's fugaro.yaml is not valid.", "run `fugaro validate`"},
 	"gcp-project-line":  {"this checkout's fugaro.yaml has no gcp_project: line, so a run cannot tell its project.", ""},
 	// The node is newer than this binary: the release that understands it is not
@@ -355,6 +356,7 @@ var doctorOwnTitleIDs = map[string]bool{
 	"pause-unread":                 true,
 	"repo-bound-jobs":              true,
 	"security-list-unused":         true,
+	doctorSignInID:                 true,
 }
 
 // doctorOwnCommandIDs are the findings (by ID or prefix) whose one command is in
@@ -365,6 +367,7 @@ var doctorOwnCommandIDs = []string{
 	"orchestrator-unit",
 	"orchestrator-daemon",
 	"orchestrator-breaker",
+	doctorSignInID,
 	holdCheckID,
 	"pause-overdue",
 	"reviews-due",

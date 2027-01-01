@@ -118,6 +118,8 @@ cmd	issue mine
 cmd	issue show
 cmd	issue submit
 cmd	issue sync
+cmd	login
+cmd	logout
 cmd	logs
 cmd	mailbox
 cmd	managed
@@ -946,6 +948,16 @@ flag	issue show	bool	-h	--help
 flag	issue submit	bool		--ask
 flag	issue submit	bool	-h	--help
 flag	issue sync	bool	-h	--help
+flag	login	bool	-h	--help
+flag	login	value		--config
+flag	login	value		--gcp-project
+flag	login	value		--project
+flag	login	value		--region
+flag	logout	bool	-h	--help
+flag	logout	value		--config
+flag	logout	value		--gcp-project
+flag	logout	value		--project
+flag	logout	value		--region
 flag	logs	bool		--json
 flag	logs	bool		--url
 flag	logs	bool	-f	--follow

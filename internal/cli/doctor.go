@@ -376,6 +376,10 @@ cannot be read, doctor behaves as for an admin.
 With no local Fugaro installation configured, doctor says so and names
 fugaro setup as the fix, rather than guessing at a project.
 
+On a computer signed in with fugaro login, doctor names the project, the person
+and the role, and asks for no gcloud. Where that sign-in has ended, or there is
+none and no gcloud login either, it stops there: the fix is fugaro login.
+
 What doctor prints is a verdict and then only what to do: one line per finding
 with its command under it, the findings fugaro update puts right on one line of
 their ids, and a check's repeated findings on one counted line. --all prints
@@ -483,7 +487,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	if names, err := localcfg.Projects(os.Getenv); err == nil && len(names) == 0 && !namesGCP {
 		o.Checks = append(o.Checks, doctorCheck{ID: "installation", OK: false,
 			Problem: "no Fugaro installation is configured",
-			Fix:     "run fugaro setup"})
+			Fix:     "run fugaro setup, or fugaro login with the link an admin sent you"})
 		o.OK = !checksFail(o.Checks, strict)
 		return emitDoctor(cmd, o, asJSON, view)
 	}
@@ -504,6 +508,13 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	sel, lc, err := selectProject(ctx, cloudOpts)
 	if err != nil {
 		return failed(err)
+	}
+	if c := doctorSignInCheck(ctx, lc); c != nil {
+		o.Checks = append(o.Checks, *c)
+		if !c.OK {
+			// Every check below reads the project as the person.
+			return emitDoctor(cmd, o, asJSON, view)
+		}
 	}
 	o.Checks = append(o.Checks, sharedConfigChecks(ctx, sel, lc, time.Now())...)
 	// The required-CLI stamp (T5, spec "Doctor"): doctor is exempt from the fence

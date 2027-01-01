@@ -48,7 +48,7 @@ Subcommands:
 - `fugaro graph` -- Print the project's dependency graph
 - `fugaro help` -- Help about any command
 - `fugaro image` -- Build and inspect a workflow's derived container image
-- `fugaro invite` -- Invite a person to the project from their phone
+- `fugaro invite` -- Invite a person to the project
 - `fugaro issue` -- Read the issues saved on this machine, the ones you reported, and file one on GitHub
 - `fugaro licence` -- Install, read and renew the installation's licence key (Subscription Edition)
 - `fugaro login` -- Sign this computer in to a project with your Google account
@@ -3836,6 +3836,10 @@ cannot be read, doctor behaves as for an admin.
 With no local Fugaro installation configured, doctor says so and names
 fugaro setup as the fix, rather than guessing at a project.
 
+On a computer signed in with fugaro login, doctor names the project, the person
+and the role, and asks for no gcloud. Where that sign-in has ended, or there is
+none and no gcloud login either, it stops there: the fix is fugaro login.
+
 What doctor prints is a verdict and then only what to do: one line per finding
 with its command under it, the findings fugaro update puts right on one line of
 their ids, and a check's repeated findings on one counted line. --all prints
@@ -5115,11 +5119,12 @@ This command has no subcommands.
 
 ## `fugaro invite`
 
-Invite a person to the project from their phone
+Invite a person to the project
 
-Add a person to the project and print a link to send them. They open it on their
-phone, sign in as that address and accept. The link pairs one phone and lasts 7
-days. It is printed once: Fugaro keeps only a hash of it and sends no mail.
+Add a person to the project and print a link to send them. It signs in one
+computer, with `fugaro login`, and pairs one phone where phone access is on. It
+works for that address only, for 7 days. It is printed once: Fugaro keeps only a
+hash of it and sends no mail.
 
 --role is required for a person who is not on the project yet. A person who is
 keeps their role unless --role names another. The change is the one
@@ -5155,8 +5160,8 @@ Subcommands:
 Void a person's unused invitation
 
 Void the invitation an admin issued to a person. It also takes their role at
-project scope away if the invitation is what added them and no phone of theirs
-has ever paired. To remove a person who has paired, run `fugaro user revoke`.
+project scope away if the invitation is what added them and no phone or computer
+of theirs has ever joined. To remove a person who has, run `fugaro user revoke`.
 
 An agent session is refused: a person runs it at their own terminal.
 
@@ -7467,7 +7472,7 @@ Pair a phone with this installation
 Show a one-time code for your own phone: scan it in the mobile app, signed
 in with the same address. Any member of the project can, with no database
 access. An admin turns phone access on first, with
-`fugaro settings set mobile.enabled true` and then `fugaro update`.
+`fugaro settings set mobile.enabled true`.
 
 --email naming your own address pairs at the terminal instead, for a mobile
 app older than this release: the operator shows a QR code, the phone scans
@@ -7541,7 +7546,8 @@ List the devices paired with this installation
 
 List the devices paired with this installation: one row per device node
 under config/admin/devices, with the uid (a key, and therefore printable),
-the name, the administered email, the role and the pairing time.
+the name, the administered email, the role and the pairing time. The
+computers signed in with `fugaro login` follow, in the same columns.
 
 It reads with roles/firebasedatabase.admin, and it prints no token, no key
 and no keychain item's value: the node holds none of them, and the item's
@@ -7602,6 +7608,10 @@ installation's own service's ability to verify a message and to forge one.
 
 The person cannot restore the project on any phone until they pair again
 with an invitation or a code. Their other paired phones keep working.
+
+It also signs out every computer of theirs and voids the invitation an admin
+sent them, so a computer needs a new `fugaro invite`. A uid or a name of a
+computer does that alone and leaves their phones paired.
 
 The member record is not deleted here. Revoking a DEVICE must not hand the
 address back to whoever signs in with it next (F34), so the record stays and

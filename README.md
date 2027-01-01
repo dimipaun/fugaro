@@ -45,7 +45,7 @@ Then, in the repository's checkout:
 1. Run `fugaro setup` in your own terminal. It sets up the cloud side behind confirmations you type, asks for secrets at hidden prompts, and installs the Fugaro plugin in your own Claude Code.
 2. Open Claude Code and run `/fugaro:setup`. It writes `fugaro.yaml` with you and opens a pull request; merge it, then run `fugaro setup` again to add the repository's job and first image build.
 
-The plugin is your machine's, not the repository's, so there is nothing to commit. A teammate whose Claude Code does not list the `/fugaro:` skills runs `fugaro update` (it installs the plugin through the `claude` CLI) and restarts the session. An operator — a person allowed to start runs (`fugaro setup --operator` once per operator; the flag replaces the list, so name the current ones too) — needs only the CLI and `gcloud auth application-default login`, no `fugaro setup`. Then hand it work:
+The plugin is your machine's, not the repository's, so there is nothing to commit. A teammate whose Claude Code does not list the `/fugaro:` skills runs `fugaro update` (it installs the plugin through the `claude` CLI) and restarts the session. An operator — a person allowed to start runs (an admin runs `fugaro invite <email> --role operator`) — needs only the CLI and `fugaro login "<link>"`: no gcloud, no `fugaro setup` ([teammates](docs/how-to/teammates.md)). Then hand it work:
 
 ```sh
 fugaro run "add a --verbose flag to the export command"
@@ -88,7 +88,7 @@ Fugaro is generic: everything specific to a repository lives in its `fugaro.yaml
 The model budget (below) can cap what one run spends on the model. A run halts when its next call's worst case would pass the cap.
 
 **What a run's agent cannot reach**
-- **Your machine.** Your laptop runs the `fugaro` CLI, Terraform and `gcloud` (during `fugaro setup`) and your own agent; the run's agent is in a Cloud Run container.
+- **Your machine.** Your laptop runs the `fugaro` CLI and your own agent, and an admin's also Terraform and `gcloud`; the run's agent is in a Cloud Run container.
 - **Other repositories' cloud resources.** Each workflow's job runs as its own service account, which reads only the secrets that workflow mounts and only its own repository's run, cache and lock objects. Each repository builds with its own account into its own registry. **On GitHub the job holds the App's private key**, so a compromised run can mint tokens for every repository the App is installed on: install the App only on repositories Fugaro serves, or use one App per repository for isolation.
 - **Your GitHub Actions workflow files.** On GitHub the App has exactly four repository permissions, Contents Read & write, Pull requests Read & write, Issues Read & write and Metadata Read, never Workflows, so GitHub refuses a push that changes `.github/workflows/`; each run's token is for one repository only. Code it pushes still runs in the workflows you already have (a `push` trigger runs your scripts with the secrets they expose). Fugaro has no equivalent guard for Bitbucket pipelines. Name the App `<yourname>-fugaro`, install it on the repository, and accept any later permission change on the installation ([docs/git-providers.md](docs/git-providers.md)).
 
@@ -202,7 +202,7 @@ A run's coder can be a non-Anthropic model served by OpenRouter — one key for 
 ## Requirements
 
 - For the GCP backend, the only one today: a Google account that may create a GCP project and link billing to it. `fugaro setup` creates the project, as you, so you are its Owner, and enables the APIs it needs ([prerequisites](docs/gcp-setup.md#prerequisites); if your organization restricts either: [what to ask IT](docs/gcp-setup.md#not-an-owner)).
-- `gcloud` signed in with Application Default Credentials, and Terraform 1.9 or newer (before 2.0) on `PATH`.
+- For an admin: `gcloud` signed in with Application Default Credentials, and Terraform 1.9 or newer (before 2.0) on `PATH`. An operator or a viewer needs neither: [`fugaro login`](docs/how-to/teammates.md).
 - `cosign` on `PATH` (`brew install cosign`) before the first `fugaro update --base` or `fugaro image refresh`: both verify the release base image's signature before pinning it, and refuse without it. The Homebrew cask does not install it, on purpose ([why](docs/release.md#the-casks-quarantine-hook)); `fugaro doctor` reports it when it is missing.
 - A GitHub or Bitbucket Cloud repository, and a GitHub App or a Bitbucket access token for it — a repository access token, or one workspace or project access token stored once for many repositories through the allow-list ([docs/git-providers.md](docs/git-providers.md#one-workspace-or-project-token-for-many-repositories)).
 - A Claude credential: a subscription token (`claude setup-token`), an Anthropic API key, or Vertex AI.

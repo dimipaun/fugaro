@@ -1,6 +1,6 @@
 # Operators and viewers sign in without gcloud
 
-Date: 2026-12-31. Status: approved by the owner on 2026-12-31; not implemented.
+Date: 2026-12-31. Status: approved by the owner on 2026-12-31; built, not released; owner-run Check 1870 not run.
 
 "Decided" marks what the owner settled in conversation. "Proposed" marks a call made while writing, for the owner to check.
 
