@@ -215,12 +215,20 @@ func (e *initEngine) finishMobileChoice(ctx context.Context) {
 // reader that compares it with the switch. An installation that never deployed it
 // has no node, and gets none.
 func setMobileServing(ctx context.Context, db *rtdb.Client, on bool) error {
+	return setDeploymentMember(ctx, db, "serving", on)
+}
+
+// mobileSignerUnproven marks a deployment whose signer's grant the last update could
+// not make or check. The rest of the node stays: computers already signed in read it.
+const mobileSignerUnproven = "signer_unproven"
+
+func setDeploymentMember(ctx context.Context, db *rtdb.Client, key string, on bool) error {
 	node := map[string]any{}
 	etag, found, err := db.GetETag(ctx, mobileDeploymentPath, &node)
-	if err != nil || !found || node["serving"] == on {
+	if err != nil || !found || node[key] == on {
 		return err
 	}
-	node["serving"] = on
+	node[key] = on
 	return db.PutIfMatch(ctx, mobileDeploymentPath, etag, node)
 }
 
