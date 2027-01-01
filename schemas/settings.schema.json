@@ -782,7 +782,7 @@
           "default": "unset = true: a credential exhausted within its window stops the runs that need it (projectpolicy.Credentials.StopsAfterExhaustion)"
         },
         "credentials_service.repo_claim_deployed_at": {
-          "default": "unset = none: no deploy of a service that signs the repository claim is recorded"
+          "default": "unset = none: a retired record of an earlier release"
         },
         "credentials_service.url": {
           "default": "unset = none: the credentials service is not deployed"
