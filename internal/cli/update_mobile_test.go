@@ -27,14 +27,12 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/computersession"
-	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
-	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -903,41 +901,6 @@ func TestUpdateMobileReadsTheConsumerKeyFromPEM(t *testing.T) {
 		if _, err := consumerKeyFromPEM(in); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
-	}
-}
-
-// The service waits out a database grant that IAM has not caught up with, since
-// the apply that creates it grants it moments before.
-func TestUpdateMobileServiceWaitsForItsGrant(t *testing.T) {
-	wait, poll := mobileGrantWait, mobileGrantPoll
-	mobileGrantWait, mobileGrantPoll = 5*time.Second, time.Millisecond
-	t.Cleanup(func() { mobileGrantWait, mobileGrantPoll = wait, poll })
-	f := gcpfake.NewRTDB(t)
-	f.Set(mobileDeploymentPath, map[string]any{"endpoint": mobileTestURL, "api_key": fpAPIKey, "signer_account": "s@p.iam.gserviceaccount.com"})
-	db, err := newBudgetClient(context.Background(), f.URL, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.DenyRead(mobileDeploymentPath)
-	time.AfterFunc(50*time.Millisecond, func() { f.DenyRead("") })
-	if d, err := mobileDeploymentRead(context.Background(), db); err != nil || d.Endpoint != mobileTestURL {
-		t.Errorf("got %+v, %v", d, err)
-	}
-	// Any other error is answered at once: the container's restart is its retry.
-	mobileGrantWait, mobileGrantPoll = time.Hour, time.Hour
-	gone, err := newBudgetClient(context.Background(), "http://127.0.0.1:1", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if _, err := mobileDeploymentRead(ctx, gone); err == nil || ctx.Err() != nil {
-		t.Errorf("a database that does not answer was waited for: %v", err)
-	}
-	mobileGrantWait = 0
-	f.DenyRead(mobileDeploymentPath)
-	if _, err := mobileDeploymentRead(context.Background(), db); !errors.Is(err, rtdb.ErrPermission) {
-		t.Errorf("a grant that never comes answered %v", err)
 	}
 }
 

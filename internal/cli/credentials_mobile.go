@@ -10,16 +10,19 @@ package cli
 // private service carries (credentialsServiceEnvNames, mobile_service.tf's own
 // env block). The mobile routes use a subset of them — this project, its
 // database and its Firebase project — and the rest are what the process refuses
-// to bind a port without, whatever mode it is in.
+// to bind a port without, whatever mode it is in. Beside them is the Firebase web
+// API key (envFirebaseAPIKey), which this mode alone reads.
 //
 // WHAT THE SEVEN DO NOT CARRY, AND WHERE IT COMES FROM INSTEAD. The public
 // service's container cannot know facts a caller could then name: its own URL
 // (a resource cannot read its own uri), the restricted Firebase API key and the
 // challenge key the restore route stamps with, and the account the device-only
 // signer signs as. They are the deployment's own, read from the installation's
-// database under the admin-only subtree the rules deny every client
-// (config/admin/mobile/deployment), which is the one reach this service's
-// runtime account holds. A deployment that has not published the node is a
+// database under config/admin/mobile/deployment.
+//
+// HOW IT REACHES THE DATABASE. With a Firebase token of its own
+// (rules.PublicServiceUID), under the rules, which let it write its session nodes
+// and no roster, policy or budget. Its account holds no role on the database. A deployment that has not published the node is a
 // service that refuses to start and says so, rather than an endpoint that
 // admits a device and answers with empty values.
 
@@ -35,7 +38,10 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/assertion"
+	"github.com/dimipaun/fugaro/internal/budget/rules"
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runner"
 
@@ -48,6 +54,10 @@ import (
 // whole of what tells the public service from the private one running the same
 // pin.
 const mobileFlagName = "mobile"
+
+// envFirebaseAPIKey is the project's Firebase web API key, which is no secret: the
+// process signs in to the database with it before it can read anything there.
+const envFirebaseAPIKey = "FUGARO_FIREBASE_API_KEY"
 
 // mobileDeploymentPath is where the deployment's mobile facts are published,
 // written by whoever provisions the public service. It is under the same
@@ -64,9 +74,9 @@ const mobileSeqFloorPath = "config/admin/mobile/keyset-seq"
 // could guess.
 const mobileChallengeKeyBytes = 32
 
-// mobileGrantWait is how long the start waits out a refused read: the apply that
-// creates the service grants its account the database seconds before, and IAM
-// takes a minute or two to say so. It is under Cloud Run's 240 s startup probe.
+// mobileGrantWait is how long the start waits for its first sign-in: the update that
+// creates the service grants its account the signer shortly before, and IAM takes a
+// minute or two to say so. It is under Cloud Run's 240 s startup probe.
 var (
 	mobileGrantWait = 3 * time.Minute
 	mobileGrantPoll = 5 * time.Second
@@ -97,7 +107,8 @@ func mobileFlag(cmd *cobra.Command) {
 }
 
 // mobileServiceConfig builds the public service's configuration out of the same
-// seven names the private service carries, plus the deployment node above. It
+// seven names the private service carries, the web API key and the deployment node
+// above. It
 // refuses, by name, a deployment missing any of them: a public endpoint that
 // started with no challenge key or no signer would admit a phone and answer it
 // nothing.
@@ -115,28 +126,26 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		return credsvc.Config{}, userErr("%v", err)
 	}
 
-	tokens, _ := credentialsProductionWiring()
-	// IAM Credentials refuses the database's scopes, so what mints has a source of its own.
+	apiKey := getenv(envFirebaseAPIKey)
+	if apiKey == "" {
+		return credsvc.Config{}, userErr("%s is not set, so the public service cannot sign in to the database: run fugaro update", envFirebaseAPIKey)
+	}
+
 	iamTokens := func(ctx context.Context) (oauth2.TokenSource, error) {
 		return serviceTokenSource(ctx, cloudPlatformScope)
 	}
 	if credentialsTest != nil && credentialsTest.tokens != nil {
-		tokens, iamTokens = credentialsTest.tokens, credentialsTest.tokens
-	}
-	ts, err := tokens(ctx)
-	if err != nil {
-		return credsvc.Config{}, remote(fmt.Errorf("no credentials for the installation's database: %w", err))
+		iamTokens = credentialsTest.tokens
 	}
 	iam, err := iamTokens(ctx)
 	if err != nil {
 		return credsvc.Config{}, remote(fmt.Errorf("no credentials to mint a session with: %w", err))
 	}
-	db, err := credentialsDatabase(ctx, env[envRTDBURL], ts)
+	db, signedIn, err := mobileDatabase(env[envRTDBURL], env[envFirebaseFP], apiKey, iam)
 	if err != nil {
-		return credsvc.Config{}, userErr("%s: the database client could not be built (it must be https, and reachable as the service's own service account)", envRTDBURL)
+		return credsvc.Config{}, userErr("the public service cannot sign in to the database: %v", err)
 	}
-
-	deployment, err := mobileDeploymentRead(ctx, db)
+	deployment, err := mobileFirstReach(ctx, db, signedIn, getenv("K_REVISION"))
 	if err != nil {
 		return credsvc.Config{}, err
 	}
@@ -146,7 +155,9 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	}
 
 	log := runner.NewLogger(errw)
-	audit, err := credsvc.NewAuditor(log.Handler(), credsvc.WithAuditScrub(agent.RedactFunc(mobileSecrets(deployment))))
+	audit, err := credsvc.NewAuditor(log.Handler(), credsvc.WithAuditScrub(func(s string) string {
+		return agent.Redact(s, append(mobileSecrets(deployment), signedIn.Secrets()...))
+	}))
 	if err != nil {
 		return credsvc.Config{}, userErr("the mobile service cannot record an act, so it will not start: %v", err)
 	}
@@ -272,19 +283,55 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	}, nil
 }
 
+// mobileDatabase is the database as the public service's own identity reaches it.
+func mobileDatabase(url, firebaseProject, apiKey string, iam oauth2.TokenSource) (*rtdb.Client, *token.ServiceSession, error) {
+	cfg := token.Config{APIKey: apiKey}
+	var opts []token.IAMOption
+	if credentialsTest != nil && credentialsTest.mobile != nil {
+		opts = credentialsTest.mobile(&cfg, &url)
+	}
+	signer, err := token.NewIAMSigner(tf.DeviceSignerAccountID+"@"+firebaseProject+".iam.gserviceaccount.com", iam, opts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	session := token.NewServiceSession(cfg, signer, rules.PublicServiceUID, rules.PublicServiceClaim, firebaseProject)
+	db, err := rtdb.New(url, rtdb.Auth{IDToken: session.Token})
+	return db, session, err
+}
+
+// mobileFirstReach signs in, reads the deployment node and records that this
+// revision needs no database role. It waits out a grant IAM does not show yet, and
+// a service that cannot do all three does not start, so the revision before it
+// keeps serving.
+func mobileFirstReach(ctx context.Context, db *rtdb.Client, session *token.ServiceSession, revision string) (mobileDeployment, error) {
+	ctx, cancel := context.WithTimeout(ctx, mobileGrantWait)
+	defer cancel()
+	err := session.Renew(ctx)
+	for err != nil {
+		select {
+		case <-ctx.Done():
+			return mobileDeployment{}, remote(fmt.Errorf("the public service could not sign in to the database: %w", err))
+		case <-time.After(mobileGrantPoll):
+		}
+		if next := session.Renew(ctx); next == nil || ctx.Err() == nil {
+			err = next
+		}
+	}
+	d, err := mobileDeploymentRead(ctx, db)
+	if err != nil || revision == "" {
+		return d, err
+	}
+	if err := (credsvc.RTDBClaimStore{DB: db}).RecordReach(ctx, revision); err != nil {
+		return mobileDeployment{}, remote(fmt.Errorf("the public service could not write to the database: %w", err))
+	}
+	return d, nil
+}
+
 // mobileDeploymentRead reads the deployment node and refuses a missing or
 // unreadable one by name. It is not an error to find unknown keys in it.
 func mobileDeploymentRead(ctx context.Context, db *rtdb.Client) (mobileDeployment, error) {
 	var raw json.RawMessage
 	found, err := db.Get(ctx, mobileDeploymentPath, &raw)
-	for deadline := time.Now().Add(mobileGrantWait); errors.Is(err, rtdb.ErrPermission) && time.Now().Before(deadline); {
-		select {
-		case <-ctx.Done():
-			return mobileDeployment{}, ctx.Err()
-		case <-time.After(mobileGrantPoll):
-		}
-		found, err = db.Get(ctx, mobileDeploymentPath, &raw)
-	}
 	if err != nil {
 		return mobileDeployment{}, remote(fmt.Errorf("the mobile service could not read its deployment node %s: %w", mobileDeploymentPath, err))
 	}

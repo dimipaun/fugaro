@@ -60,8 +60,7 @@
 # ITS GRANTS, and the whole of them. The runtime account (below) holds
 # roles/iam.serviceAccountTokenCreator on the two shared accounts signed-in
 # people act as, on those accounts and never on the project (person_accounts.tf),
-# the unchanged database role fugaroCredentialsDatabase, bound in credentials.tf
-# beside the private service's own binding, and iam.serviceAccounts.signJwt on
+# and iam.serviceAccounts.signJwt on
 # the DEVICE-ONLY signer account of the Firebase project — a second signer
 # created beside the runs' own (modules/firebase/iam.tf), because Firebase
 # accepts a custom token only from an account of the Firebase project and an
@@ -78,20 +77,25 @@
 # caller-chosen uid or claim) and the tests over it; the account's own
 # separation buys a key that can be disabled alone and an audit trail of its
 # own, and nothing more. SECURITY.md states the residual risk (D1).
+#
+# NO DATABASE ROLE. It reaches the database with a Firebase token it signs for its
+# own identity, and the database's rules give that identity its session nodes alone
+# (internal/budget/rules, PublicServiceUID). An IAM role there bypasses the rules,
+# so a break-in would write the roster. credentials.tf keeps an earlier release's
+# binding until the revision that needs none serves.
 
 locals {
   # Both switches, and the reason it is a local rather than a repeat of the
   # condition: this service IS the credentials service's image, its sibling and
   # its second face, so an installation that turns the credentials service off
-  # turns this off with it, whatever its own switch says. One spelling, four
-  # resources (the account, the service, the public binding here and
-  # credentials.tf's database binding).
+  # turns this off with it, whatever its own switch says. One spelling, three
+  # resources (the account, the service and the public binding here).
   mobile_service_on = local.credentials_service_on && var.enable_mobile_service && var.mobile_service_held == null
 
   # The parts one by one: all of them where the switch decides, and otherwise the
   # ones the state already holds.
   mobile_on = {
-    for part in ["account", "database", "service", "public", "ring", "key", "role"] :
+    for part in ["account", "service", "public", "ring", "key", "role"] :
     part => local.mobile_service_on || (local.credentials_service_on && contains(coalesce(var.mobile_service_held, []), part))
   }
 
@@ -102,12 +106,12 @@ locals {
     url              = var.credentials_service.url
     job_accounts     = var.credentials_service.job_accounts
     implicit_admins  = var.credentials_service.implicit_admins
+    firebase_api_key = null
   }, null)
 }
 
 # The runtime account. It holds no bundle read and no project role of its own:
-# the two grants are credentials.tf's database binding and the signJwt of the
-# Firebase root's own file (above), and that is the whole of its reach. Nobody
+# its grants are the ones listed above, and that is the whole of its reach. Nobody
 # is granted actAs on it
 # (history.tf's rule, and credentials.tf's for the same reason): whoever could
 # deploy a revision as this account could mint a device token for any uid.
@@ -170,9 +174,6 @@ resource "google_cloud_run_v2_service" "mobile" {
 
   deletion_protection = false
 
-  # The process reads the database before it listens, so its grant comes first.
-  depends_on = [google_project_iam_member.mobile_database]
-
   template {
     labels = {
       fugaro      = "managed"
@@ -218,8 +219,7 @@ resource "google_cloud_run_v2_service" "mobile" {
       #
       # What the mobile routes use of them is a subset — the Firebase project
       # whose identity project signs a device's assertion, the database the
-      # device nodes live in, and the project the signer and the database role
-      # belong to — and FUGARO_CREDENTIALS_SERVICE_URL is deliberately the
+      # device nodes live in, and the project the signer belongs to — and FUGARO_CREDENTIALS_SERVICE_URL is deliberately the
       # PRIVATE service's URL rather than this one: it is the audience the
       # private routes' Google ID tokens are minted for, nothing on the mobile
       # routes reads it, and this service's own URL cannot be written here (a
@@ -264,6 +264,16 @@ resource "google_cloud_run_v2_service" "mobile" {
         for_each = length(local.mobile_config.implicit_admins) == 0 ? [] : [jsonencode(local.mobile_config.implicit_admins)]
         content {
           name  = "FUGARO_IMPLICIT_ADMINS"
+          value = env.value
+        }
+      }
+      # The web API key, which every client of the project carries and is no
+      # secret: what the process exchanges its own database token with. Absent
+      # from a revision of an earlier release, which another step must not move.
+      dynamic "env" {
+        for_each = local.mobile_config.firebase_api_key == null ? [] : [local.mobile_config.firebase_api_key]
+        content {
+          name  = "FUGARO_FIREBASE_API_KEY"
           value = env.value
         }
       }

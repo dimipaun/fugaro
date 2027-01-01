@@ -19,20 +19,24 @@ const (
 	MobileServiceKey    = "enable_mobile_service"
 	mobileServiceHeld   = "mobile_service_held"
 	mobileServiceConfig = "mobile_service_config"
+	mobileDatabaseKept  = "mobile_database_kept"
 )
 
-var mobileServiceKeys = []string{MobileServiceKey, mobileServiceHeld, mobileServiceConfig}
+var mobileServiceKeys = []string{MobileServiceKey, mobileServiceHeld, mobileServiceConfig, mobileDatabaseKept}
+
+// MobileDatabaseAddress is the database role an earlier release gave the public
+// service's account. It bypasses the rules, so nothing creates it again.
+const MobileDatabaseAddress = "module.installation.google_project_iam_member.mobile_database[0]"
 
 // mobileParts are the names of var.mobile_service_held and the resource each
 // one is.
 var mobileParts = map[string]string{
-	"account":  "module.installation.google_service_account.mobile[0]",
-	"database": "module.installation.google_project_iam_member.mobile_database[0]",
-	"service":  "module.installation.google_cloud_run_v2_service.mobile[0]",
-	"public":   "module.installation.google_cloud_run_v2_service_iam_member.mobile_public[0]",
-	"ring":     mailboxRingAddress,
-	"key":      mailboxKeyAddress,
-	"role":     "module.installation.google_project_iam_custom_role.mailbox_signer[0]",
+	"account": "module.installation.google_service_account.mobile[0]",
+	"service": "module.installation.google_cloud_run_v2_service.mobile[0]",
+	"public":  "module.installation.google_cloud_run_v2_service_iam_member.mobile_public[0]",
+	"ring":    mailboxRingAddress,
+	"key":     mailboxKeyAddress,
+	"role":    "module.installation.google_project_iam_custom_role.mailbox_signer[0]",
 }
 
 // CarriedMobileService is CarriedVoiceService for the mobile service's keys:
@@ -126,8 +130,9 @@ func WithoutMobilePublic(state []string) []string {
 }
 
 // SetMobileServiceOn returns vars with the mobile service switched on, running
-// what the credentials service's block now says.
-func SetMobileServiceOn(vars []byte) ([]byte, error) {
+// what the credentials service's block now says. apiKey is the Firebase web API
+// key it reaches the database with.
+func SetMobileServiceOn(vars []byte, apiKey string) ([]byte, error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
 		return nil, err
@@ -136,7 +141,7 @@ func SetMobileServiceOn(vars []byte) ([]byte, error) {
 	if cs == nil {
 		return nil, fmt.Errorf("the installation's terraform.tfvars.json carries no credentials service")
 	}
-	config := map[string]any{}
+	config := map[string]any{"firebase_api_key": apiKey}
 	for _, k := range []string{"image", "firebase_project", "rtdb_url", "url", "job_accounts", "implicit_admins"} {
 		if v, ok := cs[k]; ok && v != nil {
 			config[k] = v
@@ -186,11 +191,43 @@ func RunningMobileConfig(state *tf.State) json.RawMessage {
 		}
 		config["implicit_admins"] = admins
 	}
+	if v := env["FUGARO_FIREBASE_API_KEY"]; v != "" {
+		config["firebase_api_key"] = v
+	}
 	b, err := json.Marshal(config)
 	if err != nil {
 		return nil
 	}
 	return b
+}
+
+// KeepMobileDatabase returns vars with the database role an earlier release gave
+// the public service kept, or gone, with the address a plan of them deletes. It is
+// kept only where the state holds both it and a service that may still need it.
+func KeepMobileDatabase(vars []byte, state []string, proven bool) (next []byte, drops []string, err error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, nil, err
+	}
+	held := slices.Contains(state, MobileDatabaseAddress)
+	kept := held && !proven && slices.Contains(state, mobileParts["service"])
+	if held && !kept {
+		drops = []string{MobileDatabaseAddress}
+	}
+	if was, _ := doc[mobileDatabaseKept].(bool); was == kept {
+		return vars, drops, nil
+	}
+	delete(doc, mobileDatabaseKept)
+	if kept {
+		doc[mobileDatabaseKept] = true
+	}
+	next, err = sortedJSON(doc)
+	return next, drops, err
+}
+
+// MobileAccountInState reports whether the state holds the service's account.
+func MobileAccountInState(state *tf.State) bool {
+	return slices.Contains(state.Addresses(), mobileParts["account"])
 }
 
 // MobileServiceConfigOf is the mobile_service_config vars record, nil for none.
@@ -264,13 +301,16 @@ type MobileFacts struct {
 	// Running is what the state's service runs (RunningMobileConfig).
 	Running json.RawMessage
 	Prior   InstallationOutputs
+	// Account creates the service's account before the service, because its signer is
+	// granted to it and the service needs that signer to start.
+	Account bool
 	// OrchestratorStays is a resident orchestrator that keeps the mailbox key.
 	OrchestratorStays bool
 }
 
 // SettleMobileService is what every apply but the mobile service's own plans
-// with: the parts the state holds stay, running what they run, and none is
-// created, so that service can never fail another step's apply or be moved by
+// with: the parts the state holds stay, running what they run, and none but the
+// account (MobileFacts.Account) is created, so that service can never fail another step's apply or be moved by
 // it. drops are the addresses such a plan deletes: a service whose create did not
 // finish, which its next attempt makes again. Nothing else removes the service, an
 // off recorded by an older release included.
@@ -292,6 +332,9 @@ func SettleMobileService(vars []byte, f MobileFacts) (next []byte, drops []strin
 			continue
 		}
 		held = append(held, part)
+	}
+	if f.Account && !slices.Contains(held, "account") {
+		held = append(held, "account")
 	}
 	slices.Sort(held)
 	slices.Sort(drops)

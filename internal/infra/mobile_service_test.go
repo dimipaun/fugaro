@@ -35,11 +35,11 @@ func TestSettleMobileService(t *testing.T) {
 		"on, half created": {vars: `{"enable_mobile_service": true}`, state: at("account", "service", "key"), tainted: at("service"),
 			held: []any{"account", "key"}, drops: at("service")},
 		"off, as an older release recorded phones": {vars: `{"enable_mobile_service": false}`, state: all,
-			held: []any{"account", "database", "key", "public", "ring", "role", "service"}},
+			held: []any{"account", "key", "public", "ring", "role", "service"}},
 		"on, its public binding gone from the cloud": {vars: `{"enable_mobile_service": true}`, state: WithoutMobilePublic(all),
-			held: []any{"account", "database", "key", "ring", "role", "service"}},
+			held: []any{"account", "key", "ring", "role", "service"}},
 		"another machine's": {vars: `{}`, state: all,
-			held: []any{"account", "database", "key", "public", "ring", "role", "service"}},
+			held: []any{"account", "key", "public", "ring", "role", "service"}},
 		"the key of a retiring orchestrator": {vars: `{}`, state: at("ring", "key", "role")},
 		"the key is the orchestrator's":      {vars: `{"enable_mobile_service": false}`, state: at("ring", "key", "role"), orchestrator: true},
 	} {
@@ -67,6 +67,48 @@ func TestSettleMobileService(t *testing.T) {
 				t.Errorf("drops = %v, want %v", drops, tc.drops)
 			}
 		})
+	}
+}
+
+// The account comes before the service only when asked for.
+func TestSettleMobileServiceMakesTheAccountFirst(t *testing.T) {
+	out, _, err := SettleMobileService([]byte(`{}`), MobileFacts{Account: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"mobile_service_held":["account"]`; !strings.Contains(strings.Join(strings.Fields(string(out)), ""), want) {
+		t.Errorf("settled %s, want %s", out, want)
+	}
+}
+
+// An earlier release's database role stays while a service that may need it is
+// there, and goes once that service is proven to need none.
+func TestKeepMobileDatabase(t *testing.T) {
+	service := mobileParts["service"]
+	for name, tc := range map[string]struct {
+		vars   string
+		state  []string
+		proven bool
+		kept   bool
+		drops  bool
+	}{
+		"never held":                 {vars: `{}`, state: []string{service}},
+		"an older service may serve": {vars: `{}`, state: []string{service, MobileDatabaseAddress}, kept: true},
+		"said so already":            {vars: `{"mobile_database_kept": true}`, state: []string{service, MobileDatabaseAddress}, kept: true},
+		"proven":                     {vars: `{"mobile_database_kept": true}`, state: []string{service, MobileDatabaseAddress}, proven: true, drops: true},
+		"no service":                 {vars: `{"mobile_database_kept": true}`, state: []string{MobileDatabaseAddress}, drops: true},
+		"gone":                       {vars: `{"mobile_database_kept": true}`, state: []string{service}, proven: true},
+	} {
+		out, drops, err := KeepMobileDatabase([]byte(tc.vars), tc.state, tc.proven)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(out), mobileDatabaseKept); got != tc.kept {
+			t.Errorf("%s: %s, want kept %v", name, out, tc.kept)
+		}
+		if (len(drops) == 1) != tc.drops {
+			t.Errorf("%s: drops %q", name, drops)
+		}
 	}
 }
 
@@ -124,7 +166,8 @@ func TestSettleMobileServiceKeepsWhatRuns(t *testing.T) {
 	const image = "us-east5-docker.pkg.dev/p/g/o/fugaro-credentials:9.0.0@sha256:aa"
 	st := goldenMobileState(t, func(c map[string]any) {
 		c["image"] = image
-		c["env"] = append(c["env"].([]any), map[string]any{"name": "FUGARO_IMPLICIT_ADMINS", "value": `["owner@example.com"]`})
+		c["env"] = append(c["env"].([]any), map[string]any{"name": "FUGARO_IMPLICIT_ADMINS", "value": `["owner@example.com"]`},
+			map[string]any{"name": "FUGARO_FIREBASE_API_KEY", "value": "a-web-key"})
 	})
 	out, _, err := SettleMobileService([]byte(`{"enable_mobile_service": true, "mobile_service_config": {"image": "older"}}`),
 		MobileFacts{State: st.Addresses(), Running: RunningMobileConfig(st), Prior: InstallationOutputs{MobileServiceConfig: json.RawMessage(`{"image": "never ran"}`)}})
@@ -142,12 +185,13 @@ func TestSettleMobileServiceKeepsWhatRuns(t *testing.T) {
 		URL             string           `json:"url"`
 		JobAccounts     []map[string]any `json:"job_accounts"`
 		ImplicitAdmins  []string         `json:"implicit_admins"`
+		APIKey          string           `json:"firebase_api_key"`
 	}
 	if err := json.Unmarshal(config, &got); err != nil {
 		t.Fatal(err)
 	}
 	if got.Image != image || MobileConfigImage(config) != image || got.FirebaseProject == "" || got.RTDBURL == "" || got.URL == "" ||
-		len(got.JobAccounts) == 0 || !slices.Equal(got.ImplicitAdmins, []string{"owner@example.com"}) {
+		len(got.JobAccounts) == 0 || !slices.Equal(got.ImplicitAdmins, []string{"owner@example.com"}) || got.APIKey != "a-web-key" {
 		t.Errorf("the settled config is %s", config)
 	}
 }

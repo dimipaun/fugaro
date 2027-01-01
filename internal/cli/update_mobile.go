@@ -125,7 +125,7 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		leftOff("its deployment node was not published: " + err.Error())
 		return
 	}
-	after, err := infra.SetMobileServiceOn(before)
+	after, err := infra.SetMobileServiceOn(before, e.lc.Budget.FirebaseAPIKey)
 	if err != nil {
 		leftOff(err.Error())
 		return
