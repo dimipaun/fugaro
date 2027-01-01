@@ -50,11 +50,6 @@ const (
 	// nobody has answered, so the daemon has
 	// stopped starting what the question holds back.
 	NotifyDecisionNeeded Kind = "decision-needed"
-	// NotifyMergedNeedsReview is a merge the escalation ladder made under its
-	// gate for an item whose ceiling is Pro's or Hotfix's, which is the one
-	// ceiling that merges and tells somebody (D2030): the work landed without
-	// a person reading it, and the line says how much it left behind.
-	NotifyMergedNeedsReview Kind = "merged-needs-review"
 	// NotifyCycleBlocked is the escalation of an item the cycle set blocked
 	// because it sits on a dependency cycle that crosses orchestrators (D3220):
 	// the cycle is on the item's note, and the line says the daemon stopped the
@@ -87,7 +82,7 @@ const (
 )
 
 // Kinds is the whole vocabulary.
-var Kinds = []Kind{NotifyRunFinished, NotifyDecisionNeeded, NotifyMergedNeedsReview, NotifyCycleBlocked, NotifyRunsSpent, NotifyRunPaused, NotifyPauseHalted}
+var Kinds = []Kind{NotifyRunFinished, NotifyDecisionNeeded, NotifyCycleBlocked, NotifyRunsSpent, NotifyRunPaused, NotifyPauseHalted}
 
 // Notification is one thing a tick says. Subject is the id the event is
 // about — the run's id, or the decision's — and Text is the line a person
@@ -136,8 +131,8 @@ func pausedNotice(runID, title string, n runstore.PauseNode) Notification {
 // halted with no credential (C3's `halt`) ended where it stood instead of
 // suspending itself, so no pause holds it and no resume is coming. It is the
 // reason that makes it this notice and not the run-finished line: every other
-// halt — a cap, the kill switch, a governance tripwire — is a run the ladder
-// already knows about, and this one is the pause mechanism's own failure. What
+// halt — a cap, the kill switch, a governance tripwire — is a run the next-move
+// step reads, and this one is the pause mechanism's own failure. What
 // the halt carries is the sentence its operator read — for this reason, the
 // reset the service named — and that is the one thing that tells a person
 // whether waiting is worth another launch, so it travels with the notice rather

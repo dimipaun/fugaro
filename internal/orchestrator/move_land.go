@@ -60,7 +60,7 @@ func (c *cycle) landMove(ctx context.Context, w WorkItem, m Move) (moved bool, w
 	if why := c.landHeld(w); why != "" {
 		return false, why, nil
 	}
-	if _, going := c.tick.ladderGoing[claimKey(c.state.AgentID, w)]; going || c.ladderUnread(w) {
+	if c.ladderGoing(ladderRun(w)) {
 		return false, "a run of it is going", nil
 	}
 	if _, _, why := pickStands(c.state, w, m); why != "" {

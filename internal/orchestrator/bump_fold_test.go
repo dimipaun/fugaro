@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
-	"github.com/dimipaun/fugaro/internal/stalled"
 )
 
 var foldNow = time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
@@ -131,26 +130,6 @@ func TestFoldBumpDraftNotBumped(t *testing.T) {
 	}
 	if len(next.Decisions) != 1 || next.Decisions[0].WaitingOn != orchestrator.OnPerson || !strings.Contains(next.Decisions[0].Question, "--release-bump java-api") {
 		t.Fatalf("decisions %+v", next.Decisions)
-	}
-}
-
-// The draft's question is the stalled step's too, so it asks no second one and
-// follows nothing up (R11 over D4949).
-func TestStalledLeavesAFailedBumpAlone(t *testing.T) {
-	for _, o := range []orchestrator.Outcome{orchestrator.OutcomeFailed, orchestrator.OutcomeSucceeded} {
-		next := foldBump(t, bumping(t, 1), bumpReport(o, false))
-		read := stalledOnce(12)
-		read.Runs = []stalled.Run{{Outcome: "ready"}, {Outcome: "draft", ReleaseBump: true}}
-		if d := stalled.Decide(stalled.PR{Runs: read.Runs, Unbumped: []string{"a/b#7"}}); d.Kind != stalled.Launch {
-			t.Fatalf("the rule alone no longer launches: %+v", d)
-		}
-		seams := &stalledSeams{reads: map[string]orchestrator.StalledReading{"wi-1": read}}
-		h := newHarness(t, next, foldNow)
-		h.tick.Stalled = seams.seams()
-		h.step()
-		if after := h.state(); len(seams.launch) != 0 || len(after.Decisions) != len(next.Decisions) {
-			t.Fatalf("after %s: launched %+v, decisions %+v", o, seams.launch, after.Decisions)
-		}
 	}
 }
 

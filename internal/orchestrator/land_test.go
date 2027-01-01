@@ -620,20 +620,6 @@ func TestLandMintRateLimitWaits(t *testing.T) {
 	h.asks("a missing permission", "lacks a permission")
 }
 
-func TestTriageSkipsLandingItems(t *testing.T) {
-	for policy, triaged := range map[projectpolicy.LandingPolicy]int{projectpolicy.LandingInJob: 0, projectpolicy.LandingManual: 1} {
-		h := oneReady(t)
-		h.tick.Land.Policy, h.host.policy = policy, policy
-		h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.Conflict = gitprov.LandConflictComputing })
-		stub := &triageStub{}
-		h.tick.Triage = orchestrator.TriageSeams{Read: stub, Act: stub, Log: stub}
-		h.turn(10 * 24 * time.Hour)
-		if len(stub.targets) != triaged {
-			t.Errorf("%s: triaged %d runs, want %d", policy, len(stub.targets), triaged)
-		}
-	}
-}
-
 func TestSweepLandingDeadline(t *testing.T) {
 	type F = orchestrator.LandFacts
 	later := func(f *F) { f.PushedAt = o6Now().Add(100 * time.Hour) }

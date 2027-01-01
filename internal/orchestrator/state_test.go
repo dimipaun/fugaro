@@ -625,8 +625,6 @@ func TestSchemasMatchTheStructs(t *testing.T) {
 			extra: []string{"op"},
 			defs: map[string]reflect.Type{
 				"work_item_op":      reflect.TypeOf(orchestrator.WorkItemOp{}),
-				"escalation":        reflect.TypeOf(orchestrator.Escalation{}),
-				"transition":        reflect.TypeOf(orchestrator.Transition{}),
 				"intent_op":         reflect.TypeOf(orchestrator.IntentOp{}),
 				"approve_op":        reflect.TypeOf(orchestrator.ApproveOp{}),
 				"plan_approve_op":   reflect.TypeOf(orchestrator.PlanApproveOp{}),

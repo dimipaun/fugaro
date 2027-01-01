@@ -2,7 +2,6 @@ package orchestrator_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,10 +12,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
-	"github.com/dimipaun/fugaro/internal/rigor"
-	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // TestASessionCancelsAnItemNothingIsRunning is the stop direction a session
@@ -669,195 +665,6 @@ func TestTheSchemasReadTheCancelOpAndTheHold(t *testing.T) {
 	if err := validates(stateSch, remarshal(t, doc)); err == nil {
 		t.Error("the state schema reads an item carrying a `hold` field, and the closed shape is what keeps the pause out of the document the release behind refuses")
 	}
-}
-
-// TestAHeldItemIsNotEscalatedByTheLadder: the hold stops every run the daemon
-// would start for the item, and a rung of the ladder is a run — an item a
-// person held is left where it stands, ledger and all, until the hold is
-// cleared.
-//
-// Mutation: drop the Holds check from ladderLaunchable and the held item below
-// is rebased under the pause.
-func TestAHeldItemIsNotEscalatedByTheLadder(t *testing.T) {
-	now := o6Now()
-	w, its := spentOn(t, "wi-1", now, rebased(now, headA, 1))
-	s := stack(t, now, []orchestrator.WorkItem{w}, its)
-	read := reading(rigor.POC, 4*time.Hour, headA)
-
-	// The item is one the ladder launches for: a head no rebase has seen, so
-	// the unheld cycle below starts one and the held one must not.
-	open, launched := ladderHeldTick(t, s, now, o6Caps())
-	launched.reads["wi-1"] = read
-	if _, err := open.Step(context.Background()); err != nil {
-		t.Fatalf("the unheld cycle ended as %v", err)
-	}
-	if len(launched.launched) != 1 {
-		t.Fatalf("the ladder launched %+v for an item a rebase is owed, and this test needs that launch to tell the hold from it", launched.launched)
-	}
-
-	held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("wi-1", true))
-	tick, l := ladderHeldTick(t, held, now, o6Caps())
-	l.reads["wi-1"] = read
-	rep, err := tick.Step(context.Background())
-	if err != nil {
-		t.Fatalf("the held cycle ended as %v", err)
-	}
-	if len(l.launched) != 0 {
-		t.Fatalf("the ladder launched %+v for an item a session held", l.launched)
-	}
-	if rep.Escalated != 0 {
-		t.Fatalf("the held cycle reports %d move(s), and a hold starts nothing", rep.Escalated)
-	}
-}
-
-// TestAHeldItemIsNotMergedByTheStalledStep: the hold stops the daemon's acts on
-// the item, and the stalled step's landing is the one that cannot be taken
-// back. A held item whose pull request the rule would land is left as it is,
-// and the cycle after the release lands it under the same reading.
-//
-// Mutation: drop the Holds check from stalledLand and the held item's pull
-// request is merged under the pause.
-func TestAHeldItemIsNotMergedByTheStalledStep(t *testing.T) {
-	now := o6Now()
-	w, it := stalledQuietItem(now)
-	s := tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it})
-
-	// The same reading lands an unheld item, so the held case below is told
-	// apart by the hold and nothing else.
-	open := newHarness(t, s, now)
-	openSeams := &stalledSeams{read: stalledShipped(42, false)}
-	open.tick.Stalled = openSeams.seams()
-	if rep := open.step(); len(openSeams.land) != 1 || rep.Stalled != 1 {
-		t.Fatalf("the unheld step landed %v and reports %d, and this test needs that landing to tell the hold from it", openSeams.land, rep.Stalled)
-	}
-
-	held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("wi-1", true))
-	h := newHarness(t, held, now)
-	seams := &stalledSeams{read: stalledShipped(42, false)}
-	h.tick.Stalled = seams.seams()
-	rep := h.step()
-	if len(seams.land) != 0 {
-		t.Fatalf("the stalled step merged %v for an item a session held", seams.land)
-	}
-	if len(seams.launch) != 0 {
-		t.Fatalf("the stalled step started %v for an item a session held", seams.launch)
-	}
-	if rep.Stalled != 0 {
-		t.Fatalf("the held cycle reports %d act(s), and a hold stops every one", rep.Stalled)
-	}
-}
-
-// TestAHeldItemIsNotMergedByTheRungThatMerges: the hold has to cover the rung
-// that merges, and the gate reads it nowhere — a launch the item may not be
-// given is what stops the two runs of the sequence, and a head whose review and
-// judge have already answered passes every clause below it. So the item held
-// while its judge was scoring would land under the pause, and a landing is the
-// one act of the ladder nobody can take back.
-//
-// Mutation: drop the Holds check from merge and the held item's pull request is
-// merged under the pause — and the cycle reaches the breaker instead of reading
-// as one waiting on a person's own release.
-func TestAHeldItemIsNotMergedByTheRungThatMerges(t *testing.T) {
-	now := o6Now()
-
-	// The same head under the same reading lands an unheld item, so the held
-	// case below is told apart by the hold and nothing else.
-	open := landable(t, now)
-	open.act("wi-1", r3Step(escalation.CeilingAutoMergeNotify), escalation.ReasonR2Clean, r3Read(headA))
-	if !slices.Equal(open.host.merged, []string{headA}) {
-		t.Fatalf("the unheld rung merged %v, and this test needs that landing to tell the hold from it", open.host.merged)
-	}
-
-	m := landable(t, now)
-	holdIn(t, m, "wi-1", true)
-	act, err := m.seams.Beyond()(context.Background(), itemAt(t, m.state(), "wi-1"),
-		r3Step(escalation.CeilingAutoMergeNotify), escalation.ReasonR2Clean, r3Read(headA))
-	if err != nil {
-		t.Fatalf("the held rung ended as %v", err)
-	}
-	if len(m.host.merged) != 0 {
-		t.Fatalf("the ladder merged %v for an item a session held: %v", m.host.merged, m.state().Facts)
-	}
-	if act != orchestrator.LadderWaiting {
-		t.Errorf("the held rung answers %v, and a pause is a wait rather than a cycle that did nothing (Report.Waited)", act)
-	}
-	if _, ok := m.state().Decision("wi-1-escalation"); ok {
-		t.Errorf("the held rung asked a person about the pause they placed themselves")
-	}
-	if e := m.item("wi-1").Escalation; e == nil || e.Rung != escalation.R2 || len(e.Transitions) != 2 {
-		t.Errorf("the held rung moved the ledger: %+v", e)
-	}
-
-	// The release is the whole of it: the same reading on the cycle after it
-	// lands the head, with nothing else written in between.
-	holdIn(t, m, "wi-1", false)
-	m.act("wi-1", r3Step(escalation.CeilingAutoMergeNotify), escalation.ReasonR2Clean, r3Read(headA))
-	if !slices.Equal(m.host.merged, []string{headA}) {
-		t.Errorf("the cycle after the release merged %v, and the hold was the only thing that stopped it", m.host.merged)
-	}
-}
-
-// TestAHeldItemIsNotSplitByTheRungThatStopsIt: rung 4 stops the item, so it is
-// the one rung of the ladder that moves a phase — and a hold says the item
-// stays in the phase the loop left it in, with the scope the split would file
-// filed when the person releases it.
-//
-// Mutation: drop the Holds check from split and a held item is cancelled and its
-// scope filed under the pause.
-func TestAHeldItemIsNotSplitByTheRungThatStopsIt(t *testing.T) {
-	now := o6Now()
-	blocked := func(t *testing.T) *beyondHarness {
-		t.Helper()
-		m := newBeyondHarness(t, now, nil, beyondItem("wi-1", r3Ledger(now, headA, 2)))
-		read := mergePass(headA)
-		read.Verdict = runstore.MergeJudge{
-			Verdict: runstore.MergeJudgeBlocked,
-			Reason:  "the split is the fundamental issue and not the rest",
-			Blocker: "the retry loop has no bound and no test covers it",
-			Model:   "test-judge",
-		}
-		m.reader.reads["wi-1"] = read
-		return m
-	}
-
-	m := blocked(t)
-	holdIn(t, m, "wi-1", true)
-	act, err := m.seams.Beyond()(context.Background(), itemAt(t, m.state(), "wi-1"),
-		r4Step(), escalation.ReasonChurnSame, r3Read(headA))
-	if err != nil {
-		t.Fatalf("the held rung ended as %v", err)
-	}
-	if act != orchestrator.LadderWaiting {
-		t.Errorf("the held rung answers %v, and a pause is a wait rather than a cycle that did nothing (Report.Waited)", act)
-	}
-	if w := m.item("wi-1"); w.Phase != orchestrator.PhaseFailed {
-		t.Errorf("the held item is %s, and rung 4 is a stop the hold keeps off", w.Phase)
-	}
-	if _, ok := m.state().Item("wi-1-split"); ok {
-		t.Errorf("a scope was filed under the pause: %+v", m.state().WorkItems)
-	}
-	if _, ok := m.state().Decision("wi-1-escalation"); ok {
-		t.Errorf("the held rung asked a person about the pause they placed themselves")
-	}
-
-	holdIn(t, m, "wi-1", false)
-	m.act("wi-1", r4Step(), escalation.ReasonChurnSame, r3Read(headA))
-	if w := m.item("wi-1"); w.Phase != orchestrator.PhaseCancelled {
-		t.Errorf("the item is %s after the release, and rung 4 stops it", w.Phase)
-	}
-	if _, ok := m.state().Item("wi-1-split"); !ok {
-		t.Errorf("the cycle after the release filed no scope: %+v", m.state().WorkItems)
-	}
-}
-
-// holdIn places or clears the hold on one item of a merge harness's node through
-// the write fence, so what the rung reads is a pause a session really placed:
-// a fact typed straight into the map would leave the class fence out of it.
-func holdIn(t *testing.T, m *beyondHarness, id string, hold bool) {
-	t.Helper()
-	m.edit(func(s *orchestrator.State) {
-		*s = mustApply(t, *s, orchestrator.Session, "session:20261208-090000-abcd", m.now, holdOp(id, hold))
-	})
 }
 
 func cancelOp(id, reason string) orchestrator.Op {

@@ -4,10 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
-	"github.com/dimipaun/fugaro/internal/rigor"
 )
 
 func capsFor(names ...string) orchestrator.Caps {
@@ -90,27 +88,6 @@ func TestMigrateV7KeepsASpentApproval(t *testing.T) {
 	}
 }
 
-// The ladder's runs are under the approval too.
-func TestLadderLeavesATeammatesItem(t *testing.T) {
-	now := o6Now()
-	for name, tc := range map[string]struct {
-		me   string
-		want int
-	}{"its own": {"owner", 1}, "a teammate's": {"teammate", 0}} {
-		t.Run(name, func(t *testing.T) {
-			w, its := spentOn(t, "wi-1", now, nil)
-			w.SpentApprovalBy = "owner"
-			h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now, "20261107-120000-c0de")
-			h.tick.Caps.Approvers = []string{tc.me}
-			l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
-			h.step()
-			if len(l.launched) != tc.want {
-				t.Errorf("launched %+v, want %d", l.launched, tc.want)
-			}
-		})
-	}
-}
-
 func TestBumpLeavesATeammatesItem(t *testing.T) {
 	for me, want := range map[string]int{"owner": 1, "teammate": 0} {
 		h, f := bumpHarness(t, bumpState(t, bumpNow, 1))
@@ -118,21 +95,6 @@ func TestBumpLeavesATeammatesItem(t *testing.T) {
 		h.step()
 		if len(f.got) != want {
 			t.Errorf("a daemon of %s started %d bump(s), want %d", me, len(f.got), want)
-		}
-	}
-}
-
-func TestStalledStepLeavesATeammatesItem(t *testing.T) {
-	now := o6Now()
-	for me, want := range map[string]int{"owner": 1, "teammate": 0} {
-		w, it := o6FailedItem("wi-1", now.Add(-time.Hour), now.Add(-30*time.Minute))
-		h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now, "20261107-120500-ff01")
-		seams := &stalledSeams{read: stalledOnce(42, failure.VerifyTimeout)}
-		h.tick.Stalled = seams.seams()
-		h.tick.Caps.Approvers = []string{me}
-		h.step()
-		if len(seams.asked) != want || len(seams.launch) != want {
-			t.Errorf("a daemon of %s read %v and started %d follow-up(s), want %d", me, seams.asked, len(seams.launch), want)
 		}
 	}
 }

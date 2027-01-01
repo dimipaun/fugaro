@@ -49,7 +49,7 @@ type Caps struct {
 	// of the policy read the block above comes from, and a switch it could not
 	// read is on. That both of them are this one field is what keeps the stop
 	// whole: every path that starts a run already asks it — the plan, the
-	// ladder, the decision agent — so a launch path added later asks both
+	// next move, the decision agent — so a launch path added later asks both
 	// switches without being written to. What the fold costs is that the caps
 	// alone do not say which switch is thrown; whoever built them does.
 	KillSwitch bool

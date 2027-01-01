@@ -37,11 +37,11 @@ Code: `internal/orchestrator/judge.go`, called for each item by `move_step.go` (
 
 ## What the daemon does with it
 
-Code: `internal/orchestrator/move_step.go`, in each cycle before the landing step. It decides alone on a node of schema 10: the triage step, the ladder, the decision agent's case for spent retries and the plan's own retry are off there.
+Code: `internal/orchestrator/move_step.go`, in each cycle before the landing step. It decides alone on a node of schema 10: the plan's own retry is off there.
 
 - It starts at most one run or judge in a cycle. So an update with many stopped items takes them up one by one, inside the caps on runs.
 - An item approved before its runs were counted keeps what its approval covered: the plan's one retry, and the landing step. No judge is asked about it. Once that is spent it waits for an approval, as before.
-- A run that the ladder had going at the update is waited for, one day at most. The ladder starts nothing.
+- A run that the ladder had going at the update is waited for until its own time limit, or one day where its record cannot be read.
 - Code's own `land` means that the landing gates decide. They skip nothing. What they find comes back as a move where one answers it: a conflict, failed checks, or a signed review that does not ship.
 - A conflict is rebased once under an approval. Where that run failed and the conflict stands, the judge picks another move, never `land`.
 - A merged or closed pull request that is not the item's own (author, branch, base) ends nothing: a person is asked.

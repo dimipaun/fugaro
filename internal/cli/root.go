@@ -449,7 +449,7 @@ var managedExemptCommands = map[string]string{
 	"runs show":                  "it only reads: one run's chain and what is left of its limits",
 	"runs stats":                 "it only reads: run records aggregated by the person who started each run",
 	"runs summary":               "it only reads: the window's run count and spend",
-	"runs watch":                 "it only reads: the triage the daemon would decide about the window's long runs",
+	"runs watch":                 "it only reads: what the triage rule says of the window's long runs",
 	"seats":                      "it only reads: the estimate a subscription's seat rule would count",
 	"secrets":                    "a parent command: it prints its own help, and the work is in set, ls and rm beside it",
 	"secrets allow":              "it writes an allow-list leaf of this machine's project config, and nothing in the project",

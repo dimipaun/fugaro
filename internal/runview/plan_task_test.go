@@ -185,8 +185,8 @@ var planTaskReaders = map[string]string{
 	// escaped line (cleanLine) asking a session to import a plan the operator
 	// already holds -- an import that is add-only, queued and unapproved. It
 	// admits no run, budgets nothing, grants nothing and launches nothing: the
-	// item is written unapproved by construction, and the ladder will not
-	// enter the rung that merges one (D2702).
+	// item is written unapproved by construction, and nothing
+	// merges one (D2702).
 	"internal/orchestrator/adopt.go": "files the record of a run in flight under the plan node its launch named, and names that plan in one fact (D2702, D2721, D2746)",
 	// Adoption's reader of the runs bucket (R4, D2702): the plan task a run's
 	// own launch record carries is read out here and into RunInFlight, which is
@@ -201,11 +201,10 @@ var planTaskReaders = map[string]string{
 	// launcher passes it through the command's own resolution, which is what
 	// writes it into the task and into launch.json -- the records a screen joins
 	// a run to its node with. Neither decides anything with it.
-	"internal/orchestrator/launch.go":            "carries the item's plan task into the launch spec (Spec.PlanTask, SpecOf), where the launcher reads it",
-	"internal/cli/orchestrator_launcher.go":      "passes the item's plan task into the command's own launch resolution, which records it in the task and in launch.json",
-	"internal/cli/orchestrator_followup.go":      "passes the item's plan task into the lookup of an earlier launch of the same follow-up, the task `fugaro run --pr` records",
-	"internal/cli/orchestrator_ladder_launch.go": "passes the item's plan task into the ladder's own launch and the lookup of an earlier one, as the follow-up launcher does",
-	"internal/cli/orchestrator_land_review.go":   "passes the item's plan task into the landing review's own launch, as the ladder's does",
+	"internal/orchestrator/launch.go":          "carries the item's plan task into the launch spec (Spec.PlanTask, SpecOf), where the launcher reads it",
+	"internal/cli/orchestrator_launcher.go":    "passes the item's plan task into the command's own launch resolution, which records it in the task and in launch.json",
+	"internal/cli/orchestrator_followup.go":    "passes the item's plan task into the lookup of an earlier launch of the same follow-up, the task `fugaro run --pr` records",
+	"internal/cli/orchestrator_land_review.go": "passes the item's plan task into the landing review's own launch",
 	// The import of a plan's graph (D2704): it writes the id as an item's
 	// plan_task, and matches on it so an item the daemon adopted for the same
 	// task is linked rather than duplicated (D2746). What the match decides is

@@ -518,10 +518,6 @@ func (x *wait) clock(was map[string]WaitingItem, now time.Time) {
 func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 	d := c.tick.Deadlines
 	x := wait{base: c.now}
-	// An item whose upstreams are still open waits on them.
-	if c.waiting[claimKey(c.state.AgentID, w)] {
-		return x, false
-	}
 	id := safetext.Field(w.ID)
 	it, open := openIntentOf(c.state, w.ID)
 	why := c.why[sweepKey(c.state.AgentID, w)]
@@ -592,7 +588,14 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 		return x, true
 	}
 	if !c.ready(w) {
-		return x, false
+		if !c.spentUncounted(w) {
+			return x, false
+		}
+		x.State, x.Reason, x.HeldBy = WaitJudge, "its approval is used up", "a new approval"
+		if c.state.SchemaVersion < 10 {
+			x.HeldBy = "fugaro update, then a new approval"
+		}
+		return x, true
 	}
 	x.State, x.deadline = WaitReady, d.ReadyDeadline()
 	c.stopped(&x, w, why)
@@ -606,6 +609,13 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 // bumpOwed reports whether a release bump, on its own timetable, is still due.
 func bumpOwed(w WorkItem) bool {
 	return len(w.PublicationsFrom) > 0 && (w.Bump == nil || !w.Bump.Done)
+}
+
+// spentUncounted reports whether the item failed under an approval that stored no
+// run limit and is used up, which no step of this release goes on from.
+func (c *cycle) spentUncounted(w WorkItem) bool {
+	return w.Phase == PhaseFailed && w.RunID != "" && w.Approved == nil && w.SpentApprovalAt != nil && !counted(w) &&
+		!c.state.Holds(w.ID) && !stalledAsked(c.state, w) && c.tick.Caps.notMine(w) == "" && !c.ladderGoing(ladderRun(w))
 }
 
 // ready reports whether only the daemon, or a person's hold, keeps the bound

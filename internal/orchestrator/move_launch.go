@@ -183,8 +183,8 @@ func (c *cycle) moveHeld(w WorkItem) string {
 	if c.tick.Caps.notMine(w) != "" {
 		return "it is a teammate's"
 	}
-	// A run the old ladder took has no intent for PlanMove to find.
-	if _, going := c.tick.ladderGoing[claimKey(c.state.AgentID, w)]; going || c.ladderUnread(w) {
+	// The old ladder's run has no intent for PlanMove to find.
+	if c.ladderGoing(ladderRun(w)) {
 		return "a run of it is going"
 	}
 	if c.unreadable[w.Repo] {

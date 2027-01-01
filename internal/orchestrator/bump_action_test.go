@@ -117,9 +117,6 @@ func TestBumpActionSpendsNoAttempt(t *testing.T) {
 	if n := orchestrator.AttemptsUnder(next, w.ID, now); n != 1 {
 		t.Fatalf("%d attempts under the approval, want 1", n)
 	}
-	if n := orchestrator.LadderRuns(next, w); n != 0 {
-		t.Fatalf("%d ladder runs, want 0", n)
-	}
 }
 
 func TestBumpActionUnderSpentApproval(t *testing.T) {
@@ -129,7 +126,7 @@ func TestBumpActionUnderSpentApproval(t *testing.T) {
 		t.Fatal("the fixture's approval is not spent")
 	}
 	next := startBump(t, s, now, &followUps{})
-	if w := next.WorkItems[0]; w.Approved != nil || w.Phase != orchestrator.PhaseReview || orchestrator.LadderRuns(next, w) != 0 {
+	if w := next.WorkItems[0]; w.Approved != nil || w.Phase != orchestrator.PhaseReview {
 		t.Fatalf("after the bump: %+v", w)
 	}
 }
