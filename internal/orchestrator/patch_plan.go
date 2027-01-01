@@ -109,7 +109,8 @@ func applyPlanApprove(s *State, op PlanApproveOp, a Actor) error {
 			recordPlanApproveSkip(s, item.ID, a.Class)
 			continue
 		}
-		if Approvable(*s, *w) != nil {
+		// A list read before a split would end it, and its pieces go on by themselves.
+		if Approvable(*s, *w) != nil || s.split(*w) && !s.NeedsPerson(*w) {
 			continue
 		}
 		approve(s, w, a)

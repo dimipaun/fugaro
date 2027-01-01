@@ -436,6 +436,20 @@ func TestSplitInheritsTheApprovalUntilTheTaskEnds(t *testing.T) {
 	}
 }
 
+// A plan approved from a list read before the split leaves the split alone.
+func TestSplitInheritsTheApprovalThroughAPlanApproval(t *testing.T) {
+	h, ids := splitTick(t, bigItem(t, 5), 2)
+	w := itemNow(t, h.state(), "wi-1")
+	op := orchestrator.Op{Op: orchestrator.OpPlanApprove, PlanApprove: &orchestrator.PlanApproveOp{Node: orchestrator.BacklogNode,
+		Items: []orchestrator.PlanApproveItem{{ID: "wi-1", Digest: orchestrator.SpecDigest(w)}}}}
+	if err := h.apply(orchestrator.Session, op); err != nil {
+		t.Fatal(err)
+	}
+	if s := h.state(); itemNow(t, s, "wi-1").Phase != orchestrator.PhaseBlocked || itemNow(t, s, ids[0]).Approved == nil {
+		t.Errorf("the split ended: %+v", s.WorkItems)
+	}
+}
+
 func TestSplitInheritsTheApprovalAndTheHold(t *testing.T) {
 	h, ids := splitTick(t, bigItem(t, 5), 2)
 	hold := func(on bool) orchestrator.Op {
