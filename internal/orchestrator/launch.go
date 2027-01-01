@@ -81,6 +81,9 @@ type Spec struct {
 	// JustStored is set on the start that follows the commit of a task stored in
 	// the same step: its checks were just passed. A re-issue never carries it.
 	JustStored bool
+	// Findings is a move's, and only the launch that stores the task has it: no
+	// intent records it, so a re-issue starts the stored task.
+	Findings MoveFindings
 }
 
 // SpecOf is the launch spec of a work item. It reads the item's own fields and
@@ -333,6 +336,10 @@ const (
 	// Kind (a rebase, a review or a judge), the PR, and the Engine and Context
 	// where it has any. It is committed only with its task stored.
 	ActionBeside ActionKind = "beside"
+	// ActionMove starts the run of a picked move (PlanMove). Its Spec carries the
+	// Kind, the PR, the Engine and the Findings, and it is committed only with its
+	// task stored: an intent without one would start a run that lacks the findings.
+	ActionMove ActionKind = "move"
 	// ActionAbandon closes an attempt nothing may start.
 	ActionAbandon ActionKind = "abandon"
 )
@@ -350,6 +357,8 @@ type Action struct {
 	Digest     Digest
 	ApprovalAt time.Time
 	Reason     string
+	// Move is an ActionMove's, recorded with its intent.
+	Move *LastMove
 }
 
 // Plan is one cycle's decision for one node: the launches and retries the
@@ -741,7 +750,7 @@ func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (S
 		return s, fmt.Errorf("%w: the item %q carries context or publications_from, and this starter cannot read its upstream", ErrInvalid, safetext.OneLine(w.ID))
 	}
 	switch a.Kind {
-	case ActionLaunch, ActionRetry, ActionBump, ActionBeside:
+	case ActionLaunch, ActionRetry, ActionBump, ActionBeside, ActionMove:
 		if err := d.claim(ctx, s, a.ItemID); err != nil {
 			return s, err
 		}
@@ -815,6 +824,10 @@ func (c *cycle) renew(ctx context.Context, d Starter, s State, a Action, stale e
 		return s, err
 	}
 	spec := attemptSpec(s, w, a.RunID)
+	if w.LastMove != nil {
+		// The findings of a move are in its stored task and nowhere else.
+		spec.Findings = MoveFindings{Run: a.RunID, Digest: spec.TaskDigest}
+	}
 	spec.Base, spec.TaskDigest = "", ""
 	stored, err := d.prepare(ctx, s, spec, runID, a.IntentID)
 	if err != nil {
@@ -991,7 +1004,8 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 	if d.Mint == nil || d.Commit == nil || d.Launcher == nil {
 		return s, errors.New("orchestrator: the starter carries no launcher, no commit or no mint, and a start it cannot record is one it must not make")
 	}
-	bump, beside := a.Kind == ActionBump, a.Kind == ActionBeside
+	bump, move := a.Kind == ActionBump, a.Kind == ActionMove
+	beside := a.Kind == ActionBeside || move && a.Spec.Kind == IntentRebase
 	var pins []string
 	var inputs []PublicationInput
 	var pr int
@@ -1002,12 +1016,15 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 			return s, fmt.Errorf("%w: item %q: a bump needs a pull request, a release_bump, its pins and a follow-up launcher", ErrInvalid, safetext.OneLine(a.ItemID))
 		}
 		pins, inputs, pr, releases = a.Spec.Context, a.Spec.PublicationInputs, a.Spec.PR, a.Spec.ReleaseBump
-	} else if beside {
+	} else if beside && !move {
 		if !(Intent{Kind: a.Spec.Kind}).besides() || a.Spec.Kind == IntentLand || d.preparer(s, a.Spec) == nil {
 			return s, fmt.Errorf("%w: item %q: this starter starts no %q run", ErrInvalid, safetext.OneLine(a.ItemID), safetext.OneLine(string(a.Spec.Kind)))
 		}
 		pins, inputs, pr = a.Spec.Context, a.Spec.PublicationInputs, a.Spec.PR
 	} else if w, ok := s.Item(a.ItemID); ok && !d.unpinned {
+		if move && (a.Move == nil || d.preparer(s, a.Spec) == nil) {
+			return s, fmt.Errorf("%w: item %q: this starter starts no move", ErrInvalid, safetext.OneLine(w.ID))
+		}
 		if pr = a.Spec.PR; pr != 0 && d.FollowUp == nil {
 			return s, fmt.Errorf("%w: item %q: this starter has no follow-up launcher", ErrInvalid, safetext.OneLine(w.ID))
 		}
@@ -1031,6 +1048,13 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 	}
 	if !bump && !beside {
 		op.RunID = &runID
+	}
+	if move {
+		op.LastMove = &LastMove{Move: a.Move.Move, At: now, HeadSHA: a.Move.HeadSHA}
+	}
+	if w, ok := s.Item(a.ItemID); ok && move && beside && w.Phase != PhaseReview {
+		review := PhaseReview
+		op.Phase = &review
 	}
 	if w, ok := s.Item(a.ItemID); ok && !bump && !beside && w.Phase != PhaseQueued {
 		// failed and blocked reach queued on their way to an attempt, and the
@@ -1069,13 +1093,13 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		op.Intent.Base, op.Intent.TaskDigest = "", ""
 		w, _ := paper.Item(a.ItemID)
 		spec := attemptSpec(paper, w, runID)
-		spec.Base, spec.TaskDigest = "", ""
+		spec.Base, spec.TaskDigest, spec.Findings = "", "", a.Spec.Findings
 		var stored StoredTask
 		stored, unstored = d.prepare(ctx, paper, spec, runID, a.IntentID)
-		if beside && unstored == nil && stored.Digest == "" {
+		if (beside || move) && unstored == nil && stored.Digest == "" {
 			unstored = fmt.Errorf("%w: item %q: no task was stored for run %s", ErrInvalid, safetext.OneLine(a.ItemID), runID)
 		}
-		if beside && unstored != nil {
+		if (beside || move) && unstored != nil {
 			return s, unstored
 		}
 		op.Intent.Base, op.Intent.TaskDigest = stored.Base, stored.Digest

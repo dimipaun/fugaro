@@ -177,36 +177,45 @@ func (c *cycle) blockSpent(ctx context.Context) error {
 			if !limitReached(c.state, w, c.now) || c.tick.Caps.notMine(w) != "" || c.ladderUnread(w) {
 				continue
 			}
-			note := fmt.Sprintf("its approval has no runs left (%d used): approve it again to give it more", runsUsed(c.state, w))
-			off, queued, blocked := true, PhaseQueued, PhaseBlocked
-			op := WorkItemOp{ID: w.ID, Phase: &blocked, Note: &note, ClearApproval: &off}
-			var ops []Op
-			switch w.Phase {
-			case PhaseFailed:
-				// The phase table reaches blocked from failed only through queued.
-				ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Phase: &queued}})
-			case PhaseReview:
-				if w.Bump == nil {
-					// It marks the open pull request, so a new approval bumps it (reopenBump).
-					op.Bump = &BumpState{}
-				}
-			}
-			ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &op})
-			next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
-			if err != nil {
+			if _, err := c.blockAtLimit(ctx, w); err != nil {
 				return err
 			}
-			if !ok {
-				continue
-			}
-			if err := c.commit(ctx, next); err != nil {
-				return err
-			}
-			c.rep.Blocked++
-			c.say(ctx, Notification{Kind: NotifyRunsSpent, Subject: w.ID, Text: note})
 		}
 		c.settle()
 	}
 	c.bind(0)
 	return nil
+}
+
+// blockAtLimit hands the bound node's item to a person, and answers the note it
+// then carries. An item that says so already is not said again.
+func (c *cycle) blockAtLimit(ctx context.Context, w WorkItem) (string, error) {
+	note := fmt.Sprintf("its approval has no runs left (%d used): approve it again to give it more", runsUsed(c.state, w))
+	if w.Phase == PhaseBlocked && w.Note == blockNoteMark+note {
+		return note, nil
+	}
+	off, queued, blocked := true, PhaseQueued, PhaseBlocked
+	op := WorkItemOp{ID: w.ID, Phase: &blocked, Note: &note, ClearApproval: &off}
+	var ops []Op
+	switch w.Phase {
+	case PhaseFailed:
+		// The phase table reaches blocked from failed only through queued.
+		ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Phase: &queued}})
+	case PhaseReview:
+		if w.Bump == nil {
+			// It marks the open pull request, so a new approval bumps it (reopenBump).
+			op.Bump = &BumpState{}
+		}
+	}
+	ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &op})
+	next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
+	if err != nil || !ok {
+		return note, err
+	}
+	if err := c.commit(ctx, next); err != nil {
+		return note, err
+	}
+	c.rep.Blocked++
+	c.say(ctx, Notification{Kind: NotifyRunsSpent, Subject: w.ID, Text: note})
+	return note, nil
 }

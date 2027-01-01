@@ -1174,7 +1174,7 @@ func (l *orchestratorLauncher) briefForAttempt(ctx context.Context, spec orchest
 	s := runstore.Open(l.env.bucket.Bucket, slug, runID)
 	ts, taskErr := s.ReadTask(ctx)
 	if errors.Is(taskErr, runstore.ErrNotFound) {
-		return l.briefFor(ctx, spec)
+		return l.attemptBrief(ctx, spec, s)
 	}
 	if taskErr != nil && !errors.Is(taskErr, runstore.ErrCorrupt) {
 		return "", remote(taskErr)
@@ -1201,7 +1201,7 @@ func (l *orchestratorLauncher) briefForAttempt(ctx context.Context, spec orchest
 			return "", err
 		}
 	}
-	brief, err := l.briefFor(ctx, spec)
+	brief, err := l.attemptBrief(ctx, spec, s)
 	if err != nil {
 		return "", err
 	}
