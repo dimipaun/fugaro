@@ -397,9 +397,11 @@ func outcomesOnly(s State, w *WorkItemOp) bool {
 		w.Intent.declares() || w.Intent.Base != "" || w.Intent.TaskDigest != "" {
 		return false
 	}
-	// A bump's fold also writes its bookkeeping, note and stop.
+	// A bump's fold also writes its bookkeeping, note and stop, and a run that names
+	// no pull request may stop its item.
 	bump := slices.ContainsFunc(s.Intents, func(it Intent) bool { return it.ID == w.Intent.ID && it.isBump() })
-	if !bump && (w.Note != nil || w.ClearApproval != nil || w.Bump != nil) {
+	stop := w.Phase != nil && *w.Phase == PhaseBlocked
+	if !bump && (w.Bump != nil || !stop && (w.Note != nil || w.ClearApproval != nil)) {
 		return false
 	}
 	if w.Title != nil || w.Repo != nil || w.Recipe != nil || w.RigorTier != nil ||

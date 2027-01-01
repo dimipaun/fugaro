@@ -132,16 +132,19 @@ func TestATeammatesBacklogRunIsTheirsToEnd(t *testing.T) {
 		folded   int
 		told     int
 	}{
-		"its approver's daemon":          {me: "owner", deadline: now.Add(time.Hour), folded: 1, told: 1},
+		"its approver's daemon":          {me: "owner", deadline: now.Add(time.Hour), folded: 1, told: 2},
 		"a teammate's":                   {me: "teammate", deadline: now.Add(time.Hour)},
 		"a teammate's, past the limit":   {me: "teammate", deadline: now.Add(-time.Minute), folded: 1},
-		"a teammate's, in the own queue": {me: "teammate", deadline: now.Add(time.Hour), own: true, folded: 1, told: 1},
+		"a teammate's, in the own queue": {me: "teammate", deadline: now.Add(time.Hour), own: true, folded: 1, told: 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := gcpfake.NewRTDB(t)
 			db := rtdbClient(t, f)
 			w, it := o6OpenItem("wi-1", run, now.Add(-3*time.Hour), now.Add(-2*time.Hour))
-			held := o6Node(t, now, w)
+			// Something waits for it, so its daemon asks as well as reports.
+			waits := o6Item("wi-2", orchestrator.PhaseQueued, now.Add(-3*time.Hour))
+			waits.DependsOn, waits.Approved = []string{"wi-1"}, nil
+			held := o6Node(t, now, w, waits)
 			held.Intents = []orchestrator.Intent{it}
 			main, backlog := o6Node(t, now), held
 			if tc.own {
