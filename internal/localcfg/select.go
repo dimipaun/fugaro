@@ -403,7 +403,7 @@ func (s *selector) agreesWithJoin(name, gcp string) error {
 	if err != nil {
 		return err
 	}
-	return s.refuse("%s is joined as %s, but FUGARO_CONFIG says %s: unset it, or remove %s", name, was, gcp, filepath.Join(dir, name))
+	return &SelectError{Joined: true, Msg: fmt.Sprintf("%s is joined as %s, but FUGARO_CONFIG says %s: unset it, or remove %s", name, was, gcp, filepath.Join(dir, name))}
 }
 
 // shared fetches the project's published config when the caller allows it

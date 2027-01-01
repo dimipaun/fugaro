@@ -130,11 +130,10 @@ func runIssueSubmit(cmd *cobra.Command, ref string, ask bool) error {
 	// (issueForeign).
 	lc, err := mineProject(ctx)
 	if err != nil {
-		// A project is selected and its names cannot be read, so nothing could
-		// be scrubbed of them.
+		// Only a run that names no project goes on without one: any other error
+		// is a project whose names could not be read, so not scrubbed either.
 		var sel *localcfg.SelectError
-		var bad *localcfg.BadJoinError
-		if errors.As(err, &sel) && sel.Joined || errors.As(err, &bad) {
+		if !errors.Is(err, errNoMineProject) && (!errors.As(err, &sel) || sel.Joined) {
 			return userErr("nothing was filed: %w", err)
 		}
 		lc = nil

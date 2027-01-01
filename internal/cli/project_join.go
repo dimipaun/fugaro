@@ -112,6 +112,9 @@ func saveJoin(known []string, name, gcp string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := bad[name]; err != nil {
+		return "", err // SaveJoined refuses it, after the default is written
+	}
 	known = slices.DeleteFunc(slices.Clone(known), func(n string) bool {
 		return bad[n] != nil && !slices.Contains(local, n)
 	})

@@ -554,6 +554,15 @@ func TestIssueSubmitRefusesAJoinedDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused("does not hold a GCP project ID")
+	if err := localcfg.WriteDefaultProject(os.Getenv, "aurora"); err != nil {
+		t.Fatal(err)
+	}
+	broken := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(broken, []byte("name: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FUGARO_CONFIG", broken)
+	refused(broken)
 }
 
 // TestIssueSubmitWithoutGhPrintsFallback: with no `gh` on PATH nothing is

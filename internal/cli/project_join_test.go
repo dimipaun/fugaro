@@ -247,6 +247,33 @@ func TestJoinAndLeaveBesideAnUnreadableJoin(t *testing.T) {
 	}
 }
 
+// A refused join leaves the default alone, and a project with its own config is
+// still the default beside a join of it that cannot be read.
+func TestJoinDefaultBesideABadJoin(t *testing.T) {
+	joinRig(t)
+	writeProject(t, "beta", "beta-proj")
+	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "state", "joined-projects")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("Not An ID"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("aurora")
+	if _, _, err := execute(t, "project", "join", "proj-1234"); err == nil || !strings.Contains(err.Error(), filepath.Join(dir, "aurora")) {
+		t.Errorf("joining over an unreadable join: %v, want its file named", err)
+	}
+	wantDefault(t, "")
+	if err := os.Remove(filepath.Join(dir, "aurora")); err != nil {
+		t.Fatal(err)
+	}
+	write("beta")
+	joinAurora(t)
+	wantDefault(t, "beta")
+}
+
 func TestJoinRefusedInAnAgentSession(t *testing.T) {
 	joinRig(t)
 	t.Setenv("CLAUDECODE", "1")
