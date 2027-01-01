@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/apply"
@@ -246,13 +245,8 @@ type initEngine struct {
 	// that runs a stage's own write.
 	rereadEnv initflow.Env
 
-	// The runs in flight as this run read them (readRunsInFlight): the
-	// registry's document and the project's paused chains, read once for the
-	// two steps that ask — the update door's note (announceRunsInFlight) and
-	// the credentials-service stage's phase-2 gate (credentialsClaimHeld).
-	// One read is what makes the note's count and the gate's count the same
-	// fact, and what keeps an installation with many runs from paying for the
-	// registry twice in one update.
+	// The runs in flight as this run read them, once (readRunsInFlight): the
+	// registry's document and the project's paused chains.
 	inFlightRead   bool
 	inFlightDB     *rtdb.Client
 	inFlightAgents map[string]map[string]budget.AgentEntry
@@ -265,24 +259,6 @@ type initEngine struct {
 	removalHold      map[string]bool
 	removalChecked   bool
 	removalUnchecked bool
-	// inFlightPausedErr is the paused walk's own failure (pausedRuns): the
-	// runs bucket this machine could not open, which the door's note reads as
-	// silence and the phase-2 gate as a refusal. Kept apart from inFlightErr
-	// because the two askers answer a failed read differently, and the note
-	// may not lose its count over a bucket the gate is the one that must
-	// refuse on.
-	inFlightPausedErr error
-
-	// The runs this installation LAUNCHED, as the runs bucket's own launch
-	// records date them (runsLaunchedInFlight): the phase-2 gate's second
-	// source, and not the door's, because a run's repository claim is fixed at
-	// launch rather than at its bootstrap — so a run the launcher created a
-	// moment ago is one no registry entry names, and one whose entry appeared
-	// after the phase-1 deploy may still have been launched before it. Read
-	// once for the gate's own two askers (the image move and the deploy).
-	launchedRead bool
-	launchedRuns []launchedRun
-	launchedErr  error
 }
 
 // environment runs the environment check once (it prints the local
@@ -1201,17 +1177,6 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// both doors — `fugaro setup` creates the installation whose record this
 	// is, and `fugaro update` is the command that keeps it true.
 	e.tailStep("Writing the installation's locations", func() { e.recordLocations(ctx) })
-	// And R1's: the time this installation's credentials service first ran a
-	// release that signs the repository claim, written into this machine's own
-	// config for the release that drops the repository table to read (T13 of
-	// docs/credentials-identity-repo). It is here for the reason the eight
-	// above are — the converge has applied everything it had, so the service
-	// the record dates is the one this run leaves behind — and it is here
-	// rather than where the block is written because that write comes before
-	// the apply: a record made there would date a deploy the apply may never
-	// make. It never moves a value already there, and a record it could not
-	// write is a warning and never a failed upgrade (the HARD RULE).
-	e.tailStep("Recording the credentials service's first deploy", func() { e.recordRepoClaimDeploy() })
 	// And D2966's: the run summaries the runs before this release have none of,
 	// created in place so `runs ls` reads two objects a row instead of three
 	// (update_summary.go). It is here for the reason above — the converge
@@ -1835,29 +1800,18 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 		if err := e.ensureIntakeBlock(ctx); err != nil {
 			return err
 		}
-		skipGate := false
 		if e.credentialsServiceRecorded() {
-			// A service the machine's config records is live, and a fresh
-			// workdir must not plan it away: with runs in flight the block
-			// carries the image the service runs, as an existing block does.
-			if why, byRuns := e.credentialsClaimGate(ctx); byRuns {
-				image, deployed, liveWhy := e.liveImage(ctx, infra.CredentialsServiceName)
-				switch {
-				case liveWhy != "":
-					return e.notDeployed("the credentials service", true, liveWhy)
-				case deployed && infra.CredentialsServiceImageRelease(image) != releaseVersion():
-					// Not "older": a live image newer than this binary, or one whose
-					// release cannot be read, is carried too, never rolled back.
-					if err := e.writeCredentialsBlock(image); err != nil {
-						return err
-					}
-					e.sayServiceHeld(why, byRuns)
-					return nil
-				}
-				skipGate = deployed
+			// Another machine may have moved the live service past this binary, and
+			// a fresh workdir has no recorded image to say so: never roll it back.
+			image, deployed, why := e.liveImage(ctx, infra.CredentialsServiceName)
+			if why != "" {
+				return e.notDeployed("the credentials service", true, why)
+			}
+			if deployed && newer(infra.CredentialsServiceImageRelease(image), releaseVersion()) {
+				return e.writeCredentialsBlock(image)
 			}
 		}
-		return e.deployCredentialsService(ctx, skipGate)
+		return e.deployCredentialsService(ctx)
 	}
 	_, err = e.writeCarriedCredentials(ctx, doc)
 	return err
@@ -2153,191 +2107,11 @@ const (
 	credentialsDevBuildHeld = "a development build resolves no released image"
 )
 
-// credentialsClaimHeld is T9's phase-2 gate, as the reason the credentials
-// service's image is not moved (or the service not deployed), and "" when the
-// move may go ahead: the release that drops the repository table (T8) may only
-// replace the installation's service once no run that started before the last
-// deploy of a claim-signing service is still in flight, because a run minted
-// before that deploy carries no repository claim and the phase-2 service
-// resolves a repository from nothing else (credsvc.ResolveRepo, R1).
-//
-// It is asked exactly where a phase-2 service would otherwise reach the
-// installation — the image move (moveCredentialsImage) and the deploy that
-// composes the block from the config (deployCredentialsService) — and it
-// refuses neither the run nor the installation: the rest of the update
-// converges, the service keeps the image and the block it has, and the next
-// `fugaro update` asks again. Nothing here waits for a run, and nothing here
-// touches what one holds (the HARD RULE; docs/design/update-in-flight.md).
-//
-// Three answers, and the third is why it returns a sentence rather than an
-// error:
-//
-//   - No record: this machine has never run an update of a release that signs
-//     the claim (a second machine of one installation, U6, or a service from
-//     before 0.36.0 — the record is a fact of the machine that deployed, never
-//     published). No run can then be dated, so every run in flight counts, and
-//     with none the move goes ahead: recordRepoClaimDeploy stamps the record
-//     once the service runs this release. Sending the operator to an older
-//     release instead would be a step beyond `fugaro update`.
-//   - Runs in flight started before the record: the count, and no wait of days
-//     (D3820) — the check is exact and not a clock, because a run older than
-//     the identity's own lifetime cannot exist.
-//   - A count that could not be read is a refusal too: the runs in flight are
-//     the whole of the evidence, so an installation whose registry, whose
-//     paused walk's bucket, or whose launch records cannot be read is one this
-//     run may not sign a run out of its repository over. One pause inside a
-//     bucket that did open is not that: it is left out of the count and the
-//     door says so (pauseUnreadProblem).
-//
-// The count is made of the runs in flight as the two documents this machine
-// can read date them (runsBeforeTheClaimDeploy): the registry's entries —
-// "running" — the runs bucket's launch records, which are the runs between
-// their launch and their bootstrap's entry — "launching" — and the paused
-// chains — "pending", less those whose resume never started or that only this
-// release can start (pauseCounts.unstarted): such a pause can stand for good, and
-// the release that ends it is the one this gate holds back (issue 6687). No one of the three is the count, and the launch record
-// is the one that dates a run's claim: it is fixed when the run is launched
-// (run.go's launchTicketFor) and not when the run's own bootstrap writes its
-// registry entry.
-func (e *initEngine) credentialsClaimHeld(ctx context.Context) string {
-	why, _ := e.credentialsClaimGate(ctx)
-	return why
-}
-
-// credentialsClaimGate is credentialsClaimHeld with whether the hold is a count
-// of runs in flight, as against a record or a read that could not be used.
-func (e *initEngine) credentialsClaimGate(ctx context.Context) (why string, byRuns bool) {
-	// No record dates no run: the zero instant counts every run in flight, and
-	// with none in flight there is no pre-claim run left to strand.
-	var at time.Time
-	if rec := e.repoClaimDeployRecord(); rec != "" {
-		var err error
-		if at, err = time.Parse(time.RFC3339, rec); err != nil {
-			return "the recorded claim-signing deploy is not an RFC3339 instant: fix credentials_service.repo_claim_deployed_at", false
-		}
-	}
-	if _, err := e.readRunsInFlight(ctx); err != nil {
-		return runsUnreadable(err), false
-	}
-	if err := e.inFlightPausedErr; err != nil {
-		return runsUnreadable(err), false
-	}
-	launched, err := e.runsLaunchedInFlight(ctx)
-	if err != nil {
-		return runsUnreadable(err), false
-	}
-	n := runsBeforeTheClaimDeploy(e.inFlightAgents, launched, at) + e.inFlightPauses.paused - e.inFlightPauses.unstarted
-	switch {
-	case n > 0 && at.IsZero():
-		return fmt.Sprintf("%s in flight and no claim-signing deploy recorded: update once they end", runsPhrase(n)), true
-	case n > 0:
-		return fmt.Sprintf("%s in flight started before the claim-signing deploy", runsPhrase(n)), true
-	}
-	return "", false
-}
-
-// sayServiceHeld says the gate left the service's image where it is, and names
-// the pause a person can end the wait by, or the hold that keeps one waiting.
-func (e *initEngine) sayServiceHeld(why string, byRuns bool) {
-	fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
-	if line := pauseHoldingLine(e.inFlightPauses.overdue); line != "" {
-		fmt.Fprintln(e.r.w, line)
-	}
-	if p := e.inFlightPauses; byRuns && p.heldScope != "" {
-		lift, where := holdLiftFor(e.lc, p.heldSlug)
-		fmt.Fprintln(e.r.w, "paused runs cannot resume while new runs are on hold: "+lift)
-		if where != "" {
-			fmt.Fprintln(e.r.w, "  run it "+where) // indented, so the screen keeps it with its line
-		}
-	}
-}
-
-// runsUnreadable is the gate's refusal when one of the reads it counts on
-// could not be made — the registry, the paused walk's own bucket
-// (inFlightPausedErr), or the runs bucket's launch records: the count is the
-// whole of the evidence this gate has, and a count that could not be read is a
-// refusal too (the function's own rule above).
-func runsUnreadable(err error) string {
-	return fmt.Sprintf("the runs in flight could not be read: %s", safetext.Clip(safetext.FieldErr(err).Error(), 40))
-}
-
-// repoClaimDeployRecord is the time T13 recorded in this machine's own config
-// (localcfg.CredentialsService.RepoClaimDeployedAt): when this machine's
-// update last found the installation served by a release whose credentials
-// service signs the repository claim. Empty is "no such deploy is recorded
-// here", in which the gate counts every run in flight rather than guess at
-// their dates (U6), and it is read from the CONFIG and never from the installation's
-// tfvars: the record dates one machine's deploy, and a second machine's copy
-// of it would be a fact about a deploy that machine never made.
-func (e *initEngine) repoClaimDeployRecord() string {
-	if e.lc == nil || e.lc.CredentialsService == nil {
-		return ""
-	}
-	return e.lc.CredentialsService.RepoClaimDeployedAt
-}
-
 // credentialsServiceRecorded is whether this machine's config says the
 // installation HAS a credentials service: the block writeConfig writes from
-// the installation root's outputs and clears when they carry none. It is the
-// fact that tells the first deploy of a service (which no run can have been
-// minted by, so the phase-2 gate has nothing to protect) from a run that
-// composes the block for an installation another machine already deployed —
-// the state in which this release's image is the phase-2 service arriving at
-// an installation that has one.
+// the installation root's outputs and clears when they carry none.
 func (e *initEngine) credentialsServiceRecorded() bool {
 	return e.lc != nil && e.lc.CredentialsService != nil
-}
-
-// runsBeforeTheClaimDeploy counts the runs that started before at, each one
-// counted once: the runs the registry still holds (agents) and the runs the
-// runs bucket holds a launch record for (launched). Its caller adds the paused
-// chains (credentialsClaimHeld) and this function reads no pause: a pause's own
-// record carries no start, so there is nothing here to compare.
-//
-// Two sources because a run is dated from its two ends and either one alone
-// misses a run the gate is about. A run's entry is written when it starts and
-// removed when it ends, so the registry is the set of runs actually running
-// (runsInFlight) and StartedAt is what it started at, in milliseconds since the
-// epoch — the run's OWN bootstrap, which for a run launched before the
-// claim-signing deploy may be after it. A run's repository claim, which is what
-// the phase-2 service resolves a repository from (R1), is fixed when it is
-// LAUNCHED (run.go's launchTicketFor), so the launch record's own time is the
-// one this gate's question is dated by, and a run whose job is still queued has
-// no registry entry at all. The union is the acceptance's "still running,
-// launching or pending".
-//
-// A run that cannot be dated — an entry that names no start, or a launch
-// record that carries none — is counted as before: the gate exists to keep from
-// signing a run out of its repository, and a run that cannot be shown to be
-// newer must not be read as one.
-//
-// The paused chains the caller adds are counted whole and not dated: a
-// suspended run's execution has ended (R12), so it holds no registry entry,
-// and a chain that resumes after this update mints nothing new — it runs on
-// the identity it was launched with, which is exactly the identity this gate
-// exists to keep resolvable.
-func runsBeforeTheClaimDeploy(agents map[string]map[string]budget.AgentEntry, launched []launchedRun, at time.Time) int {
-	n := 0
-	seen := map[string]bool{}
-	for slug, runs := range agents {
-		for runID, entry := range runs {
-			if !at.IsZero() && entry.StartedAt != 0 && !time.UnixMilli(entry.StartedAt).Before(at) {
-				continue
-			}
-			seen[slug+"/"+runID] = true
-			n++
-		}
-	}
-	for _, l := range launched {
-		if seen[l.slug+"/"+l.runID] {
-			continue
-		}
-		if !at.IsZero() && !l.at.IsZero() && !l.at.Before(at) {
-			continue
-		}
-		n++
-	}
-	return n
 }
 
 // credentialsMoveHeld is why a run may not write a node whose version rises:
@@ -2465,7 +2239,7 @@ func (e *initEngine) moveCredentialsImage(ctx context.Context) error {
 	if ver == "" {
 		return nil
 	}
-	doc, recImage, err := e.recordedCredentialsImage()
+	doc, _, err := e.recordedCredentialsImage()
 	if err != nil {
 		return err
 	}
@@ -2486,25 +2260,6 @@ func (e *initEngine) moveCredentialsImage(ctx context.Context) error {
 	}
 	if !stale {
 		return nil
-	}
-	// T9's phase-2 gate, before the resolve and before the write: this run may
-	// not put this release's service on an installation whose claim-signing
-	// deploy is not recorded on this machine, or one whose runs from before
-	// that deploy are still in flight. The tfvars keep the image they have —
-	// this write is the desired state, so writing it would deploy the service
-	// on this run's own apply — and the run converges everything else.
-	//
-	// It is asked about the credentials service's OWN image and not about the
-	// four the move re-pins: an installation whose service is already this
-	// release's has the phase-2 service, so refusing here because the voice hop
-	// or the daemon beside it is a release behind would hold back a step this
-	// task is not about and leave that revision stale for as long as the hop
-	// is.
-	if credentialsImageStale(ver, recImage) {
-		if why, byRuns := e.credentialsClaimGate(ctx); why != "" {
-			e.sayServiceHeld(why, byRuns)
-			return nil
-		}
 	}
 	pinned, err := e.credentialsResolve(ctx)
 	if err != nil {
@@ -2814,24 +2569,7 @@ func (e *initEngine) notDeployed(what string, deployed bool, cause string) error
 // Every one of these refusals STOPS the run where this machine's config records
 // a service (a fresh workdir on a second machine, or one whose tfvars were
 // lost): tfvars with no block plan the live service and its bundle away.
-//
-// The one refusal that is not about the installation's facts is T9's phase-2
-// gate (credentialsClaimHeld), asked where this machine's config says the
-// installation ALREADY has a service: the block this run composes then carries
-// this release's image, so the apply would be the phase-2 service arriving at
-// an installation where a run from before the claim-signing deploy may still
-// be in flight. An installation that has no service yet is
-// not gated at all: nothing was ever minted by it, so there is no run of it
-// the dropped table could strand.
-func (e *initEngine) deployCredentialsService(ctx context.Context, skipGate bool) error {
-	// T9's gate first, and before the facts: it is the more specific refusal,
-	// and an installation whose service another machine already deployed is
-	// exactly the one this run must not replace the image of.
-	if !skipGate && e.credentialsServiceRecorded() {
-		if why := e.credentialsClaimHeld(ctx); why != "" {
-			return e.notDeployed("the credentials service", true, why)
-		}
-	}
+func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	// The installation's own facts, and before the resolve: an
 	// installation that cannot carry the service at all spends no registry read
 	// on its behalf. This is the same question infra.Credentials asks with its

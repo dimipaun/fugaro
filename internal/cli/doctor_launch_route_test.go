@@ -201,17 +201,13 @@ func TestHoldLiftOfAnUnlistedRepositoryIsShort(t *testing.T) {
 	if len(checks) != 1 {
 		t.Fatalf("checks = %+v, want one", checks)
 	}
-	var out strings.Builder
-	e := &initEngine{r: &initRun{w: &out}, lc: lc, inFlightPauses: pauseCounts{heldScope: "repo", heldSlug: slug}}
-	e.sayServiceHeld("runs are in flight", true)
-	for _, said := range []string{checks[0].Fix, out.String()} {
-		if !strings.Contains(said, "in a checkout of "+slug) {
-			t.Errorf("no word of which repository: %q", said)
-		}
-		for _, l := range strings.Split(said, "\n") {
-			if utf8.RuneCountInString(l) > 140 {
-				t.Errorf("a line is %d characters: %q", utf8.RuneCountInString(l), l)
-			}
+	said := checks[0].Fix
+	if !strings.Contains(said, "in a checkout of "+slug) {
+		t.Errorf("no word of which repository: %q", said)
+	}
+	for _, l := range strings.Split(said, "\n") {
+		if utf8.RuneCountInString(l) > 140 {
+			t.Errorf("a line is %d characters: %q", utf8.RuneCountInString(l), l)
 		}
 	}
 }

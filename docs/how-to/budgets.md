@@ -29,7 +29,7 @@ Day to day: `fugaro budget show`, `fugaro budget preview --recipe <name> --runs 
 
 **Before an upgrade or other maintenance**, stop new runs and let the ones in progress finish: `fugaro project hold --reason "upgrading" --for 2h`, then `fugaro project hold --lift`. Add `--repo owner/name` for one repository. Queued work waits and starts after the hold.
 
-A paused run cannot resume during a hold, and `fugaro update` leaves the credentials service's image where it is while one waits. If update says so, lift the hold, let the paused runs finish and run `fugaro update` again.
+A paused run cannot resume during a hold; it resumes after the lift.
 
 **There is no off.** Every job carries the backend and every run opens a session, so to stop refusing calls set the mode back to `observe`; the database, its data and the caps stay.
 

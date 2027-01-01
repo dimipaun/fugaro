@@ -216,10 +216,8 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 		if len(fig.overdue) != 1 || fig.holderUnread == nil {
 			t.Fatalf("figures = %+v, want the pause and the cause", fig)
 		}
-		for _, l := range []string{pauseOverdueLine(fig.overdue), pauseHoldingLine(fig.overdue)} {
-			if !strings.Contains(l, "run `fugaro update` again") || strings.Contains(l, "fugaro resume") || len(l) > 140 {
-				t.Errorf("the update's line is %d characters, want the same command again and no resume: %s", len(l), l)
-			}
+		if l := pauseOverdueLine(fig.overdue); !strings.Contains(l, "run `fugaro update` again") || strings.Contains(l, "fugaro resume") || len(l) > 140 {
+			t.Errorf("the update's line is %d characters, want the same command again and no resume: %s", len(l), l)
 		}
 	})
 

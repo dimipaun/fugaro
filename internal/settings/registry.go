@@ -1478,12 +1478,9 @@ var localRows = []Row{
 	loc("watch.burn_alert_usd_per_hour", "Fugaro's own alert threshold", "settings set", docSetup),
 	loc("mailbox.keychain_item", "the keychain item the subscription design names", "secrets", docSetup),
 	loc("credentials_service.url", "none: the credentials service is not deployed", "setup", docSetup),
-	// The first deploy's time is local-only (T13 of
-	// docs/credentials-identity-repo): it is the age the phase-2 release reads
-	// before it deletes the Terraform-held claim table, so it is a fact of this
-	// machine's own deploy and never travels to a teammate's file. Absent from
-	// an installation whose service does not sign the repository claim.
-	locLocal("credentials_service.repo_claim_deployed_at", "none: no deploy of a service that signs the repository claim is recorded", "setup", docIdentityRepo),
+	// A record earlier releases wrote and nothing reads; still known, so that a
+	// file carrying it loads.
+	locLocal("credentials_service.repo_claim_deployed_at", "none: a retired record of an earlier release", "setup", docIdentityRepo),
 	// The intake's address is local-only (D3770): it is where a person's token
 	// goes, so the shared file never carries it and no launcher may write it —
 	// `fugaro setup` and `fugaro update` write it from the installation's own
