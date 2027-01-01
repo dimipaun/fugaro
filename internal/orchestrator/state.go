@@ -221,9 +221,6 @@ func (p Phase) Startable() bool {
 	return p == PhaseQueued || p == PhaseFailed || p == PhaseBlocked
 }
 
-// NeedsApproval reports whether nothing runs for w until a person approves it.
-func (w WorkItem) NeedsApproval() bool { return w.Approved == nil && w.Phase.Startable() }
-
 // CanMoveTo reports whether an item may move from p to next, by the spec's
 // table: queued -> running -> review -> done, any active phase -> failed,
 // blocked or cancelled, and failed or blocked -> queued, which is the path a
@@ -754,6 +751,10 @@ func HoldFactKey(id string) string { return HoldFactPrefix + id }
 // nextAttempt, which is the one place the pause changes what happens.
 func (s State) Holds(id string) bool {
 	_, ok := s.Facts[HoldFactKey(id)]
+	if w, _ := s.Item(id); !ok && w.SplitFrom != "" {
+		// Pausing a task pauses what it was split into.
+		_, ok = s.Facts[HoldFactKey(w.SplitFrom)]
+	}
 	return ok
 }
 
@@ -1861,6 +1862,9 @@ func heldByOthers(work []WorkItem, intents []Intent, w WorkItem) error {
 	for _, o := range work {
 		if o.ID == w.ID {
 			continue
+		}
+		if o.ID == w.SplitFrom && !o.Phase.Done() {
+			return fmt.Errorf("%w: %q is a piece of %q, which is not finished", ErrInvalid, safetext.OneLine(w.ID), safetext.OneLine(o.ID))
 		}
 		if o.Names(w.ID) {
 			return fmt.Errorf("%w: %q is still named by %q, and a dependency that is not there is not done", ErrInvalid, safetext.OneLine(w.ID), safetext.OneLine(o.ID))

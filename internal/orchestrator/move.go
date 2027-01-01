@@ -211,7 +211,7 @@ func settleClash(ctx context.Context, db CAS, next *State, src, dst State, moved
 		if note == "" {
 			continue
 		}
-		w.revoke()
+		next.revoke(w)
 		w.SpentApprovalAt, w.SpentApprovalBy, w.Note = nil, "", note
 		if w.Phase != PhaseRunning {
 			w.Phase, w.Note = PhaseBlocked, blockNoteMark+note

@@ -51,7 +51,7 @@ const phaseArchived = "archived"
 
 func taskDoc(t *orchestratorTarget, action string, s orchestrator.State, w orchestrator.WorkItem, changed bool) orchestratorTaskDoc {
 	return orchestratorTaskDoc{Version: orchestratorOutputVersion, Kind: "task", ID: t.id, Action: action, Item: w.ID,
-		Node: orchestrator.ShardName(t.node.Shard()), Phase: string(w.Phase), Approved: !w.NeedsApproval() && w.ApprovedBy() != "",
+		Node: orchestrator.ShardName(t.node.Shard()), Phase: string(w.Phase), Approved: !s.NeedsApproval(w) && w.ApprovedBy() != "",
 		Held: s.Holds(w.ID), Changed: changed}
 }
 
@@ -273,7 +273,7 @@ func runOrchestratorSubmit(cmd *cobra.Command, o *orchestratorPatchOptions, repo
 		text = fmt.Sprintf("%s was already submitted and is %s: change the brief to run it again\n", id, w.Phase)
 	default:
 		text = fmt.Sprintf("%s was already submitted: it is %s%s\n", id, w.Phase, taskStanding(s, w))
-		if w.NeedsApproval() {
+		if s.NeedsApproval(w) {
 			text += o.approvalLine(w.ID, orchestrator.BacklogNode)
 		}
 	}
@@ -325,7 +325,7 @@ func storeLongBrief(ctx context.Context, lc *localcfg.Config, brief itemBrief) e
 
 func taskStanding(s orchestrator.State, w orchestrator.WorkItem) string {
 	said := ", not approved"
-	if by := w.ApprovedBy(); by != "" && !w.NeedsApproval() {
+	if by := w.ApprovedBy(); by != "" && !s.NeedsApproval(w) {
 		said = ", approved by " + safetext.Field(by)
 	}
 	if s.Holds(w.ID) {
@@ -375,6 +375,9 @@ func newOrchestratorHoldCmd(hold bool, cmd *cobra.Command) *cobra.Command {
 				if err != nil || s.Holds(w.ID) == hold {
 					return nil, err
 				}
+				if _, own := s.Facts[orchestrator.HoldFactKey(w.ID)]; !hold && !own {
+					return nil, userErr("%s is paused with %s, the task it is a piece of: resume that one", safetext.Field(id), safetext.Field(w.SplitFrom))
+				}
 				return []orchestrator.Op{{Op: orchestrator.OpWorkItemUpsert, WorkItem: &orchestrator.WorkItemOp{ID: id, Hold: &hold}}}, nil
 			})
 		if err != nil {
@@ -395,7 +398,7 @@ func newOrchestratorHoldCmd(hold bool, cmd *cobra.Command) *cobra.Command {
 					text += "its run goes on: `fugaro cancel " + it.RunID + "` stops it\n"
 				}
 			}
-		} else if w.NeedsApproval() {
+		} else if s.NeedsApproval(w) {
 			text += o.approvalLine(id, doc.Node)
 		}
 		return o.printTask(cmd.OutOrStdout(), doc, text)

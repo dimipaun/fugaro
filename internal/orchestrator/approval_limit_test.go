@@ -262,6 +262,13 @@ func inheritOp(id, from string) orchestrator.Op {
 	return orchestrator.Op{Op: orchestrator.OpWorkItemInherit, Inherit: &orchestrator.InheritOp{ID: id, From: from}}
 }
 
+// splitOp records that id was split at kindNow.
+func splitOp(id string) orchestrator.Op {
+	return upsertOp(id, func(op *orchestrator.WorkItemOp) {
+		op.LastMove = &orchestrator.LastMove{Move: "split", At: kindNow}
+	})
+}
+
 // pieceOp files one piece of wi-1.
 func pieceOp(s orchestrator.State, id string) orchestrator.Op {
 	p := s.WorkItems[0]
@@ -276,7 +283,7 @@ func splitState(t *testing.T, limit projectpolicy.RunsPerTask) orchestrator.Stat
 	t.Helper()
 	s := mustDeclare(t, limitedState(t, 10, limit), "wi-1", orchestrator.IntentRun)
 	return mustApply(t, s, orchestrator.Daemon, "d", kindNow,
-		phaseOp("wi-1", ptr(orchestrator.PhaseQueued), nil), phaseOp("wi-1", ptr(orchestrator.PhaseBlocked), nil),
+		phaseOp("wi-1", ptr(orchestrator.PhaseQueued), nil), phaseOp("wi-1", ptr(orchestrator.PhaseBlocked), nil), splitOp("wi-1"),
 		pieceOp(s, "a"), pieceOp(s, "b"), inheritOp("a", "wi-1"), inheritOp("b", "wi-1"))
 }
 
@@ -345,9 +352,45 @@ func TestPiecesShareOneCountEndsWithTheParent(t *testing.T) {
 	}
 }
 
+// What takes the parent's approval off takes its pieces' too: no run of theirs
+// can start, of a plan's or of the ladder's.
+func TestPiecesLoseTheirApprovalWithTheParent(t *testing.T) {
+	edit := upsertOp("wi-1", func(op *orchestrator.WorkItemOp) { op.Brief = ptr("Do something else.") })
+	clear := upsertOp("wi-1", func(op *orchestrator.WorkItemOp) { op.ClearApproval = ptr(true) })
+	for name, op := range map[string]orchestrator.Op{"edited": edit, "taken back": clear} {
+		s := mustApply(t, splitState(t, 5), orchestrator.Session, "owner", kindNow, op)
+		for _, id := range []string{"a", "b"} {
+			if w := itemNow(t, s, id); w.Approved != nil || left(w) != "0" {
+				t.Errorf("%s: piece %s keeps %+v with %s left", name, id, w.Approved, left(w))
+			}
+			if _, err := declare(t, s, id, orchestrator.IntentRun, ""); err == nil {
+				t.Errorf("%s: piece %s starts a run", name, id)
+			}
+		}
+	}
+}
+
+func TestPieceWithoutItsApprovalHasNoRuns(t *testing.T) {
+	s := mustDeclare(t, splitState(t, 5), "a", orchestrator.IntentRun)
+	s = mustApply(t, s, orchestrator.Session, "owner", kindNow, upsertOp("a", func(op *orchestrator.WorkItemOp) { op.ClearApproval = ptr(true) }))
+	if got := left(itemNow(t, s, "a")); got != "0" {
+		t.Errorf("a piece nobody approves has %s runs of its parent's", got)
+	}
+	if itemNow(t, s, "b").Approved == nil || left(itemNow(t, s, "wi-1")) != "3" {
+		t.Errorf("its sibling lost the approval too: %+v", s.WorkItems)
+	}
+	// The run it used still counts for the task.
+	for range 3 {
+		s = mustDeclare(t, s, "b", orchestrator.IntentRun)
+	}
+	if _, err := declare(t, s, "b", orchestrator.IntentRun, ""); !refusedAtTheLimit(err) || !strings.Contains(err.Error(), "5 are committed") {
+		t.Errorf("a sixth run: %v", err)
+	}
+}
+
 func TestOnlyASplitInherits(t *testing.T) {
 	s := mustDeclare(t, limitedState(t, 10, 5), "wi-1", orchestrator.IntentRun)
-	s = mustApply(t, s, orchestrator.Daemon, "d", kindNow, pieceOp(s, "a"))
+	s = mustApply(t, s, orchestrator.Daemon, "d", kindNow, pieceOp(s, "a"), splitOp("wi-1"))
 	for _, class := range []orchestrator.Class{orchestrator.Person, orchestrator.Session, orchestrator.DecisionAgent} {
 		if _, err := applyAs(t, s, class, "owner", kindNow, inheritOp("a", "wi-1")); !errors.Is(err, orchestrator.ErrActorNotAllowed) {
 			t.Errorf("a %s passed an approval on: %v", class, err)
@@ -373,6 +416,7 @@ func TestOnlyASplitInherits(t *testing.T) {
 		"a parent nobody approved": func(p, _ *orchestrator.WorkItem) {
 			p.Approved = nil
 		},
+		"a parent nobody split":     func(p, _ *orchestrator.WorkItem) { p.LastMove = nil },
 		"a parent edited since":     func(p, _ *orchestrator.WorkItem) { p.Brief = "more" },
 		"a parent with no run left": func(p, _ *orchestrator.WorkItem) { p.RunsLeft = new(int) },
 		"an old approval":           func(p, _ *orchestrator.WorkItem) { p.RunsLeft = nil },

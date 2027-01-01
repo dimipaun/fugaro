@@ -159,6 +159,9 @@ func LandGate(f LandFacts) (LandVerdict, string) {
 	if v, why := landChecks(f); v != "" {
 		return v, why
 	}
+	if item.SplitFrom != "" && (item.Land == nil || item.Land.By == "" || item.Land.HeadSHA != pr.HeadSHA) && outsideSplit(f.State, item, f.Read) {
+		return LandNeedsPerson, "This piece changes files outside the task it was split from: say it may land, or merge it by hand."
+	}
 	if f.Outcome != runstore.OutcomeReady {
 		if v, why := landJudgedGates(f, item); v != "" {
 			return v, why

@@ -3,6 +3,8 @@ package orchestrator
 import (
 	"context"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // The windows the spawn caps count over. They are exposed so the launcher's
@@ -54,6 +56,16 @@ func Judge(ctx context.Context, t *Tick, now time.Time, n int, id string) (Judge
 		err = c.sweep(ctx)
 	}
 	return got, facts, err
+}
+
+// SplitMove is one cycle's splitMove of item id, over the nodes as they stand.
+func SplitMove(ctx context.Context, t *Tick, now time.Time, id string, m Move, pieces []runstore.MovePiece, facts func(context.Context, WorkItem) (MoveFacts, error)) (bool, string, error) {
+	c := &cycle{tick: t, now: stamp(now)}
+	if err := c.load(ctx); err != nil {
+		return false, "", err
+	}
+	w, _ := c.state.Item(id)
+	return c.splitMove(ctx, w, m, pieces, facts)
 }
 
 // LandMove is one cycle's landMove of item id, over the nodes as they stand.
