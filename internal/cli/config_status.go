@@ -673,6 +673,53 @@ var accessKeys = [][]string{
 	{"mobile_allow"}, {"verifier_accounts"}, {"followup", "trusted"},
 }
 
+// accessList is one of accessKeys in doc, nil where it has none.
+func accessList(doc []byte, path []string) *yaml.Node {
+	n := projectKeyNodes(doc)[path[0]]
+	for _, k := range path[1:] {
+		n = mappingChildNode(n, k)
+	}
+	return n
+}
+
+// rosterKeys are the accessKeys a converge derives from the roster.
+var rosterKeys = []string{"terraform.operators", "terraform.admins"}
+
+// withRosterLists is the published theirs with the lists ours holds from the
+// roster, where read says this run derived them: a merge against it then meets no
+// conflict there and keeps them.
+func withRosterLists(ours, theirs []byte, read map[string]bool) ([]byte, error) {
+	var doc yaml.Node
+	changed := false
+	for _, key := range rosterKeys {
+		path := strings.Split(key, ".")
+		mine := accessList(ours, path)
+		if !read[key] || configmerge.NodeEqual(mine, accessList(theirs, path)) {
+			continue
+		}
+		if !changed {
+			if err := yaml.Unmarshal(theirs, &doc); err != nil {
+				return nil, err
+			}
+			changed = true
+		}
+		root := doc.Content[0]
+		block := mappingChildNode(root, path[0])
+		if block == nil || block.Kind != yaml.MappingNode {
+			block = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			setPair(root, path[0], block)
+		}
+		setPair(block, path[1], mine)
+		if len(block.Content) == 0 {
+			setPair(root, path[0], nil)
+		}
+	}
+	if !changed {
+		return theirs, nil
+	}
+	return configmerge.Marshal(&doc)
+}
+
 // withPublishedAccess is ours with the published value of each access list the
 // merge would otherwise settle for this machine, unless --ours names it: a bare
 // --ours would give a removed person access again at the next publish. A list the

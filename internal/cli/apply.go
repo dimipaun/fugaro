@@ -24,10 +24,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -360,7 +362,7 @@ func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o apply
 	}
 	settled, err := settlePublishedAccess(cmd.Context(), lc, path, resolve, cmd.ErrOrStderr())
 	if err != nil {
-		return err
+		return fmt.Errorf("nothing was applied: %w", err)
 	}
 	if settled != lc {
 		lc = settled
@@ -382,15 +384,16 @@ func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o apply
 // config and returns the config to run: a list only the bucket changed, and under
 // a bare --ours or --theirs one changed on both sides, which else stops the run.
 // It runs before the first step, because the Terraform and policy steps read the
-// lists too.
-func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string, resolve configmerge.Resolution, out io.Writer) (*localcfg.Config, error) {
+// lists too. own is the lists the calling command has just changed: the published
+// one never replaces those.
+func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string, resolve configmerge.Resolution, out io.Writer, own ...[]string) (*localcfg.Config, error) {
 	// An agent's run already holds the published view, and writes no config.
 	if path == "" || fakeEndpointsOnGS(lc, lc.BucketURL()) || agentMarker(os.Getenv, stdinIsTerminal(os.Stdin)) != "" {
 		return lc, nil
 	}
 	s, err := cfgSessionFor(ctx, lc)
 	if err != nil {
-		return nil, err
+		return nil, accessReadErr(err)
 	}
 	defer s.b.Close()
 	d := s.project
@@ -398,7 +401,7 @@ func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string
 		return lc, nil
 	}
 	if err := s.read(ctx, d); err != nil {
-		return nil, err
+		return nil, accessReadErr(err)
 	}
 	if !d.exists || d.gen == 0 {
 		return lc, nil
@@ -408,7 +411,7 @@ func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string
 	}
 	base, known, err := s.base(ctx, d)
 	if err != nil {
-		return nil, err
+		return nil, accessReadErr(err)
 	}
 	if !known {
 		base = []byte("{}\n")
@@ -420,25 +423,53 @@ func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string
 	if err != nil {
 		return nil, err
 	}
+	if topKeyTexts(ours)["version"] != strconv.Itoa(localcfg.ConfigVersion) {
+		// Version 1 spells the admins' list terraform.operators.
+		cur, err := localcfg.ParseJoined(ours)
+		if err != nil {
+			return nil, userErr("%v", err)
+		}
+		full, err := cur.Marshal()
+		if err != nil {
+			return nil, err
+		}
+		if ours, err = projectHalf(full); err != nil {
+			return nil, err
+		}
+	}
+	theirs := currentProject(d.theirs)
+	for _, key := range own {
+		t, name := accessList(theirs, key), strings.Join(key, ".")
+		switch {
+		case configmerge.NodeEqual(t, accessList(ours, key)) || configmerge.NodeEqual(t, accessList(base, key)):
+		case d.baseGen == "": // a publish with no generation would drop this machine's list
+			return nil, userErr("published %s differs; to keep yours: fugaro config pull --ours=%s, then fugaro apply", name, name)
+		default: // a bare --ours would take the published list
+			return nil, userErr("published %s changed too; to keep yours: fugaro apply --ours=%s", name, name)
+		}
+	}
 	var took bytes.Buffer
-	next, err := withPublishedAccess(base, ours, currentProject(d.theirs), resolve, true, &took)
+	next, err := withPublishedAccess(base, ours, theirs, resolve, true, &took)
 	if err != nil {
-		return nil, userErr("nothing was applied: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+		return nil, userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
 	if bytes.Equal(next, ours) {
 		return lc, nil
 	}
 	if hasAnchorsOrTags(ours) {
-		return nil, userErr("nothing was applied: the published access lists differ, and %s uses YAML anchors or tags; write the values out", path)
+		return nil, userErr("the published access lists differ, and %s uses YAML anchors or tags; write the values out, then run fugaro apply", path)
+	}
+	if _, cut, _ := withoutBuildAccount(next); cut {
+		return nil, userErr("build.service_account is retired; run fugaro config pull to clear it, then fugaro apply")
 	}
 	if err := checkProjectDocument(next, s.anchor); err != nil {
-		return nil, userErr("nothing was applied: the merged project config is invalid: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+		return nil, userErr("the merged project config is invalid: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
 	// The lists are recorded in the project's own file, so a run over another
 	// would keep the old ones.
-	own, ownErr := os.Stat(policyConfigPath(lc))
-	if run, err := os.Stat(path); ownErr != nil || err != nil || !os.SameFile(own, run) {
-		return nil, userErr("nothing was applied: the published access lists differ, and --config names another file; run it without --config")
+	file, fileErr := os.Stat(policyConfigPath(lc))
+	if run, err := os.Stat(path); fileErr != nil || err != nil || !os.SameFile(file, run) {
+		return nil, userErr("the published access lists differ, and --config names another file; run fugaro apply without --config")
 	}
 	_, _ = took.WriteTo(out)
 	// Generation 0: the base stays, as this machine's other changes are not published yet.
@@ -451,6 +482,58 @@ func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string
 	}
 	return fresh, nil
 }
+
+// accessReadErr is a failed read of the published lists in one line: the cause
+// and the commands that find it and finish the job.
+func accessReadErr(err error) error {
+	code, why := ExitCode(err), "no access to the runs bucket"
+	if !isAccessDenied(err) {
+		if code != ExitRemoteError {
+			return err // it names its own fix
+		}
+		cause := err
+		for e := err; e != nil; e = errors.Unwrap(e) {
+			cause = e
+		}
+		why = clipped(cause.Error(), 40)
+	}
+	return &ExitError{Code: code, Err: fmt.Errorf("cannot read the published access lists (%s): run fugaro doctor, then fugaro apply", why)}
+}
+
+// settleAccess is apply's rule (settlePublishedAccess) for a door that runs its
+// own steps: lc takes the lists in place, and the answer is the file's bytes, old
+// where nothing was taken. The layer's steps read no access list, so a run of
+// those alone is never stopped for one.
+func (r *initRun) settleAccess(ctx context.Context, lc *localcfg.Config, path string, old []byte, names []string) ([]byte, error) {
+	if !slices.ContainsFunc(names, func(n string) bool { return n != initflow.Layer }) {
+		return old, nil
+	}
+	var own [][]string
+	if r.o.wroteOver != nil && r.o.wrote != nil {
+		for _, key := range accessKeys {
+			if !configmerge.NodeEqual(accessList(r.o.wroteOver, key), accessList(r.o.wrote, key)) {
+				own = append(own, key)
+			}
+		}
+	}
+	from := *lc
+	if r.o.doorName() == updateDoor.name {
+		from.Build.ServiceAccount = "" // update clears it, and it would stop the take
+	}
+	fresh, err := settlePublishedAccess(ctx, &from, path, configmerge.Resolution{}, r.w, own...)
+	if err != nil || fresh == &from {
+		return old, err
+	}
+	var keys []string
+	for _, key := range accessKeys {
+		keys = append(keys, key[0])
+	}
+	lc.TakeProjectKeys(fresh, keys)
+	return localcfg.ReadConfigFile(path)
+}
+
+// notLive is a stop after the change was saved.
+func notLive(err error) error { return fmt.Errorf("saved, not live yet: %w", err) }
 
 // applyRunRecord is the run itself: names, each once, in the order the record
 // gives them, settled against the record on disk when the run ends. It is the

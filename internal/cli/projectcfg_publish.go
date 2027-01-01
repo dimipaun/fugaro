@@ -56,7 +56,7 @@ type projectPublishOptions struct {
 	// so, for an update that pinned it (R25).
 	AtGeneration int64
 	// ConvergeRead names the keys a converge read from the cloud in this run;
-	// a conflict under one resolves to ours (R5).
+	// a conflict under one resolves to ours (R5). One of rosterKeys is ours always.
 	ConvergeRead map[string]bool
 	// DryRun judges the publish and writes nothing, here or there.
 	DryRun bool
@@ -241,6 +241,11 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		warn("not publishing the project config: " + err.Error())
 		res.Skipped = true
 		return res, gen, false, nil
+	}
+	if exists {
+		if theirs, err = withRosterLists(ours, theirs, o.ConvergeRead); err != nil {
+			return res, gen, false, userErr("nothing was published: %v", err)
+		}
 	}
 	// A lost base is harmless only where this machine has nothing of its own to
 	// send; otherwise nothing says whose value is newer.

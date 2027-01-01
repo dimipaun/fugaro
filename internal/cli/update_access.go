@@ -1220,6 +1220,7 @@ func grantKeys(grants []accesslib.Grant) []string {
 // An operator the installation holds no grant for gets none where `fugaro login`
 // serves them (signInServes).
 func (e *initEngine) deriveAccess(ctx context.Context, node accesslib.Node) {
+	e.r.readFromCloud(rosterKeys...) // the roster, not the merge, settles the published lists
 	ranOperators, ranAdmins := e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin)
 	operators, admins := e.carriedMembers()
 	spellings := installedSpellings(ranOperators, ranAdmins)

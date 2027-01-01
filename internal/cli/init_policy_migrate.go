@@ -2495,7 +2495,7 @@ type policyMigrateStage struct {
 func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
 	if !s.docChecked {
 		s.docChecked = true
-		res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{DryRun: true})
+		res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{DryRun: true, ConvergeRead: s.e.r.convergeRead})
 		s.docPending = res.Pending || err == nil && s.plannedOnMerge && mergedEnginesDoc(s.e.lc, res.Merged) != nil
 		// An address this machine does not hold yet is the installation stage's to
 		// write first, so only one it holds says how the publish will end.

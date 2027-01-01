@@ -4,11 +4,17 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/blobx"
@@ -184,7 +190,7 @@ func TestApplyOursRefusesAnotherConfigFile(t *testing.T) {
 	}
 	var out strings.Builder
 	_, err := settlePublishedAccess(context.Background(), lc, other, configmergeOurs(), &out)
-	if err == nil || !strings.Contains(err.Error(), "run it without --config") || out.String() != "" {
+	if err == nil || !strings.Contains(err.Error(), "run fugaro apply without --config") || out.String() != "" {
 		t.Errorf("apply over another file = %v, said %q", err, out.String())
 	}
 	if b.fileText() != before {
@@ -239,5 +245,196 @@ func TestApplyWithNoRecordedGenerationTakesThePublishedLists(t *testing.T) {
 	got, err := settlePublishedAccess(context.Background(), lc, b.cfg, configmerge.Resolution{}, io.Discard)
 	if err != nil || strings.Join(got.Terraform.BudgetAdmins, " ") != "user:kept@example.com" {
 		t.Errorf("settled = %+v, %v", got, err)
+	}
+}
+
+// accessDoors is every door that runs steps over this machine's config by itself,
+// on a change it has saved.
+var accessDoors = map[string]func(t *testing.T, b *cfgMachine) (string, error){
+	"settings set": func(t *testing.T, b *cfgMachine) (string, error) {
+		return b.run("settings", "set", "max_parallel", "30")
+	},
+	"a chain (image add, models add, workspace)": func(t *testing.T, b *cfgMachine) (string, error) {
+		b.use()
+		cmd, out := accessDoorCmd()
+		err := chainApply(t.Context(), cmd, b.r.lc(), localcfg.Selection{Path: b.cfg}, modelsAddDoor, []apply.Change{{Kind: apply.Resource, Key: apply.ResourceModel}}, nil, nil, false)
+		return out.String(), err
+	},
+	"accounts add, rm, switch": func(t *testing.T, b *cfgMachine) (string, error) {
+		b.use()
+		cmd, out := accessDoorCmd()
+		run := stepRunFor(cmd, "accounts-add", out)
+		defer run.close()
+		_, _, err := accountsAddRunStages(t.Context(), cmd, run, b.r.lc(), b.cfg, []byte(b.fileText()), nil, accountsAddDoor)
+		return out.String(), err
+	},
+	"project repos add": func(t *testing.T, b *cfgMachine) (string, error) {
+		b.use()
+		cmd, out := accessDoorCmd()
+		run := stepRunFor(cmd, "project-repos-add", out)
+		defer run.close()
+		_, err := reposEnrolmentRunStages(t.Context(), cmd, run, b.r.lc(), b.cfg, []byte(b.fileText()), nil, true)
+		return out.String(), err
+	},
+}
+
+func accessDoorCmd() (*cobra.Command, *strings.Builder) {
+	var out strings.Builder
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetIn(strings.NewReader(""))
+	return cmd, &out
+}
+
+// Each door takes a list only the bucket changed, and stops before its first step
+// on one changed on both sides, with the steps still owed.
+func TestDoorsSettleTheAccessListsBeforeTheirSteps(t *testing.T) {
+	for name, door := range accessDoors {
+		t.Run(name+", only the bucket changed", func(t *testing.T) {
+			_, b := oursAccessMachines(t)
+			b.setBlock("terraform", accessYAML(oursAccessKey, "kept", "gone"))
+			b.edit("max_parallel: 25", "max_parallel: 20")
+			out, err := door(t, b) // the rig has no budget backend, so a step may fail
+			if f := b.fileText(); strings.Contains(f, "gone@") || !strings.Contains(out, "took the published "+oursAccessKey) {
+				t.Errorf("%v\n%s\nthe file:\n%s", err, out, f)
+			}
+		})
+		t.Run(name+", both changed", func(t *testing.T) {
+			_, b := oursAccessMachines(t)
+			out, err := door(t, b)
+			const want = "saved, not live yet: another publisher changed " + oursAccessKey + " too; settle with fugaro apply --ours or --theirs"
+			if err == nil || err.Error() != want {
+				t.Errorf("the door = %v, want %q\n%s", err, want, out)
+			}
+			if !strings.Contains(b.fileText(), "new@") {
+				t.Errorf("the stop changed the list:\n%s", b.fileText())
+			}
+			p, err := apply.LoadPending(os.Getenv, b.r.lc().Name, b.r.lc().GCPProject)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name != "project repos add" && !slices.Contains(p.Names(), initflow.Policy) { // its caller records them
+				t.Errorf("owed after the stop: %v", p.Names())
+			}
+		})
+	}
+}
+
+// The list the command itself changed is this machine's own: it stays where the
+// bucket's is as it was, and a change there too is never settled for it.
+func TestADoorKeepsTheListItsCommandChanged(t *testing.T) {
+	trusted := []string{"settings", "set", "followup.trusted", "--layer", "local", "--add", "8883"}
+	start := func(t *testing.T) (a, b *cfgMachine) {
+		a, b = newCfgMachines(t)
+		a.setBlock("followup", "followup:\n  trusted:\n    - \"8881\"\n    - \"8882\"\n")
+		a.mustPublish()
+		if out, err := b.run("config", "pull"); err != nil {
+			t.Fatalf("pull: %v\n%s", err, out)
+		}
+		return a, b
+	}
+	t.Run("the bucket as it was", func(t *testing.T) {
+		_, b := start(t)
+		out, err := b.run(trusted...)
+		if f := b.fileText(); !strings.Contains(f, "8883") || strings.Contains(out, "took the published") || err != nil && strings.Contains(err.Error(), "another publisher") {
+			t.Errorf("%v\n%s\n%s", err, out, f)
+		}
+	})
+	for name, tc := range map[string]struct {
+		pulled bool
+		want   string
+	}{
+		"the bucket changed too": {true, "published followup.trusted changed too; to keep yours: fugaro apply --ours=followup.trusted"},
+		"never pulled":           {false, "published followup.trusted differs; to keep yours: fugaro config pull --ours=followup.trusted, then fugaro apply"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b := start(t)
+			a.setBlock("followup", accessYAML("followup.trusted", "kept"))
+			a.mustPublish()
+			if !tc.pulled {
+				b.edit(generationLine.FindString(b.fileText()), "")
+			}
+			out, err := b.run(trusted...)
+			if err == nil || err.Error() != "saved, not live yet: "+tc.want {
+				t.Errorf("the door = %v\n%s", err, out)
+			}
+			if !strings.Contains(b.fileText(), "8883") {
+				t.Errorf("the command's own change is gone:\n%s", b.fileText())
+			}
+		})
+	}
+}
+
+var generationLine = regexp.MustCompile(`(?m)^project_config_generation: .*\n`)
+
+// A bucket nobody can read stops the steps and says what to do; --no-apply runs
+// none, so it reads nothing.
+func TestAnUnreadableBucketSaysWhatToDo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"no access": {fs.ErrPermission, "cannot read the published access lists (no access to the runs bucket): run fugaro doctor, then fugaro apply"},
+		"no route":  {errors.New("dial tcp: no route to host"), "cannot read the published access lists (dial tcp: no route to host): run fugaro doctor, then fugaro apply"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, b := newCfgMachines(t)
+			b.use()
+			old := sharedBucketOpener
+			sharedBucketOpener = func(context.Context, string) (*blobx.Bucket, error) { return nil, tc.err }
+			t.Cleanup(func() { sharedBucketOpener = old })
+			if out, err := b.run("settings", "set", "max_parallel", "30", "--no-apply"); err != nil {
+				t.Fatalf("--no-apply read the bucket: %v\n%s", err, out)
+			}
+			for door, prefix := range map[string]string{"apply": "nothing was applied: ", "settings set max_parallel 31": "saved, not live yet: "} {
+				out, err := b.run(strings.Fields(door)...)
+				if err == nil || err.Error() != prefix+tc.want || len(err.Error()) > 140 {
+					t.Errorf("%s = %v\n%s", door, err, out)
+				}
+			}
+		})
+	}
+}
+
+// A leftover the publish refuses names the command that clears it, and that
+// command does.
+func TestALeftoverBuildAccountNamesThePull(t *testing.T) {
+	_, b := oursAccessMachines(t)
+	b.setBlock("terraform", accessYAML(oursAccessKey, "kept", "gone"))
+	b.edit("max_parallel: 25", "max_parallel: 20")
+	b.setBlock("build", "build: {service_account: old@fugaro-belong.iam.gserviceaccount.com}\n")
+	b.use()
+	settle := func() error {
+		_, err := settlePublishedAccess(context.Background(), b.r.lc(), b.cfg, configmerge.Resolution{}, io.Discard)
+		return err
+	}
+	const want = "build.service_account is retired; run fugaro config pull to clear it, then fugaro apply"
+	if err := settle(); err == nil || err.Error() != want {
+		t.Errorf("the stop says %v", err)
+	}
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	b.use()
+	if err := settle(); err != nil {
+		t.Errorf("after the pull: %v", err)
+	}
+}
+
+// A run of the repo settings alone reads no access list, and an agent's writes none.
+func TestSettleAccessLeavesTheseRunsAlone(t *testing.T) {
+	_, b := oursAccessMachines(t)
+	b.use()
+	cmd, _ := accessDoorCmd()
+	r := newInitRun(cmd, &initOptions{door: modelsAddDoor})
+	if _, err := r.settleAccess(t.Context(), b.r.lc(), b.cfg, nil, []string{initflow.Layer}); err != nil {
+		t.Errorf("the layer's step was stopped: %v", err)
+	}
+	agentSession(t)
+	before := b.fileText()
+	if _, err := r.settleAccess(t.Context(), b.r.lc(), b.cfg, nil, []string{initflow.Policy}); err != nil || b.fileText() != before {
+		t.Errorf("an agent's run = %v, the file:\n%s", err, b.fileText())
 	}
 }

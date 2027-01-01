@@ -1183,6 +1183,9 @@ func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepR
 		return nil, err
 	}
 	defer unlock()
+	if old, err = r.settleAccess(ctx, lc, path, old, []string{initflow.Policy, initflow.Installation}); err != nil {
+		return nil, notLive(err)
+	}
 	// installSpec and not installOptions: this door composes the same spec
 	// `fugaro update` does, so a config that can no longer compose the job of a
 	// default profile this installation holds must not stop it.
