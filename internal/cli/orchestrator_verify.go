@@ -62,7 +62,7 @@ func verifyDaemonReview(ctx context.Context, lc *localcfg.Config, id orchestrato
 	}
 	taskSig, err := read(runner.ReviewTaskSignName)
 	if errors.Is(err, runstore.ErrNotFound) {
-		return none, fmt.Errorf("%w: run %s does not say which task it was launched with (a job image older than this release does not)", runner.ErrReviewArtifact, run)
+		return none, fmt.Errorf("%w: run %s does not say which task it was launched with (a run on Batch, or on a job image older than this release, does not)", runner.ErrReviewArtifact, run)
 	}
 	if err != nil {
 		return none, fmt.Errorf("the task signature of run %s cannot be read: %w", run, err)

@@ -5706,6 +5706,15 @@ func personInstructed(ctx context.Context) bool {
 	return marked
 }
 
+// refuseCancelled refuses a run that carries a cancel marker: as cancelledRun,
+// unless the daemon put another run in this one's place.
+func refuseCancelled(ctx context.Context, s *runstore.Store, run string) error {
+	if _, err := s.Replaced(ctx); errors.Is(err, runstore.ErrCancelled) {
+		return cancelledRun(oneLine(run))
+	}
+	return userErr("run %s was cancelled; start a new one", task.ShortRun(oneLine(run)))
+}
+
 // launchRun starts spec's execution, stored under slug, at most once, however many CLIs race
 // on the same run ID (design §4.7, Review Focus 1):
 //
@@ -5777,7 +5786,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if cancelled, err := s.CancelRequested(ctx); err != nil {
 		return res, remote(err)
 	} else if cancelled {
-		return res, userErr("run %s was cancelled; start a new one", task.ShortRun(oneLine(res.Run)))
+		return res, refuseCancelled(ctx, s, res.Run)
 	}
 	// The job this launch runs on (project_job.go): the shared project job of
 	// the profile the workflow selects, or nil for the per-repository job this
@@ -6004,7 +6013,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		releaseClaim(rctx, env, s, holder)
 		rcancel()
-		return res, userErr("run %s was cancelled; start a new one", task.ShortRun(oneLine(res.Run)))
+		return res, refuseCancelled(ctx, s, res.Run)
 	}
 	// The entry the job this launch starts on was DEPLOYED with, read once
 	// for the two facts about that image the launch needs (D1149, D1904): the

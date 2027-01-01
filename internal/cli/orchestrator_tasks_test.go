@@ -15,6 +15,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 func submitBrief(t *testing.T, text string) string {
@@ -169,6 +170,49 @@ func TestOrchestratorSubmitTwiceDoesNotReopenAFinishedItem(t *testing.T) {
 	f.db.Set(backlog, json.RawMessage(raw))
 	if got := taskRun(t, "submit", brief, "--repo", "acme/repo"); got.Changed || got.Item != id || got.Phase != phaseArchived {
 		t.Errorf("an archived item: %+v", got)
+	}
+}
+
+// A full backlog drops an ended item and its archive line; the log still knows it.
+func TestOrchestratorSubmitTwiceAfterTheBacklogForgot(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	backlog := orchestratorPath(t, orchestrator.BacklogNode)
+	brief := submitBrief(t, "# Task: Add the endpoint\n")
+	id := taskRun(t, "submit", brief, "--repo", "acme/repo").Item
+	seedOrchestratorShard(t, f, backlog, shardItem("other", "Another task", "small"))
+	if got := taskRun(t, "submit", brief, "--repo", "acme/repo"); got.Changed || got.Item != id || got.Phase != phaseArchived {
+		t.Errorf("a forgotten item: %+v", got)
+	}
+	if out, err := taskSays(t, "submit", brief, "--repo", "acme/repo"); err != nil || !strings.Contains(out, "has ended (no longer kept)") {
+		t.Errorf("a forgotten item says (%v)\n%s", err, out)
+	}
+}
+
+// An item names the recipe its repository's fugaro.yaml does.
+func TestFiledItemsTakeTheRepositorysRecipe(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	dir := planImportCheckout(t, planImportGraph, planImportPlanMD)
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\nagent: { recipe: thorough }\nworkflows:\n  web: { verify: { test: \"true\" } }\n"})
+	t.Chdir(dir)
+	if out, err := taskSays(t, "submit", submitBrief(t, "# Task: Add the endpoint\n")); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, _, err := runOrchestrator(t, "", "backlog", "add", "--title", "Left open"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "import", "--plan", "docs/demo"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	items := append(storedShard(t, f, orchestratorPath(t, orchestrator.BacklogNode)).WorkItems, storedPlanState(t, f, "demo").WorkItems...)
+	if len(items) != 5 {
+		t.Fatalf("%d items, want 5", len(items))
+	}
+	for _, w := range items {
+		if w.Recipe != "thorough" {
+			t.Errorf("%s names the recipe %s", w.ID, w.Recipe)
+		}
 	}
 }
 

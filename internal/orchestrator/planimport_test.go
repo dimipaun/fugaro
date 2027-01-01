@@ -415,6 +415,21 @@ func TestReimportKeepsCommitOfUnchangedSection(t *testing.T) {
 	}
 }
 
+// An item keeps the recipe it was approved with when the repository names another.
+func TestPlanImportKeepsAnItemsRecipe(t *testing.T) {
+	s := planImportState()
+	p, _, err := orchestrator.PlanImportPatch(s, planImportInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = applyPlanImport(t, s, p, time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC))
+	in := planImportInput()
+	in.Recipe = "thorough"
+	if p, _, err = orchestrator.PlanImportPatch(s, in); err != nil || len(p.Ops) != 0 {
+		t.Errorf("a re-import writes %d ops (%v)", len(p.Ops), err)
+	}
+}
+
 // TestPlanImportIsIdempotent: importing the same graph over the state it wrote
 // lands nothing at all. It is not only tidiness — an op that rewrites an item
 // with the same values takes the revision on and re-hashes the spec, and a

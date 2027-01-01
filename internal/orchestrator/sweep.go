@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -240,7 +241,8 @@ func (b *Breakers) open(deps ...Dependency) Dependency {
 
 // refusedReissue counts a re-issue refused with err, and ends the attempt at the
 // third once it is past its deadline, time on hold left out. An outage, a cap
-// and a claim count for nothing. It reports whether the attempt ended.
+// and a claim count for nothing. A run that was cancelled can never start, so its
+// first refusal ends it. It reports whether the attempt ended.
 func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, error) {
 	it, open := openIntentOf(c.state, a.ItemID)
 	w, _ := c.state.Item(a.ItemID)
@@ -249,7 +251,8 @@ func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, 
 		return false, nil
 	}
 	n := c.tick.sweep.refuse(w.ID, it.RunID)
-	if n < maxRefusedReissues || c.now.Sub(waitedSince(c.tick.ClearSince, it.At, w.Repo)) < c.tick.Deadlines.ReadyDeadline() {
+	if !errors.Is(err, runstore.ErrCancelled) &&
+		(n < maxRefusedReissues || c.now.Sub(waitedSince(c.tick.ClearSince, it.At, w.Repo)) < c.tick.Deadlines.ReadyDeadline()) {
 		return false, nil
 	}
 	never, stopped := c.neverStarts(ctx, w, it.RunID)
@@ -257,7 +260,11 @@ func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, 
 	if !never {
 		return false, nil
 	}
-	return c.giveUp(ctx, w, &it, OutcomeAbandoned, fmt.Sprintf("the run never started: %d re-issues were refused: %s", n, cause))
+	refused := "its re-issue was refused"
+	if n > 1 {
+		refused = fmt.Sprintf("%d re-issues were refused", n)
+	}
+	return c.giveUp(ctx, w, &it, OutcomeAbandoned, fmt.Sprintf("the run never started: %s: %s", refused, cause))
 }
 
 // neverStarted reports whether no run of runID has started. One may have since
