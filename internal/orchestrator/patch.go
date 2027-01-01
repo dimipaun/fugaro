@@ -919,7 +919,8 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 			}
 			break
 		}
-		if w.Phase == PhaseReview {
+		// A review item with an open bump has a run to stop.
+		if _, bumping := openBump(*s, w.ID); w.Phase == PhaseReview && !bumping {
 			return fmt.Errorf("%w: %q is in review: merge or close its pull request, and the daemon settles it", ErrInvalid, safetext.OneLine(w.ID))
 		}
 		return fmt.Errorf("%w: %q is %s and a run is in flight: stop the run with `fugaro cancel`", ErrInvalid, safetext.OneLine(w.ID), w.Phase)

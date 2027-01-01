@@ -370,3 +370,14 @@ func TestBumpActionRecoveryOnlyKeepsAReapprovedBump(t *testing.T) {
 		}
 	}
 }
+
+// A bump is a run in flight on an item in review: cancel names it.
+func TestCancelDuringABumpNamesTheRun(t *testing.T) {
+	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	s := startBump(t, bumpState(t, now, 1), now, &followUps{})
+	_, err := applyAs(t, s, orchestrator.Session, "session:20261107-100000-abcd", now,
+		cancelOp(s.WorkItems[0].ID, "stale"))
+	if !errors.Is(err, orchestrator.ErrInvalid) || !strings.Contains(err.Error(), "fugaro cancel") {
+		t.Fatalf("err = %v", err)
+	}
+}
