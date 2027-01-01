@@ -84,7 +84,9 @@ func newIssueSubmitCmd() *cobra.Command {
 			"Filing needs GitHub's own `gh` with an account on github.com. Where it\n" +
 			"is missing, or has no account there, the install command or `gh auth\n" +
 			"login` is printed with the new-issue link holding the same title and\n" +
-			"body; nothing is filed and the command exits non-zero.",
+			"body; nothing is filed and the command exits non-zero.\n\n" +
+			"The post hides the selected project's names. On a machine that knows\n" +
+			"projects, a run that selects none is refused, the preview too.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ref := ""
@@ -118,8 +120,8 @@ func runIssueSubmit(cmd *cobra.Command, ref string, ask bool) error {
 	// this project's own (F8b). This is `list`, `show` and `mine`'s own
 	// resolution — mineProject, the one openIssueShared reads too — so the
 	// records this command files are the project those commands answered for. A
-	// run with no project, or one that cannot reach the store, resolves neither
-	// and files what this machine has (issueFile).
+	// run on a machine with no projects, or one that cannot reach the store,
+	// resolves neither and files what this machine has (issueFile).
 	//
 	// It is deliberately read here rather than taken from the store: a coding
 	// agent's session resolves no store at all (F10) and still has to scrub, and
@@ -135,6 +137,12 @@ func runIssueSubmit(cmd *cobra.Command, ref string, ask bool) error {
 		var sel *localcfg.SelectError
 		if !errors.Is(err, errNoMineProject) && (!errors.As(err, &sel) || sel.Joined) {
 			return userErr("nothing was filed: %w", err)
+		}
+		// The post could carry the names of a project this machine knows.
+		if known, err := localcfg.KnownProjects(os.Getenv); err != nil {
+			return userErr("nothing was filed: %w", err)
+		} else if len(known) > 0 {
+			return userErr("nothing was filed: no project is selected to hide the names of; run `export FUGARO_PROJECT=<name>` outside another project's checkout")
 		}
 		lc = nil
 	}

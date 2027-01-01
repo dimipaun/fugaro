@@ -22,6 +22,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/issues"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // filedIssueURL is what the fake `gh` answers with: the shape `gh issue
@@ -563,6 +564,47 @@ func TestIssueSubmitRefusesAJoinedDefault(t *testing.T) {
 	}
 	t.Setenv("FUGARO_CONFIG", broken)
 	refused(broken)
+}
+
+// A machine that knows projects and selects none files and previews nothing: the
+// post could carry a project's names.
+func TestIssueSubmitRefusesWithProjectsAndNoneSelected(t *testing.T) {
+	store := issueSubmitStoreWithoutAProject(t)
+	withTerminal(t, true)
+	spy := &ghSpy{url: filedIssueURL}
+	installIssueGH(t, spy)
+	for _, k := range agentMarkers {
+		t.Setenv(k, "")
+	}
+	i := savedIssue("48214", issues.StatusPending, false)
+	if err := store.Save(i); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(name string) {
+		t.Helper()
+		for _, args := range [][]string{{"issue", "submit"}, {"issue", "submit", i.LocalID}, {"issue", "submit", "--ask"}} {
+			out, _, err := executeStdin(t, "y\n", args...)
+			if err == nil || !strings.Contains(err.Error(), "no project is selected") {
+				t.Errorf("%s: %v: %v, want the refusal", name, args, err)
+			}
+			if strings.Contains(out, i.Summary) || len(spy.creates()) != 0 {
+				t.Errorf("%s: a refused submit previewed or filed the issue:\n%s", name, out)
+			}
+		}
+	}
+	writeProject(t, "aurora", "proj-1234")
+	checkout := t.TempDir()
+	testutil.Git(t, checkout, "init", "-q")
+	if err := os.WriteFile(filepath.Join(checkout, "fugaro.yaml"), []byte("version: 1\nproject: unknown\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(checkout)
+	refused("a checkout of an unknown project")
+	if err := localcfg.SaveJoined(os.Getenv, "borealis", "proj-5678"); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	refused("one local, one joined, no default")
 }
 
 // TestIssueSubmitWithoutGhPrintsFallback: with no `gh` on PATH nothing is

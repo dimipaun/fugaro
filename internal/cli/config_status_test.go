@@ -599,7 +599,7 @@ func TestPullShowsWhatTheNextPublishSends(t *testing.T) {
 	a.mustPublish()
 	b.edit("user:gone@example.com", "user:gone@example.com', 'user:new@example.com")
 	b.edit("max_parallel: 20\n", "max_parallel: 20\nsecret_rotation_days: 60\n")
-	out, err := b.run("config", "pull", "--ours")
+	out, err := b.run("config", "pull", "--ours", "--ours=terraform.budget_admins")
 	if err != nil {
 		t.Fatalf("pull: %v\n%s", err, out)
 	}
@@ -616,6 +616,69 @@ func TestPullShowsWhatTheNextPublishSends(t *testing.T) {
 	if strings.Contains(out, "kept@example.com") {
 		t.Errorf("the pull lists a person both sides hold:\n%s", out)
 	}
+}
+
+// A bare --ours never brings back a person the published list dropped; naming the
+// key does, and with no base a list the published config lacks is not emptied.
+func TestPullOursTakesThePublishedAccessList(t *testing.T) {
+	const list, took = "terraform:\n  budget_admins: [user:kept@example.com, user:gone@example.com]\n", "took the published terraform.budget_admins"
+	for name, tc := range map[string]struct {
+		args      []string
+		published string
+		noBase    bool
+		gone      bool
+		says      string
+	}{
+		"a shorter list":    {[]string{"--ours"}, "terraform:\n  budget_admins: [user:kept@example.com]\n", false, false, took + "; to keep yours, restore the backup and add --ours=terraform.budget_admins\n"},
+		"named":             {[]string{"--ours", "--ours=terraform.budget_admins"}, "terraform:\n  budget_admins: [user:kept@example.com]\n", false, true, "adds user:gone@example.com"},
+		"no base":           {[]string{"--ours"}, "terraform:\n  budget_admins: [user:kept@example.com]\n", true, false, took + ";"},
+		"deleted":           {[]string{"--ours"}, "", false, false, took + " (none);"},
+		"absent, no base":   {[]string{"--ours"}, "", true, true, "kept from this machine"},
+		"deleted, no flag":  {nil, "", false, true, ""},
+		"a list, no flag":   {nil, "terraform:\n  budget_admins: [user:kept@example.com]\n", false, true, ""},
+		"only one key left": {[]string{"--ours"}, "terraform:\n  alert_email: ops@example.com\n", false, false, took + " (none);"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b := newCfgMachines(t)
+			a.edit("max_parallel: 20\n", "max_parallel: 20\n"+list)
+			a.mustPublish()
+			if out, err := b.run("config", "pull"); err != nil {
+				t.Fatalf("pull: %v\n%s", err, out)
+			}
+			b.edit("user:gone@example.com", "user:gone@example.com', 'user:new@example.com")
+			b.edit("max_parallel: 20", "max_parallel: 25")
+			a.edit(a.terraformText(), tc.published)
+			a.edit("max_parallel: 20", "max_parallel: 40")
+			a.mustPublish()
+			if tc.noBase {
+				old := cfgReadGeneration
+				t.Cleanup(func() { cfgReadGeneration = old })
+				cfgReadGeneration = func(context.Context, *blobx.Bucket, string, int64) ([]byte, error) { return nil, blobx.ErrNotExist }
+			}
+			out, err := b.run(append([]string{"config", "pull"}, tc.args...)...)
+			if (err != nil) != (tc.args == nil) {
+				t.Fatalf("pull: %v\n%s", err, out)
+			}
+			f := b.fileText()
+			if strings.Contains(f, "gone@example.com") != tc.gone || !strings.Contains(f, "max_parallel: 25") {
+				t.Errorf("the pulled file:\n%s\n%s", f, out)
+			}
+			if !strings.Contains(out, tc.says) || strings.Contains(out, took) != strings.HasPrefix(tc.says, took) {
+				t.Errorf("the pull does not say %q:\n%s", tc.says, out)
+			}
+		})
+	}
+}
+
+// terraformText is the terraform block of this machine's file, as written.
+func (m *cfgMachine) terraformText() string {
+	_, rest, _ := strings.Cut(m.fileText(), "\nterraform:")
+	lines := strings.SplitAfter(rest, "\n")
+	n := 1
+	for n < len(lines) && strings.HasPrefix(lines[n], " ") {
+		n++
+	}
+	return "terraform:" + strings.Join(lines[:n], "")
 }
 
 func TestConflictKeysAreCapped(t *testing.T) {

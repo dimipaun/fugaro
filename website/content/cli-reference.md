@@ -2563,7 +2563,7 @@ This command has no subcommands.
 
 Merge the published repo settings and project config into this machine's files
 
-Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. With no recorded generation the published repo settings replace the file, which is backed up. A key of this machine's own <project>.local.yaml is never touched.
+Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. A bare --ours still takes the published list of who has access, such as terraform.budget_admins; --ours=KEY keeps yours. With no recorded generation the published repo settings replace the file, which is backed up. A key of this machine's own <project>.local.yaml is never touched.
 
 Usage: `fugaro config pull`
 
@@ -5471,6 +5471,9 @@ Filing needs GitHub's own `gh` with an account on github.com. Where it
 is missing, or has no account there, the install command or `gh auth
 login` is printed with the new-issue link holding the same title and
 body; nothing is filed and the command exits non-zero.
+
+The post hides the selected project's names. On a machine that knows
+projects, a run that selects none is refused, the preview too.
 
 Usage: `fugaro issue submit [REF]`
 
