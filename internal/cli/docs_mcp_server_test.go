@@ -74,7 +74,7 @@ var mcpPlainCitationRE = regexp.MustCompile("[A-Za-z0-9_][A-Za-z0-9_./-]*\\.(?:g
 var mcpAnyCitationRE = regexp.MustCompile("`?([A-Za-z0-9_][A-Za-z0-9_./-]*\\.(?:go|md|json|ts|tf|tmpl|yaml|yml)):(\\d+(?:-\\d+)?)`?")
 
 // mcpShortCitationRE finds the shortened reference: a line with no path beside
-// it, backticked. `internal/budget/rules/rules.go:552`, read at `:573` is one
+// it, backticked. `internal/budget/rules/rules.go:555`, read at `:573` is one
 // citation written in two halves, and the second half is a number that moved
 // with the first one's file.
 var mcpShortCitationRE = regexp.MustCompile("`:(\\d+(?:-\\d+)?)`")
@@ -101,11 +101,11 @@ type mcpRulesCitation struct {
 // without an entry fails, and an entry no citation is left for fails too.
 //
 // None of these carries the shape csrCitationRE knows. A range
-// (`rules.go:505-506`) ends in a number the pattern does not accept, and the
+// (`rules.go:508-509`) ends in a number the pattern does not accept, and the
 // shortened half of a citation (`:573`) carries no path at all -- and
 // csrCensusRE, which is the floor the older check is measured against, misses
 // both for the same reason. So these citations resolved to nothing and were
-// checked by nothing while their numbers moved: `rules.go:517` had been
+// checked by nothing while their numbers moved: `rules.go:520` had been
 // `userClaim`, and the twelve lines the workspaces work merged into
 // Generate() made it a comment. The anchors are what makes the number and the
 // claim the same fact again.
