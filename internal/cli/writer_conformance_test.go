@@ -217,6 +217,8 @@ var writerProbeLadder = []string{
 	"0.5",
 	// merge.tests and merge.method take only their own words.
 	"run", "squash",
+	// landing_policy takes only its own words.
+	"signed-all",
 }
 
 // writerProbeListItems are the members a list key is tried with, after the

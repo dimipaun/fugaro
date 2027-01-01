@@ -530,8 +530,8 @@ const (
 // The plain env: work (#7549) adds three rows and none of the named half: the
 // project layer's `env`, a template's, and `workflows.*.env`.
 const (
-	cfmRegistryRows   = 637
-	cfmAllowlistNamed = 152
+	cfmRegistryRows   = 638
+	cfmAllowlistNamed = 153
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {

@@ -194,6 +194,7 @@ var settingsGenericKeys = map[string]bool{
 	"orchestrator_deadlines.running": true,
 	"orchestrator_deadlines.review":  true,
 	"orchestrator_deadlines.landing": true,
+	"landing_policy":                 true,
 	// The pattern above is the registry's shape and this is every stage of the
 	// closed set beside it, one spelling per config.RunStages name: the registry
 	// carries a row for each (internal/settings' stageAccountRows), and a row no
@@ -2082,7 +2083,7 @@ var settingsCeilingAgentKeys = []string{"agent.max_budget_usd", "agent.max_run_t
 // branches start — which is what D846 guards.
 func settingsCeilingKey(key string) bool {
 	key = strings.TrimPrefix(key, "layer.")
-	if settingsLocalRunsModeKey(key) {
+	if settingsLocalRunsModeKey(key) || key == "landing_policy" {
 		return true
 	}
 	if strings.HasPrefix(key, "budget.") || strings.HasPrefix(key, "governance.") || strings.HasPrefix(key, "orchestrator.") {
@@ -2219,6 +2220,9 @@ func settingsCeilingBuiltIn(key string) string {
 	key = strings.TrimPrefix(key, "layer.")
 	if settingsLocalRunsModeKey(key) {
 		return string(projectpolicy.LocalRunsOff)
+	}
+	if key == "landing_policy" {
+		return string(projectpolicy.DefaultLandingPolicy)
 	}
 	if strings.TrimPrefix(key, "defaults.") == "agent.max_budget_usd" {
 		return strconv.Itoa(config.DefaultMaxBudgetUSD)
@@ -2360,6 +2364,10 @@ func settingsLoosens(key, oldValue, newValue string) bool {
 		// An unstated mode or entry is compared as "off"
 		// (settingsCeilingBuiltIn); no old value here is a first node.
 		return oldValue != "" && projectpolicy.LocalRunsMode(newValue).Looser(projectpolicy.LocalRunsMode(oldValue))
+	}
+	if key == "landing_policy" {
+		// An unstated value is compared as the default, a first node's included.
+		return projectpolicy.LandingPolicy(newValue).Looser(projectpolicy.LandingPolicy(oldValue))
 	}
 	if key == "budget.mode" {
 		if oldValue == "" {
@@ -2886,6 +2894,12 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 		return fmt.Sprintf("refusing %s: what may be merged is the owner's to decide", key)
 	}
 	if !settingsCeilingKey(key) && !settingsEscalationCostKey(key) {
+		return ""
+	}
+	if key == "landing_policy" {
+		if mode == "unset" || settingsLoosens(key, oldValue, newValue) {
+			return fmt.Sprintf("refusing %s: loosening what lands on its own is the owner's to decide", key)
+		}
 		return ""
 	}
 	if settingsLocalRunsModeKey(key) {

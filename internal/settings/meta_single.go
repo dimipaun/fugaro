@@ -111,6 +111,13 @@ var singleMeta = map[string]Meta{
 		Type:        TypeString,
 		Format:      FormatBranch,
 	},
+	"landing_policy": {
+		Label:       "Landing policy",
+		Description: "What a ready pull request will need before it may land; nothing acts on it yet.",
+		Group:       GroupRuns,
+		Type:        TypeEnum,
+		Enum:        []string{"manual", "signed-all", "signed-sensitive", "in-job"},
+	},
 	"local_runs.max_jobs": {
 		Label:       "Local runs at once",
 		Description: "How many runs this machine holds itself; 0 sends every run to the cloud.",

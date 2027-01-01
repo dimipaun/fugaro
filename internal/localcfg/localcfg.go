@@ -383,6 +383,8 @@ type Config struct {
 	// OrchestratorDeadlines is the node member `orchestrator_deadlines`, carried
 	// by this file the way Pause is.
 	OrchestratorDeadlines *projectpolicy.OrchestratorDeadlines `yaml:"orchestrator_deadlines,omitempty"`
+	// LandingPolicy is the node member `landing_policy`, carried the same way.
+	LandingPolicy projectpolicy.LandingPolicy `yaml:"landing_policy,omitempty"`
 	// Engines is the project's engines catalog as this file states it
 	// (docs/engines, D4120), and Engine is its pick of one for the project's
 	// repositories (D4124). They are config.Engines and config.LayerEngine, the
@@ -3465,6 +3467,12 @@ func (c *Config) OrchestratorDeadlinesEffective(published *projectpolicy.Orchest
 	return &out
 }
 
+// LandingPolicyEffective is the node's `landing_policy`: this file's, or the
+// published one where the file states none.
+func (c *Config) LandingPolicyEffective(published projectpolicy.LandingPolicy) projectpolicy.LandingPolicy {
+	return cmp.Or(c.LandingPolicy, published)
+}
+
 // ConfigMirrorEffective is ReportsCommitEffective's rule for the mirror.
 func (c *Config) ConfigMirrorEffective(published *projectpolicy.ConfigMirror) *projectpolicy.ConfigMirror {
 	if c.ConfigMirror == nil {
@@ -3912,6 +3920,9 @@ func (c *Config) validate() error {
 		if err := projectpolicy.ValidPause(c.Pause, "pause"); err != nil {
 			bad("%v", err)
 		}
+	}
+	if !c.LandingPolicy.Valid() {
+		bad("landing_policy %q: use manual, signed-all, signed-sensitive or in-job", c.LandingPolicy)
 	}
 	if err := projectpolicy.ValidOrchestratorDeadlines(c.OrchestratorDeadlines); err != nil {
 		bad("%v", err)

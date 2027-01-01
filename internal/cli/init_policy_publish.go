@@ -595,6 +595,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		add("pause", pauseForPublish(lc, p.Pause), p.Pause, false)
 	}
 	add("orchestrator_deadlines", lc.OrchestratorDeadlinesEffective(p.OrchestratorDeadlines), p.OrchestratorDeadlines, false)
+	add("landing_policy", lc.LandingPolicyEffective(p.LandingPolicy), p.LandingPolicy, true)
 	// The triage switch reaches a run off this node too (D1854), so a config
 	// that states it where the node states the other answer is a difference a
 	// publish closes, and it is compared the bake switch's way: the node's value
@@ -1500,7 +1501,7 @@ type policyCeiling struct {
 var policyCeilingMembers = func() []string {
 	out := []string{
 		"budget.mode", "budget.per_run_usd", "budget.max_run_tokens", "budget.allowed_models",
-		"local_runs.mode",
+		"local_runs.mode", "landing_policy",
 		"orchestrator.max_running", "orchestrator.batch_size", "orchestrator.spawn_per_minute",
 		"orchestrator.spawn_per_hour", "orchestrator.spawn_per_day",
 	}
@@ -1554,6 +1555,10 @@ func policyCeilingValues(p *projectpolicy.Policy) map[string]string {
 	out["local_runs.mode"] = string(projectpolicy.LocalRunsOff)
 	if p.LocalRuns != nil && p.LocalRuns.Mode != "" {
 		out["local_runs.mode"] = string(p.LocalRuns.Mode)
+	}
+	// Left out when unset, so a dropped key reads as removed.
+	if p.LandingPolicy != "" {
+		out["landing_policy"] = string(p.LandingPolicy)
 	}
 	out["budget.mode"] = p.Budget.Mode
 	out["budget.per_run_usd"] = formatFloat(p.Budget.PerRunUSD)
@@ -2423,6 +2428,7 @@ func unreadPools(pools, other []config.Pool) []config.Pool {
 func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
 	c := *p
 	c.Budget = projectpolicy.Budget{}
+	c.LandingPolicy = ""
 	c.ImageEgress = nil
 	// Which repository an image is for moves on most updates (D4850).
 	c.ImageCatalog, c.ImageMap, c.RepoImages, c.WorkflowImages = nil, nil, nil, nil
@@ -3447,6 +3453,8 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 				lc.Followup.Trusted = slices.Clone(p.Followup.Trusted)
 				lc.Followup.AllowPublic = p.Followup.AllowPublic
 			})
+		case "landing_policy":
+			set(member, []string{"landing_policy"}, string(p.LandingPolicy), func() { lc.LandingPolicy = p.LandingPolicy })
 		case "local_runs":
 			// The node wins: splice what it states, and name what a splice
 			// cannot take out of the file.

@@ -409,6 +409,9 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		if err := refuseLocalRunsInAnAgentSession(agent, old, pol); err != nil {
 			return err
 		}
+		if err := refuseLandingPolicyInAnAgentSession(agent, old, pol); err != nil {
+			return err
+		}
 		err = db.PutIfMatch(ctx, projectpolicy.PathShared(), etag, json.RawMessage(body))
 		switch {
 		case err == nil:
@@ -579,6 +582,22 @@ func refuseLocalRunsInAnAgentSession(agent string, old, new *projectpolicy.Polic
 	}
 	return userErr("nothing was published: this publish widens what a laptop may hold (%s), which is the owner's own step: %s",
 		policyCeilingNames(widening), initflow.AgentRefusal(agent))
+}
+
+// refuseLandingPolicyInAnAgentSession keeps loosening or dropping the landing
+// policy the owner's (D4980), managed project or not.
+func refuseLandingPolicyInAnAgentSession(agent string, old, new *projectpolicy.Policy) error {
+	if agent == "" {
+		return nil
+	}
+	if old == nil {
+		old = &projectpolicy.Policy{}
+	}
+	if !slices.ContainsFunc(policyLoosening(old, new), func(c policyCeiling) bool { return c.Member == "landing_policy" }) {
+		return nil
+	}
+	return userErr("nothing was published: this publish loosens landing_policy, which is the owner's own step: %s",
+		initflow.AgentRefusal(agent))
 }
 
 // requirePolicyRules refuses a publish without the deployed rules marker
@@ -1705,6 +1724,11 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		publishedDeadlines = old.OrchestratorDeadlines
 	}
 	pol.OrchestratorDeadlines = lc.OrchestratorDeadlinesEffective(publishedDeadlines)
+	var publishedLanding projectpolicy.LandingPolicy
+	if old != nil {
+		publishedLanding = old.LandingPolicy
+	}
+	pol.LandingPolicy = lc.LandingPolicyEffective(publishedLanding)
 	var publishedConfigMirror *projectpolicy.ConfigMirror
 	if old != nil {
 		publishedConfigMirror = old.ConfigMirror
@@ -4025,6 +4049,9 @@ func policyLines(p *projectpolicy.Policy) map[string]string {
 		"accounts":              accountsText(p),
 		"review_floor":          reviewFloorText(p),
 		"reports_commit":        reportsCommitText(p),
+	}
+	if p.LandingPolicy != "" {
+		out["landing_policy"] = string(p.LandingPolicy)
 	}
 	if l := p.LocalRuns; l != nil {
 		if l.Mode != "" {

@@ -995,6 +995,10 @@ type Policy struct {
 	// the orchestrator block, which an older reader refuses whole (F23).
 	OrchestratorDeadlines *OrchestratorDeadlines `json:"orchestrator_deadlines,omitempty"`
 
+	// LandingPolicy is what a ready pull request needs before it may land
+	// (D4980); "" is DefaultLandingPolicy. Ask through Effective.
+	LandingPolicy LandingPolicy `json:"landing_policy,omitempty"`
+
 	// UnknownKeys lists the top-level keys of the node this Fugaro does not
 	// know, sorted. Decode fills it in and never writes it back (json:"-"):
 	// the keys are tolerated so that a policy a newer Fugaro wrote does not
@@ -1111,6 +1115,7 @@ var KnownTopLevelKeys = map[string]bool{
 	"local_runs": true,
 	// The orchestrator's deadlines: top-level for the reason pause is.
 	"orchestrator_deadlines": true,
+	"landing_policy":         true,
 }
 
 // Budget is the ceiling a run is held to. An absent field is zero and means
@@ -2348,6 +2353,10 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		if !z.SetsNothing() {
 			p.Pause = &z
 		}
+	}
+
+	if lraw, ok := doc["landing_policy"]; ok && !IsNull(lraw) && keys["landing_policy"] {
+		p.LandingPolicy = decodeLandingPolicy(lraw)
 	}
 
 	if draw, ok := doc["orchestrator_deadlines"]; ok && !IsNull(draw) {
