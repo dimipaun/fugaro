@@ -47,6 +47,7 @@ const (
 	WaitRunning  = "running"
 	WaitReview   = "review"
 	WaitUpstream = "upstream" // approved, and its upstream cannot be looked up
+	WaitLanding  = "landing"  // in review, and its landing is under way or with a person
 )
 
 // Sweep is what the sweep keeps between cycles and across a restart. A daemon
@@ -159,14 +160,14 @@ func (x wait) questionID() string {
 
 // overdueShape is questionID's: an item may itself be named overdue-something,
 // and the questions other steps ask about it are not the sweep's.
-var overdueShape = regexp.MustCompile(`^overdue-(ready|starting|running|upstream)-[0-9a-f]{12}-[0-9a-z]+(-lost)?$`)
+var overdueShape = regexp.MustCompile(`^overdue-(ready|starting|running|review|upstream|landing)-[0-9a-f]{12}-[0-9a-z]+(-lost)?$`)
 
 // OverdueQuestion reports whether id is a question the sweep asked.
 func OverdueQuestion(id string) bool { return overdueShape.MatchString(id) }
 
 // asksAbout reports whether the sweep's question id is about w.
 func asksAbout(id, agentID string, w WorkItem) bool {
-	return OverdueQuestion(id) && slices.ContainsFunc([]string{WaitReady, WaitStarting, WaitRunning},
+	return OverdueQuestion(id) && slices.ContainsFunc([]string{WaitReady, WaitStarting, WaitRunning, WaitReview, WaitLanding},
 		func(state string) bool { return strings.HasPrefix(id, overdueID(agentID, w, state)+"-") })
 }
 
@@ -255,7 +256,7 @@ func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, 
 	if !never {
 		return false, nil
 	}
-	return c.giveUp(ctx, w, &it, fmt.Sprintf("the run never started: %d re-issues were refused: %s", n, cause))
+	return c.giveUp(ctx, w, &it, OutcomeAbandoned, fmt.Sprintf("the run never started: %d re-issues were refused: %s", n, cause))
 }
 
 // neverStarted reports whether no run of runID has started. One may have since
@@ -321,13 +322,13 @@ func (c *cycle) mayBeGoing(ctx context.Context, itemID, runID string) bool {
 	return true
 }
 
-// giveUp ends the bound node's attempt as abandoned and its item as failed. The
-// outcome is not `failed`, which a standing approval would retry with a paid run.
+// giveUp ends the bound node's attempt as outcome and its item as failed. The
+// outcome is never `failed`, which a standing approval would retry with a paid
+// run, and never `abandoned` for a run that started: what it pushed still counts.
 // An attempt beside the item's work ends alone.
-func (c *cycle) giveUp(ctx context.Context, w WorkItem, it *Intent, note string) (bool, error) {
+func (c *cycle) giveUp(ctx context.Context, w WorkItem, it *Intent, outcome Outcome, note string) (bool, error) {
 	op := WorkItemOp{ID: w.ID, Note: &note}
 	if it != nil {
-		outcome := OutcomeAbandoned
 		op.Intent = &IntentOp{ID: it.ID, Outcome: &outcome}
 	}
 	what, run := w.ID+" failed", w.RunID
@@ -398,7 +399,7 @@ func (c *cycle) sweep(ctx context.Context) error {
 			// An item the cycle did not reach is judged only by what is known of
 			// it anyway: its run, or why it was not started.
 			if started := hasOpen && c.reports[it.RunID].Started; !c.fresh || !c.carried[i] && !started && c.why[sweepKey(c.state.AgentID, w)] == nil {
-				for _, state := range []string{WaitReady, WaitStarting, WaitRunning, WaitReview, WaitUpstream} {
+				for _, state := range []string{WaitReady, WaitStarting, WaitRunning, WaitReview, WaitUpstream, WaitLanding} {
 					key := overdueID(c.state.AgentID, w, state)
 					live[key] = true
 					if e, ok := was[key]; ok && e.Item == w.ID {
@@ -440,7 +441,7 @@ func (c *cycle) sweep(ctx context.Context) error {
 				if hasOpen {
 					attempt = &it
 				}
-				if _, err := c.giveUp(ctx, w, attempt, "a person closed the run: "+x.Reason); err != nil {
+				if _, err := c.giveUp(ctx, w, attempt, OutcomeCancelled, "a person closed the run: "+x.Reason); err != nil {
 					return c.settled(err)
 				}
 				c.settle()
@@ -507,7 +508,11 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 	it, open := openIntentOf(c.state, w.ID)
 	why := c.why[sweepKey(c.state.AgentID, w)]
 	switch {
-	case open && (it.isBump() || it.Kind == IntentLand):
+	case open && it.Kind == IntentLand && c.tick.Caps.notMine(w) != "":
+		return x, false
+	case open && it.Kind == IntentLand, !open && c.landsItself(w) && (w.Landing != nil || !bumpOwed(w)):
+		return c.landWait(w, was), true
+	case open && it.isBump():
 		return x, false
 	case open:
 		r := c.reports[it.RunID]
@@ -540,7 +545,7 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 		x.ask = fmt.Sprintf("%s reads running, and no attempt of it is open. Answer to mark it failed.", id)
 		return x, true
 	case w.Phase == PhaseReview:
-		if len(w.PublicationsFrom) > 0 && (w.Bump == nil || !w.Bump.Done) {
+		if bumpOwed(w) {
 			return x, false
 		}
 		x.State, x.deadline = WaitReview, d.ReviewDeadline()
@@ -576,6 +581,11 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 	}
 	x.ask = fmt.Sprintf("%s is approved and did not start: %s. Fix it, and it starts by itself.", id, x.Reason)
 	return x, true
+}
+
+// bumpOwed reports whether a release bump, on its own timetable, is still due.
+func bumpOwed(w WorkItem) bool {
+	return len(w.PublicationsFrom) > 0 && (w.Bump == nil || !w.Bump.Done)
 }
 
 // ready reports whether only the daemon, or a person's hold, keeps the bound

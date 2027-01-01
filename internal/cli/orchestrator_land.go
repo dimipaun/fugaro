@@ -1,0 +1,221 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
+	"github.com/dimipaun/fugaro/internal/gitprov/github"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/runstore"
+)
+
+// orchestratorLand is the landing step's side of the host, the runs bucket and
+// the published policy, through the triage's own providers.
+type orchestratorLand struct {
+	*orchestratorTriage
+	lc *localcfg.Config
+	// slugOf places a repository, whose own kill switch and hold stop a landing.
+	slugOf func(ctx context.Context, repo string) (string, error)
+	// bots are the accounts already asked for, by repository.
+	bots map[string]string
+}
+
+var _ orchestrator.LandHost = (*orchestratorLand)(nil)
+
+func orchestratorLandSeams(d *orchestratorDaemon, t *orchestratorTriage) orchestrator.LandSeams {
+	host := &orchestratorLand{orchestratorTriage: t, lc: d.lc, slugOf: d.repoSlug, bots: map[string]string{}}
+	return orchestrator.LandSeams{Host: d.breakers.Land(host), Policy: d.landing}
+}
+
+func (l *orchestratorLand) LandStanding(ctx context.Context, repo string) (projectpolicy.LandingPolicy, string, error) {
+	slug, err := l.slugOf(ctx, repo)
+	if err != nil {
+		return "", "", err
+	}
+	kills, err := budget.ReadKills(ctx, l.db, slug)
+	if err != nil {
+		return "", "", fmt.Errorf("the kill switches could not be read: %w", err)
+	}
+	if on, which := kills.On(); on {
+		return "", "the " + which + " kill switch", nil
+	}
+	holds, err := budget.ReadHolds(ctx, l.db, slug)
+	if err != nil {
+		return "", "", fmt.Errorf("the holds could not be read: %w", err)
+	}
+	if h, scope := holds.InForce(budgetNow()); h != nil {
+		return "", "a hold on the " + scope, nil
+	}
+	published, _, err := projectPolicyRead(ctx, l.lc)
+	switch {
+	case err != nil:
+		return "", "", fmt.Errorf("the project's policy could not be read: %w", err)
+	case !published.OrchestratorOn():
+		return "", "the orchestrator's own switch", nil
+	case published == nil:
+		return "", "", nil
+	}
+	return published.LandingPolicy, "", nil
+}
+
+func (l *orchestratorLand) LandFacts(ctx context.Context, repo, runID string) (orchestrator.LandFacts, error) {
+	var f orchestrator.LandFacts
+	store, _, err := l.storeOf(ctx, runID)
+	if errors.Is(err, runstore.ErrNotFound) {
+		return f, nil
+	} else if err != nil {
+		return f, err
+	}
+	rec, err := store.ReadRecord(ctx)
+	if errors.Is(err, runstore.ErrNotFound) {
+		return f, nil
+	} else if err != nil {
+		return f, err
+	}
+	f.Outcome, f.PushedHead, f.TestsPassed = rec.Outcome, rec.PushedHead, runner.VerifiedAt(rec, rec.PushedHead)
+	if rec.FinishedAt != nil {
+		f.PushedAt = *rec.FinishedAt
+	}
+	if rec.PR == nil || rec.PR.Number <= 0 {
+		return f, nil
+	}
+	prov, err := l.provider(ctx, repo)
+	if err != nil {
+		return f, err
+	}
+	f.Read, f.ReadErr = prov.LandRead(ctx, rec.PR.Number, rec.PushedHead)
+	if f.Read.PR.State != gitprov.PROpen {
+		return f, nil
+	}
+	if f.Authors, err = l.authors(ctx, repo, prov); err != nil {
+		return f, fmt.Errorf("the account Fugaro opens pull requests as could not be read: %w", err)
+	}
+	if f.ReadErr != nil {
+		return f, nil
+	}
+	f.RepoSecurity, f.Layer, f.SecurityRead, err = l.security(ctx, repo, f.Read.BaseSHA)
+	return f, err
+}
+
+// authors are the host accounts Fugaro opens repo's pull requests as.
+func (l *orchestratorLand) authors(ctx context.Context, repo string, prov gitprov.Provider) ([]string, error) {
+	if l.env.repoProvider(repo, nil) == gitprov.KindBitbucket {
+		p, _, err := projectPolicyRead(ctx, l.lc)
+		if err != nil || p == nil {
+			return nil, err
+		}
+		var entries []projectpolicy.BitbucketTokenNode
+		if p.BitbucketTokens != nil {
+			entries = p.BitbucketTokens.Entries
+		}
+		own, _ := projectpolicy.BitbucketOwnIdentities(entries, p.BitbucketToken)
+		return own, nil
+	}
+	if id := l.bots[repo]; id != "" {
+		return []string{id}, nil
+	}
+	reader, ok := prov.(gitprov.BotAccountReader)
+	if !ok {
+		return nil, nil
+	}
+	bot, err := reader.BotAccount(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l.bots[repo] = bot.ID
+	return []string{bot.ID}, nil
+}
+
+// security is the security: block of repo's fugaro.yaml at base and the
+// project's published layer. read is false where one of them cannot be known; an
+// error is a read to try again.
+func (l *orchestratorLand) security(ctx context.Context, repo, base string) (own *config.Security, layer *config.ProjectRepos, read bool, err error) {
+	found, err := freshLayer(ctx, l.lc)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	data, err := readRepoConfigAtRef(ctx, l.env, repo, base)
+	switch {
+	case errors.Is(err, github.ErrFileNotFound):
+		return nil, found.Layer, true, nil
+	case errors.Is(err, bitbucket.ErrFileNotFound):
+		// Bitbucket answers so for a file it will not show, too.
+		return nil, found.Layer, false, nil
+	case err != nil:
+		return nil, nil, false, fmt.Errorf("fugaro.yaml of %s: %w", repo, serviceReadShort(err))
+	}
+	if !isAnchoredFile(data) {
+		found = foundLayer{}
+	}
+	rf, err := resolveFugaroYAML(ctx, data, l.lc, layerOptions{Found: &found})
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if rf.Cfg == nil {
+		return nil, found.Layer, false, nil
+	}
+	return rf.Cfg.Security, found.Layer, true, nil
+}
+
+// freshLayer is the project's published layer as it is now, never a cached copy.
+func freshLayer(ctx context.Context, lc *localcfg.Config) (foundLayer, error) {
+	anchor, err := anchorOfProject(lc)
+	if err != nil {
+		return foundLayer{}, err
+	}
+	now := time.Now()
+	layer, err := findLayer(ctx, getenvOS, anchor, lc, layerOptions{}, now)
+	if err == nil && (layer.Unknown || layer.Layer != nil && !layer.CheckedAt.Equal(now)) {
+		err = fmt.Errorf("the repo settings could not be read fresh: %s", layer.Note)
+	}
+	return layer, err
+}
+
+func (l *orchestratorLand) Merge(ctx context.Context, m orchestrator.LandMerge) (gitprov.MergeOutcome, error) {
+	if l.env.repoProvider(m.Repo, nil) == gitprov.KindBitbucket {
+		service := creds.ServiceBitbucketMerge{URL: l.identity.url, IDToken: orchestratorIdentityToken(l.identity)}
+		out, err := service.Merge(ctx, creds.BitbucketMergeRequest{Repository: m.Repo, Number: m.Number, HeadSHA: m.HeadSHA, Base: m.Base, Branch: m.Branch})
+		return out, landMergeError(err)
+	}
+	prov, err := l.provider(ctx, m.Repo)
+	if err != nil {
+		return "", err
+	}
+	if err := prov.Merge(ctx, m.Number, m.HeadSHA); err != nil {
+		return "", landMergeError(err)
+	}
+	return gitprov.MergeDone, nil
+}
+
+// landMergeError marks the credentials service's refusals that stay until a
+// person acts. Its answer carries a code and no sentence, so the words are here.
+func landMergeError(err error) error {
+	var a *httpjson.ServiceAnswer
+	if !errors.As(err, &a) {
+		return err
+	}
+	says := map[string]string{
+		creds.MergeReasonNotGranted: "the GitHub App lacks a permission, probably Administration: Read-only; `fugaro doctor` names it",
+		creds.MergeReasonMayBypass:  "the GitHub App may bypass the base branch's rules: take it off their bypass lists",
+		bitbucket.MergeNotPermitted: "the Bitbucket token may not merge: give it write access to pull requests",
+		bitbucket.MergeHostRefused:  "Bitbucket refused: look at the merge checks on the pull request",
+		bitbucket.MergeQueued:       "the base branch has a merge queue: merge it there",
+		bitbucket.MergeOtherAuthor:  "no account known as Fugaro's own opened it: merge it by hand",
+		bitbucket.MergeDraft:        "it is a draft: mark it ready",
+	}[a.Reason]
+	if says == "" {
+		return err
+	}
+	return fmt.Errorf("%w: %s", gitprov.ErrMergeRefused, says)
+}

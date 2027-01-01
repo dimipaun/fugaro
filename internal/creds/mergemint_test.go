@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 )
 
 // mergeHead is a commit-shaped head: forty hex digits derived from a number
@@ -365,10 +366,14 @@ func TestMergeMintClientReadsTheRefusal(t *testing.T) {
 	for code, lasting := range map[string]bool{MergeRefusedCode: true, "state_unavailable": false, "request_refused": false} {
 		f := newServiceFake(t)
 		f.status = http.StatusServiceUnavailable
-		f.answer = `{"error":"` + code + `"}`
+		f.answer = `{"error":"` + code + `","reason":"some-reason"}`
 		_, err := mintClient(t, f, now).MintMerge(t.Context(), testRepo, 7, mergeHead(1))
 		if !errors.Is(err, ErrMergeMint) || errors.Is(err, ErrMergeMintRefused) != lasting || errors.Is(err, gitprov.ErrMergeRefused) != lasting {
 			t.Errorf("%s answered %v, want ErrMergeMint and ErrMergeMintRefused %t", code, err, lasting)
+		}
+		var a *httpjson.ServiceAnswer
+		if !errors.As(err, &a) || a.Status != http.StatusServiceUnavailable || a.Reason != "some-reason" {
+			t.Errorf("%s lost the service's answer: %v", code, err)
 		}
 	}
 }

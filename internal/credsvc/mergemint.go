@@ -422,7 +422,7 @@ func (s *Server) mergeMint(ctx context.Context, w http.ResponseWriter, r *http.R
 	}
 	slug, owner, name := br.slug, br.owner, br.name
 	if !s.mergeMints.allow(slug) {
-		s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable,
+		s.refuseMergeMintReason(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable, reasonRateLimited,
 			ErrMergeMintRateLimited.Error()+": this service mints for one repository "+fmt.Sprint(mergeMintPerRepo)+" times an hour, and this repository has been minted for as often as that")
 		return
 	}
@@ -458,9 +458,9 @@ func (s *Server) mergeMint(ctx context.Context, w http.ResponseWriter, r *http.R
 		case errors.Is(err, ErrMergeMintHeadMoved):
 			s.refuseMergeMint(ctx, w, caller, slug, StatusRequestRefused, ErrorRequestRefused, ErrMergeMintHeadMoved.Error())
 		case errors.Is(err, errMergeMintMayBypass):
-			s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, ErrMergeMintBypassActor.Error())
+			s.refuseMergeMintReason(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, creds.MergeReasonMayBypass, ErrMergeMintBypassActor.Error())
 		case errors.Is(err, ErrMergeMintGitHub) && notGranted(err):
-			s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, errMergeMintNotGranted)
+			s.refuseMergeMintReason(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, creds.MergeReasonNotGranted, errMergeMintNotGranted)
 		case errors.Is(err, ErrMergeMintBypassActor):
 			s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable, ErrMergeMintBypassActor.Error())
 		default:
@@ -480,7 +480,7 @@ func (s *Server) mergeMint(ctx context.Context, w http.ResponseWriter, r *http.R
 		}
 		s.log.Warn("credsvc: the merge token could not be minted", attrs...)
 		if notGranted(err) {
-			s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, errMergeMintNotGranted)
+			s.refuseMergeMintReason(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, creds.MergeReasonNotGranted, errMergeMintNotGranted)
 			return
 		}
 		s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable, ErrMergeMintGitHub.Error())
@@ -1017,8 +1017,14 @@ func (s *Server) auditMergeMint(ctx context.Context, caller, repository, status 
 // It is reached only once the caller IS verified — the refusals above that
 // point are answered by refuse alone, with no line.
 func (s *Server) refuseMergeMint(ctx context.Context, w http.ResponseWriter, caller, repository string, status int, typ, message string) {
+	s.refuseMergeMintReason(ctx, w, caller, repository, status, typ, "", message)
+}
+
+// refuseMergeMintReason is refuseMergeMint for a refusal the daemon must tell
+// from the others of its type.
+func (s *Server) refuseMergeMintReason(ctx context.Context, w http.ResponseWriter, caller, repository string, status int, typ string, reason labelReason, message string) {
 	if err := s.auditMergeMint(ctx, caller, repository, typ); err != nil {
 		s.log.Error("credsvc: a refused merge mint could not be audited", "error", err)
 	}
-	s.refuse(w, status, typ, message)
+	WriteWireError(w, status, WireError{Error: typ, Message: message, Reason: string(reason)})
 }

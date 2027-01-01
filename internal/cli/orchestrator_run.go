@@ -339,6 +339,8 @@ type orchestratorDaemon struct {
 	briefsSwept time.Time
 	// desktop notifies a Mac's user of what needs them.
 	desktop *orchestrator.DesktopSink
+	// landing is the published landing policy, as the last policy read left it.
+	landing projectpolicy.LandingPolicy
 	// deadlines are the project's, as the last policy read left them.
 	deadlines *projectpolicy.OrchestratorDeadlines
 	// holds is this cycle's read of them, for the clocks alone: a launch reads its
@@ -1062,6 +1064,7 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// On a Mac, what a person has to act on is a desktop notification too.
 		Notifier: d.desktop,
 		Triage:   triage,
+		Land:     orchestratorLandSeams(d, triage.Read.(*orchestratorTriage)),
 		// Rungs 0 to 2, and nothing unless escalation.enabled is on.
 		Ladder: ladder,
 		// The labels of the pull requests the runs it launched opened (F25, T7):
@@ -1375,8 +1378,9 @@ func (d *orchestratorDaemon) caps(ctx context.Context) (orchestrator.Caps, error
 		killOn = found && kg.On
 	}
 	var deadlines *projectpolicy.OrchestratorDeadlines
-	d.issueSyncRead = nil
+	d.issueSyncRead, d.landing = nil, ""
 	if published != nil {
+		d.landing = published.LandingPolicy
 		deadlines = published.OrchestratorDeadlines
 		d.issueSyncRead = published.IssueSync
 	}
@@ -1454,7 +1458,7 @@ func (d *orchestratorDaemon) refreshCaps(ctx context.Context) {
 		caps = d.tick.Caps
 		caps.KillSwitch = true
 	}
-	d.tick.Caps, d.tick.Deadlines = caps, d.deadlines
+	d.tick.Caps, d.tick.Deadlines, d.tick.Land.Policy = caps, d.deadlines, d.landing
 	d.refreshIssueSeams(ctx)
 }
 
@@ -1814,6 +1818,9 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 	}
 	if rep.ResumeErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: a pause could not be resumed: %s\n", safetext.Field(d.id), safetext.OneLine(rep.ResumeErr.Error()))
+	}
+	if rep.LandErr != nil {
+		fmt.Fprintf(d.warn, "orchestrator %s: a landing: %s\n", safetext.Field(d.id), safetext.OneLine(rep.LandErr.Error()))
 	}
 	if rep.LadderErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: the ladder: %s\n", safetext.Field(d.id), safetext.OneLine(rep.LadderErr.Error()))

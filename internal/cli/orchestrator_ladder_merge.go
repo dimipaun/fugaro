@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -332,17 +331,9 @@ func (r orchestratorLadderMerge) rulesOf(ctx context.Context, repo string) (ladd
 	if err != nil {
 		return none, fmt.Errorf("the base branch of %s: %w", repo, err)
 	}
-	anchor, err := anchorOfProject(env.lc)
+	layer, err := freshLayer(ctx, env.lc)
 	if err != nil {
 		return none, err
-	}
-	now := time.Now()
-	layer, err := findLayer(ctx, getenvOS, anchor, env.lc, layerOptions{}, now)
-	if err != nil {
-		return none, err
-	}
-	if layer.Unknown || layer.Layer != nil && !layer.CheckedAt.Equal(now) {
-		return none, fmt.Errorf("the repo settings could not be read fresh: %s", layer.Note)
 	}
 	out := ladderRules{Base: base, Ask: sensitivity.MergeFloor()}
 	if l := layer.Layer; l != nil && l.Security != nil {

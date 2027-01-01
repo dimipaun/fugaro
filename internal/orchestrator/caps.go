@@ -140,6 +140,9 @@ func CountsOf(s State, now time.Time) Counts {
 	var c Counts
 	now = now.UTC()
 	for _, it := range s.Intents {
+		if it.Kind == IntentLand {
+			continue // it starts no run
+		}
 		if it.Outcome == "" {
 			c.Running++
 		}

@@ -154,6 +154,8 @@ type WorkItemOp struct {
 	// Footprint is the plan import's. It moves no digest, so the decision agent
 	// may not write it: it would widen what an approval covers.
 	Footprint *[]string `json:"footprint,omitempty"`
+	// Landing is the landing step's. One with no step clears it.
+	Landing *Landing `json:"landing,omitempty"`
 }
 
 // IntentOp declares the attempt a launch is for, or records how one ended.
@@ -396,7 +398,8 @@ func outcomesOnly(s State, w *WorkItemOp) bool {
 		w.BodySHA256 != nil || w.PlanTask != nil || w.Hold != nil || w.RunID != nil ||
 		w.SpentApprovalAt != nil || w.Attempts != nil || w.Escalation != nil ||
 		w.External != nil || w.Adopted != nil ||
-		w.Context != nil || w.Publish != nil || w.PublicationsFrom != nil || w.Footprint != nil {
+		w.Context != nil || w.Publish != nil || w.PublicationsFrom != nil || w.Footprint != nil ||
+		w.Landing != nil && w.Landing.Step != "" {
 		return false
 	}
 	if _, ok := s.Item(w.ID); !ok {
@@ -490,9 +493,9 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		return fmt.Errorf("%w: a %s may not hold or release a work item, which is a person's or a session's", ErrActorNotAllowed, a.Class)
 	}
 	daemonOnly := op.Phase != nil || op.RunID != nil || op.SpentApprovalAt != nil || op.Attempts != nil ||
-		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil || op.Bump != nil
+		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil || op.Bump != nil || op.Landing != nil
 	if daemonOnly && a.Class != Daemon {
-		return fmt.Errorf("%w: a %s may not write a work item's phase, run id, spent approval, attempts, intent, escalation, external id or adoption", ErrActorNotAllowed, a.Class)
+		return fmt.Errorf("%w: a %s may not write a work item's phase, run id, spent approval, attempts, intent, escalation, external id, adoption or landing", ErrActorNotAllowed, a.Class)
 	}
 	if op.ClearApproval != nil && a.Class != Daemon && !mayActForAPerson(a.Class) {
 		return fmt.Errorf("%w: a %s may not take back an approval", ErrActorNotAllowed, a.Class)
@@ -633,6 +636,12 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	}
 	if op.Footprint != nil {
 		w.Footprint = slices.Clone(*op.Footprint)
+	}
+	if op.Landing != nil {
+		w.Landing = nil
+		if op.Landing.Step != "" {
+			w.Landing = &Landing{Step: op.Landing.Step, At: stamp(op.Landing.At)}
+		}
 	}
 	if op.Intent != nil {
 		if err := commitIntent(s, &w, *op.Intent, a); err != nil {
