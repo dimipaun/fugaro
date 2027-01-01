@@ -46,14 +46,14 @@ Code: `internal/orchestrator/move_step.go`, in each cycle before the landing ste
 - A conflict is rebased once under an approval. Where that run failed and the conflict stands, the judge picks another move, never `land`.
 - A merged or closed pull request that is not the item's own (author, branch, base) ends nothing: a person is asked.
 - A draft a person made of a ready pull request is theirs: no rebase, no judge.
-- A ready pull request whose checks fail, or whose signed review does not ship, may be offered `rework` only. The brief quotes up to 10 failing checks and the end of what the host lists for each, as untrusted text: 3000 characters between them, and at least 1000 each. For a GitHub Actions check that is its log up to the last error, where the App is granted Actions: Read; without the permission the brief has no log. One such rework for each approval, then a person: a flaky check or a broken base does not spend the other runs.
+- A ready pull request whose checks fail, or whose signed review does not ship, may be offered `rework` only. The brief quotes up to 10 failing checks and the end of what the host lists for each, as untrusted text: 3000 characters, shared equally. For a GitHub Actions check that is its log up to the last error, where the App is granted Actions: Read; without the permission the brief has no log. One such rework for each approval, then a person: a flaky check or a broken base does not spend the other runs.
 - Checks that run, wait for an approval or never started are not failures.
 - A passed check counts 10 minutes after the push. Until then the item waits: no judge, no question.
 - A `restart` and a `split` leave the old pull request open. A person is told once to close it: Fugaro closes no pull request.
 - A split's own pull request that somebody merges by hand ends the task, and its pieces are stopped.
 - A pull request closed without merging waits for a person: an approval starts over.
 - The pull request number in a run's record is the run's own word. Before it finishes, fails, retries or bumps an item, the host must show that pull request on the item's own branch. Another one finishes and starts nothing, and a merged or closed one blocks the item until a person approves it again or cancels it. Not covered: an adopted item, which a person launched on any pull request.
-- A run that succeeded and names no pull request may hide what it did, and a cancelled one did not finish. Where unfinished items of the same orchestrator depend on its item, the item is `blocked` and a person is told once; otherwise it is `done`, or `cancelled`. An item that only another orchestrator depends on is not seen here.
+- A run that succeeded and names no pull request may hide what it did, and a cancelled one did not finish. Where unfinished items of the same orchestrator depend on its item, the item is `blocked` and a person is told once; otherwise it is `done`, or `cancelled`. An item that only another orchestrator depends on is not seen here. A paused run whose pull request a person merged ends cancelled, so its item asks too: cancel the item.
 - `fugaro orchestrator state` names the last move and why an item waits; `fugaro watch` lists the waits under `next move`.
 
 ## The answer

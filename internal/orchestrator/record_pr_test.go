@@ -180,17 +180,20 @@ func TestRunThatNamesNoPullRequest(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		dep  string
+		from orchestrator.Phase
 		how  orchestrator.Outcome
 		want orchestrator.Phase
 	}{
-		"waited for":                   {"wi-a", orchestrator.OutcomeSucceeded, orchestrator.PhaseBlocked},
-		"waited for by reference":      {tickState(t, now, nil, nil).AgentID + "/wi-a", orchestrator.OutcomeSucceeded, orchestrator.PhaseBlocked},
-		"nothing waits for it":         {"", orchestrator.OutcomeSucceeded, orchestrator.PhaseDone},
-		"cancelled and waited for":     {"wi-a", orchestrator.OutcomeCancelled, orchestrator.PhaseBlocked},
-		"cancelled, and nothing waits": {"", orchestrator.OutcomeCancelled, orchestrator.PhaseCancelled},
+		"waited for":                   {"wi-a", orchestrator.PhaseRunning, orchestrator.OutcomeSucceeded, orchestrator.PhaseBlocked},
+		"waited for by reference":      {tickState(t, now, nil, nil).AgentID + "/wi-a", orchestrator.PhaseRunning, orchestrator.OutcomeSucceeded, orchestrator.PhaseBlocked},
+		"nothing waits for it":         {"", orchestrator.PhaseRunning, orchestrator.OutcomeSucceeded, orchestrator.PhaseDone},
+		"cancelled and waited for":     {"wi-a", orchestrator.PhaseRunning, orchestrator.OutcomeCancelled, orchestrator.PhaseBlocked},
+		"already failed":               {"wi-a", orchestrator.PhaseFailed, orchestrator.OutcomeCancelled, orchestrator.PhaseFailed},
+		"cancelled, and nothing waits": {"", orchestrator.PhaseRunning, orchestrator.OutcomeCancelled, orchestrator.PhaseCancelled},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, it := running("wi-a")
+			a.Phase = tc.from
 			deps := []string{}
 			if tc.dep != "" {
 				deps = []string{tc.dep}

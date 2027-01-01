@@ -293,6 +293,11 @@ func foldOps(s State, reports []RunReport, now time.Time, waited func(WorkItem) 
 				break
 			}
 			if op.Phase = &phase; phase.Done() && waited(w) {
+				if !w.Phase.CanMoveTo(PhaseBlocked) {
+					// A failed item holds its dependents as it is.
+					op.Phase = nil
+					break
+				}
 				blocked, off, note := PhaseBlocked, true, noPRNote
 				if phase == PhaseCancelled {
 					note = cancelledNote

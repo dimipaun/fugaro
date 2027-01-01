@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -515,10 +516,15 @@ func TestJudgeReadsTheLogOfAFailedCheck(t *testing.T) {
 		t.Errorf("the token was asked at %v as %v", mint.paths, mint.auth)
 	}
 
+	asked = nil
+	many := slices.Repeat([]gitprov.CheckRun{{Job: 4}}, maxFailedLogs+2)
+	if (orchestratorJudge{f.l}).FailedLogs(t.Context(), "acme/app", many); len(asked) != maxFailedLogs {
+		t.Errorf("%d logs were asked for", len(asked))
+	}
+
 	mint.status, asked = http.StatusForbidden, nil
 	got = orchestratorJudge{f.l}.FailedLogs(t.Context(), "acme/app", failed)
 	if !reflect.DeepEqual(got, failed) || len(asked) != 0 || strings.Count(warn.String(), "\n") != 1 {
 		t.Errorf("with no permission: %+v, asked %v, warned %q", got, asked, warn.String())
 	}
-	t.Log(warn.String())
 }
