@@ -799,6 +799,8 @@ func (e *initEngine) converge(ctx context.Context) error {
 	e.rewriteLocalPauseMode()
 	// And the retired claude_account_aliases block leaves it.
 	e.removeLocalAccountAliases()
+	// And the ladder's settings.
+	e.removeLocalEscalation()
 	if e.lc != nil {
 		if line := continueSpendLine(e.lc.Pause); line != "" {
 			e.r.note(line)

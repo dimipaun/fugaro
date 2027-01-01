@@ -22,7 +22,7 @@ const moveRelease = "0.45.0"
 // movedKeys are the keys moveRelease made shared that were personal before it.
 var movedKeys = map[string]bool{
 	"locations": true, "intake": true, "secret_expires": true,
-	"secret_rotation_days": true, "issues": true, "escalation": true,
+	"secret_rotation_days": true, "issues": true,
 }
 
 // writtenBeforeMove is whether a document's fugaro-version is older than

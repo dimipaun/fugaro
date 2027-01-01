@@ -901,42 +901,6 @@
         "endpoints.storage": {
           "default": "unset = the global Storage endpoint"
         },
-        "escalation.cost_ceiling": {
-          "default": "unset = none: a file that states no ceiling gets no cost trigger"
-        },
-        "escalation.critical_path_factor": {
-          "$comment": "localcfg.DefaultEscalationCriticalPathFactor",
-          "default": "0.5"
-        },
-        "escalation.enabled": {
-          "$comment": "localcfg.DefaultEscalationEnabled",
-          "default": "false"
-        },
-        "escalation.merge_rules": {
-          "default": "unset = none: only a repository's own merge.rules"
-        },
-        "escalation.modes.*.r2_after_attempts": {
-          "default": "unset = the block's own, or the shipped table's when it states none"
-        },
-        "escalation.modes.*.r2_after_hours": {
-          "default": "unset = the block's own, or the shipped table's when it states none"
-        },
-        "escalation.modes.*.r3_after_hours": {
-          "default": "unset = the block's own, or the shipped table's when it states none"
-        },
-        "escalation.r2_after_attempts": {
-          "default": "unset = the shipped table's own, one row per mode (escalation.DefaultThresholds)"
-        },
-        "escalation.r2_after_hours": {
-          "default": "unset = the shipped table's own, one row per mode (escalation.DefaultThresholds)"
-        },
-        "escalation.r3_after_hours": {
-          "default": "unset = the shipped table's own, one row per mode (escalation.DefaultThresholds)"
-        },
-        "escalation.ready_drafts": {
-          "$comment": "localcfg.DefaultEscalationReadyDrafts",
-          "default": "true"
-        },
         "exclude_project_uuids": {
           "default": "unset = none: a project-form entry matches by its key until a bulk repos add records the project's UUID"
         },

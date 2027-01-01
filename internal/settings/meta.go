@@ -104,7 +104,7 @@ type MetaGroup string
 
 const (
 	// GroupRuns is what a run does and what it may spend on it: `agent.`,
-	// `stages.`, `escalation.`, `orchestrator.` and `max_parallel`.
+	// `stages.`, `orchestrator.` and `max_parallel`.
 	GroupRuns MetaGroup = "Runs"
 	// GroupBudget is the budget database's own caps: `budget.`.
 	GroupBudget MetaGroup = "Budget"

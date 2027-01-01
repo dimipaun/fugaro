@@ -80,9 +80,6 @@
     "edition": [
       "internal/cli/edition*.go"
     ],
-    "escalation": [
-      "internal/cli/escalation*.go"
-    ],
     "estimate": [
       "internal/cli/estimate*.go"
     ],

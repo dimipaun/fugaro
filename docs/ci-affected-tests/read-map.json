@@ -9485,7 +9485,6 @@
         "plugin/skills_lint_test.go",
         "plugin/testdata/repos/hostile/repo/**",
         "schemas/accounts-pool-ls.schema.json",
-        "schemas/escalation.schema.json",
         "schemas/fugaro.schema.json",
         "schemas/image-add-plan.schema.json",
         "schemas/image-survey.schema.json",
@@ -12257,13 +12256,6 @@
         "internal/workspace/**",
         "internal/yamledit/**",
         "testdata/fixture-repo/**"
-      ]
-    },
-    {
-      "package": "./internal/escalation",
-      "reads": [
-        "internal/recipe/catalog/**",
-        "internal/rigor/personas/**"
       ]
     },
     {
@@ -27300,7 +27292,6 @@
         "internal/ciselect/**",
         "internal/claudeplugin/**",
         "internal/cli/**",
-        "internal/cli/escalation.go",
         "internal/cli/image_survey.go",
         "internal/cli/models_ls.go",
         "internal/cli/models_search.go",
@@ -27430,7 +27421,6 @@
         "internal/workspace/**",
         "internal/yamledit/**",
         "schemas/**",
-        "schemas/escalation.schema.json",
         "schemas/fugaro.schema.json",
         "schemas/image-survey.schema.json",
         "schemas/merge-judge.schema.json",
