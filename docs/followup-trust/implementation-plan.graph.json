@@ -16,6 +16,9 @@
      "internal/gitprov/trust.go",
      "internal/gitprov/gitprov.go",
      "internal/creds/followuptrust.go",
+     "internal/creds/personcheck.go",
+     "internal/creds/personcheck_accounts.go",
+     "internal/creds/personcheck_test.go",
      "internal/access/accounts.go",
      "internal/access/accounts_test.go",
      "internal/access/access.go",
@@ -161,6 +164,65 @@
    }
   },
   {
+   "id": "T8",
+   "title": "the service lists a host's accounts",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/personaccounts.go",
+     "internal/credsvc/personaccounts_test.go",
+     "internal/credsvc/personcheck.go",
+     "internal/credsvc/personcheck_test.go",
+     "internal/credsvc/server.go",
+     "internal/gitprov/github/collaborators.go",
+     "internal/gitprov/github/collaborators_test.go",
+     "internal/gitprov/bitbucket/people.go",
+     "internal/gitprov/bitbucket/people_test.go",
+     "internal/gitprov/kinds_test.go",
+     ".claude/rules/credentials-service.md"
+    ]
+   }
+  },
+  {
+   "id": "T9",
+   "title": "pick the account by name",
+   "run": null,
+   "version": null,
+   "size": 2.5,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/user_accounts.go",
+     "internal/cli/user_accounts_test.go",
+     "internal/cli/user_link.go",
+     "internal/cli/user_link_test.go",
+     "internal/cli/invite.go",
+     "internal/cli/invite_test.go",
+     "internal/cli/managed_ask.go",
+     "internal/cli/noprompt_lint_test.go",
+     "internal/cli/noprompt_harness_test.go",
+     "internal/cli/user.go",
+     "internal/cli/root.go",
+     "internal/cli/report_exempt.go",
+     "internal/cli/report_census_test.go",
+     "internal/cli/report_json_fixtures_test.go",
+     "internal/cli/managed_require_test.go",
+     "internal/cli/docs_desktop_console_test.go",
+     "website/content/cli-reference.md",
+     "console/docs/json-contract.md",
+     "docs/desktop-console/spec.md",
+     "scripts/live-checks/lib/fugaro-surface.tsv",
+     "console/src/main/ipc.ts",
+     "console/test/unit/ipc.test.ts"
+    ]
+   }
+  },
+  {
    "id": "T4",
    "title": "a follow-up asks who counts",
    "run": null,
@@ -205,6 +267,7 @@
      "docs/repo-settings.md",
      "docs/dogfooding.md",
      "docs/recipes.md",
+     "docs/how-to/teammates.md",
      "internal/cli/run.go",
      "internal/cli/project_list.go",
      "internal/settings/registry.go",
@@ -297,8 +360,28 @@
   },
   {
    "task": "T7",
+   "needs": "T9",
+   "reason": "the plugin test checks the commands the skills name"
+  },
+  {
+   "task": "T8",
+   "needs": "C1",
+   "reason": "it answers the check the contract settles"
+  },
+  {
+   "task": "T8",
+   "needs": "T6",
+   "reason": "both edit server.go and the rule file"
+  },
+  {
+   "task": "T9",
+   "needs": "C1",
+   "reason": "it asks the check by the shapes the contract settles"
+  },
+  {
+   "task": "T9",
    "needs": "T5",
-   "reason": "the plugin test checks the command the skills name"
+   "reason": "it extends the command and edits its files"
   },
   {
    "task": "I1",
@@ -322,7 +405,12 @@
   },
   {
    "task": "I1",
-   "needs": "T5",
+   "needs": "T8",
+   "reason": "the test picks from the real list"
+  },
+  {
+   "task": "I1",
+   "needs": "T9",
    "reason": "the test links with the real command"
   },
   {
