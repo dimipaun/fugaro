@@ -7024,7 +7024,8 @@ Say whether the project's orchestrator is healthy, degraded, down or
 absent, with its open breakers, its last error and the items that need a
 person or are blocked. The first three are what fugaro watch shows; absent
 means no daemon holds the lease, none ever reported and no item is open.
-It exits 0 whenever it could read, whatever the answer.
+A daemon the project switched off still beats, so the switch is said beside
+the state. It exits 0 whenever it could read, whatever the answer.
 
 Usage: `fugaro orchestrator health`
 

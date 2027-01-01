@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 func TestOrchestratorHealthJSON(t *testing.T) {
@@ -76,6 +77,46 @@ func TestOrchestratorHealthJSON(t *testing.T) {
 				t.Errorf("text: %v: %s", err, out)
 			}
 		})
+	}
+}
+
+// A daemon that is switched off still beats, so the switch is said beside healthy.
+func TestOrchestratorHealthSaysTheSwitch(t *testing.T) {
+	for want, node := range map[string]map[string]any{
+		"on":      nil,
+		"off":     {"version": projectpolicy.Version, "orchestrator_enabled": false},
+		"unknown": {"version": projectpolicy.Version, "orchestrator_enabled": "no"},
+	} {
+		f := newOrchestratorFixture(t)
+		lease, err := orchestrator.PathLease(orchestratorTestID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		health, err := orchestrator.HealthPath(orchestratorTestID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := orchestratorTestNow.Format(time.RFC3339)
+		f.db.Set(lease, map[string]any{"holder": "o", "at": at})
+		f.db.Set(health, map[string]any{"last_cycle": at})
+		if node != nil {
+			f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+			f.db.Set(projectpolicy.PathShared(), node)
+		}
+		out, _, err := runOrchestrator(t, "", "orchestrator", "health", "--json")
+		if err != nil {
+			t.Fatalf("%s: %v", want, err)
+		}
+		orchestratorDocMatchesSchema(t, out)
+		var doc orchestratorHealthDoc
+		if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Switch != want || doc.State != "healthy" {
+			t.Errorf("switch = %q and state %q, want %q: %v %s", doc.Switch, doc.State, want, err, out)
+		}
+		out, _, err = runOrchestrator(t, "", "orchestrator", "health")
+		says := map[string]string{"off": "fugaro project orchestrator on", "unknown": "switch: unknown"}[want]
+		if err != nil || !strings.Contains(out, says) || want == "on" && strings.Contains(out, "switch") {
+			t.Errorf("%s: %v: %s", want, err, out)
+		}
 	}
 }
 
