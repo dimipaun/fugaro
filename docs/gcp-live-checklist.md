@@ -31955,8 +31955,9 @@ bash scripts/live-checks/check-1850-bitbucket-people.sh edgeappinc/fugarosandbox
 
 **You need two Bitbucket accounts that can comment there**: A, and B, whose email address can hold a Fugaro role. Neither is linked and B holds no role yet: `fugaro user ls --project fugaro` shows both.
 
+**Guard.** Re-run this block in every new terminal:
+
 ```bash
-# === Check 1851: guard. RE-RUN THIS BLOCK IN EVERY NEW TERMINAL. ===
 [ -z "${CLAUDECODE:-}" ] || { echo "Check 1851 stopped: you run this, not a coding agent" >&2; exit 1; }
 for c in fugaro git gcloud jq; do command -v "$c" >/dev/null || { echo "Check 1851 stopped: no $c on PATH" >&2; exit 1; }; done
 RUNS=gs://fugaro-runs-fugaro-dev/runs/edgeappinc-fugarosandbox-27be4c45d773e3b9
@@ -31994,7 +31995,7 @@ On Bitbucket, make A a default reviewer of the repository (Repository settings, 
 
    **FACT:** `author_reasons` gives `default_reviewer` for both, `author_links` gives `not_linked`, and `trust_notes` is `null`. The report on the pull request says `default reviewer` beside each.
 
-3. **A linked operator who is no reviewer.** Take B off the project's default reviewers. Then link B by name:
+3. **A linked operator who is no reviewer.** Take B off the project's default reviewers. Then link B by name, or by the ID the list shows if the repository is public:
 
    ```bash
    fugaro user accounts --repo edgeappinc/fugarosandbox --project fugaro
@@ -32054,8 +32055,9 @@ rm ~/check1851-pr.txt
 
 **NOT RUN.** [`docs/followup-trust/`](followup-trust/implementation-plan.md), its **Check 1852**, U1 and U7. **Owner-run**, after `brew upgrade` to the release carrying it, `fugaro update --project sandbox` and the rebuild of the sandbox's job image. It launches **two small paid runs**. You are the person who can write: `FUGARO_PROJECT=sandbox fugaro project trusted ls` must not show your ID, and `cd /Users/dimi/git.lattica/fugarosandbox2 && fugaro user ls --project sandbox` must not show you linked.
 
+**Guard.** Re-run this block in every new terminal:
+
 ```bash
-# === Check 1852: guard. RE-RUN THIS BLOCK IN EVERY NEW TERMINAL. ===
 [ -z "${CLAUDECODE:-}" ] || { echo "Check 1852 stopped: you run this, not a coding agent" >&2; exit 1; }
 for c in fugaro git gh gcloud jq; do command -v "$c" >/dev/null || { echo "Check 1852 stopped: no $c on PATH" >&2; exit 1; }; done
 RUNS=gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e
