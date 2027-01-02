@@ -70,6 +70,7 @@ features:
       - update-early-builds
       - setup-wizard
       - issues-resolved-on-update
+      - update-auto-hold
   - id: manage-repositories
     name: "Manage the repositories a project holds"
     explanation: "The repositories enrolled in a project are added, removed, listed and checked with one command each, and the check says what is left of an enrolment a step done out of order left half-finished. A removal undoes the enrolment and leaves a run that is going alone."
@@ -244,6 +245,10 @@ features:
     plan: community
     specs:
       - roles-scopes
+      - login-without-gcloud
+      - onboarding-instructions
+      - viewer-cloud-access
+      - followup-trust
   - id: diagnose-and-report
     name: "Find out what went wrong"
     explanation: "A failed command's log can be read by a local diagnostic agent, and what it finds can be sent to the issue tracker from the command line. An issue already filed can be followed up to see what happened to it."
@@ -299,10 +304,11 @@ features:
     specs:
       - orchestrator-graph-estimates
   - id: escalation
-    name: "Pull requests that stop converging"
-    explanation: "When a pull request stops converging, the orchestrator picks its next move — rework, rebase, retry, restart, land with follow-ups, or split — instead of retrying forever."
+    name: "Ready pull requests land by themselves"
+    explanation: "The orchestrator merges a ready pull request under the landing policy you set: by default one on a security path only after a signed review, and a critical one only on your word."
     plan: community
     specs:
+      - orchestrator-reliability
       - outer-loop-escalation
       - escalation-ladder-switch-on
   - id: documentation
@@ -388,10 +394,12 @@ features:
     specs:
       - model-ab-testing
 excluded:
+  - spec: read-project-settings
+    reason: "A fix to where a new machine reads the project's settings, not a capability of its own."
   - spec: scan-ignores-public
     reason: "A fix to what stops a checkpoint push, not a capability of its own."
-  - spec: followup-trust
-    reason: "Not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: public-service-signing
+    reason: "A hardening of the public service, not a capability of its own."
   - spec: persons-commits
     reason: "A safety rule for follow-ups and retries, not a capability of its own."
   - spec: rename-profile
@@ -428,8 +436,6 @@ excluded:
     reason: "Whether an account alias still affects any run is being checked, so no row claims it."
   - spec: issues-5984-6464-6432
     reason: "A per-craft output limit and hardening of the tools a run uses, not a capability of its own."
-  - spec: orchestrator-reliability
-    reason: "Partly built: its health report and breakers ship in 0.49.0, and it joins the orchestrator row when the rest merges."
   - spec: update-after-0-39-0
     reason: "Fixes to fugaro update, the Bitbucket person proxy and the run index after 0.39.0, not a capability of their own."
   - spec: update-after-0-41-0

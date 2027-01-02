@@ -233,7 +233,7 @@ As of 2027-01-01 (US Eastern), after release 0.54.0: read from `main` at `47bff5
 | named-oauth-tokens | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | no-prompt-policy | none (Checks 380 to 382 passed 2026-12-01 and 2026-12-03) |
 | no-repo-credential-tie | none (18/18; Checks 1020 and 1021 waived 2026-12-27); docs/no-repo-credential-tie |
-| onboarding-instructions | none (#7669; on `main`, not yet released); docs/superpowers/specs/2026-12-31-onboarding-instructions-design.md |
+| onboarding-instructions | none (#7669; released in 0.55.0); docs/superpowers/specs/2026-12-31-onboarding-instructions-design.md |
 | one-project-file | none (13/13; Checks 1380 and 1381 passed 2026-12-24); docs/one-project-file |
 | one-provider-key | none: owner live check PASSED 2026-12-08 on the installation `fugaro`: `fugaro update` then `fugaro creds ls` showed the project entry `provider-key--openrouter` and three repositories keeping their own differing OpenRouter value, named in one line; the equal-entry collapse is not observed live (no entry was equal), covered by its tests |
 | outer-loop-escalation | none (replaced by orchestrator-reliability; Check 542 passed 2026-12-27; Checks 540 and 541 retired) |
@@ -253,8 +253,8 @@ As of 2027-01-01 (US Eastern), after release 0.54.0: read from `main` at `47bff5
 | project-workflow-secrets | none |
 | provider-price-catalog | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | provider-routes-onboarding | none (5/5; text-only tasks, no owner check) |
-| public-service-signing | none (#7696; on `main`, not yet released); docs/superpowers/specs/2027-01-01-public-service-signing-design.md |
-| read-project-settings | none (#7667; on `main`, not yet released); docs/superpowers/specs/2026-12-31-read-project-settings-design.md |
+| public-service-signing | none (#7696; released in 0.55.0); docs/superpowers/specs/2027-01-01-public-service-signing-design.md |
+| read-project-settings | none (#7667; released in 0.55.0); docs/superpowers/specs/2026-12-31-read-project-settings-design.md |
 | recipes | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | refuse-duplicate-task | none (#7585; released in 0.54.0); docs/superpowers/specs/2026-12-30-refuse-duplicate-task-design.md |
 | registry-remote-repository | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
@@ -286,14 +286,14 @@ As of 2027-01-01 (US Eastern), after release 0.54.0: read from `main` at `47bff5
 | troubleshoot-cloud | none (Check 680 passed 2026-12-26); docs/troubleshoot-cloud |
 | troubleshoot-issue | none |
 | update-after-0-41-0 | none (6/6; Check 1200 and the image rehearsal waived 2026-12-24); docs/update-after-0-41-0 |
-| update-auto-hold | none (#7676; on `main`, not yet released); docs/superpowers/specs/2026-12-31-update-auto-hold-design.md |
+| update-auto-hold | none (#7676; released in 0.55.0); docs/superpowers/specs/2026-12-31-update-auto-hold-design.md |
 | update-executable-changes | none (1/1; T1 merged, #5890, ships in the release after 0.43.0; D4360–D4364 answered); docs/update-executable-changes |
 | update-from-anywhere | none (21/22 merged; Check 930 passed 2026-11-30; R-view-files only if raised, never raised; U11 is cancelled, not counted) |
 | update-output | none (Checks 1410 and 1411 waived 2026-12-24) |
 | update-progress | none (9/9; Check 1703 waived 2026-12-27); docs/update-progress |
 | update-summary | none (9/9; Check 1575 passed 2026-12-23); docs/update-summary |
 | upgrade | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
-| viewer-cloud-access | none (#7654; on `main`, not yet released); docs/superpowers/specs/2027-01-01-viewer-cloud-access-design.md |
+| viewer-cloud-access | none (#7654; released in 0.55.0); docs/superpowers/specs/2027-01-01-viewer-cloud-access-design.md |
 | vision-model | none (Checks 520 and 521 passed 2026-12-26, the reserved 522 waived 2026-12-27); docs/vision-model |
 | voice | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | watch-mine-default | none (#7571; released in 0.54.0); docs/superpowers/specs/2026-12-30-watch-mine-default-design.md |
