@@ -1,0 +1,22 @@
+# gcloud calls scripts/live-checks/check-831.sh makes. See lib/strict.sh.
+cmd	config get-value
+cmd	auth print-access-token
+cmd	auth print-identity-token
+flag	--impersonate-service-account
+flag	--audiences
+flag	--include-email
+cmd	batch jobs describe
+cmd	batch jobs delete
+flag	--location
+cmd	run jobs list
+flag	--region
+cmd	compute instances list
+flag	--filter
+cmd	logging read
+flag	--limit
+cmd	storage cat
+cmd	iam service-accounts add-iam-policy-binding
+cmd	iam service-accounts remove-iam-policy-binding
+flag	--member
+flag	--role
+flag	--condition
