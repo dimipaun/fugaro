@@ -21,6 +21,7 @@ type callLog struct {
 	pricedAs, settled          string
 	sessionID, agentID         string
 	errorType                  string
+	providerDetail             string // a refusing provider's scrubbed words
 	maxTokens                  int64  // the request's
 	toolTypes                  string // the request's distinct tool types ("custom" for a client tool)
 	// serviceTier is the usage.service_tier a response reported that the
@@ -64,6 +65,9 @@ func (s *Server) logCall(c callLog) {
 	}
 	if c.errorType != "" {
 		attrs = append(attrs, "error_type", errorTypeValue(c.errorType))
+	}
+	if c.providerDetail != "" {
+		attrs = append(attrs, "provider_error", c.providerDetail)
 	}
 	s.log.Info("model call", attrs...)
 }
