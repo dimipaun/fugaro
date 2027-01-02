@@ -178,7 +178,7 @@ test_pass() {
   exec_case
   expect_status 0 pass
   for row in target launcher direct-create act-as mint launch image account ticket watch runs-ls claim pr docker cancel opt-out service; do expect_row "$row" PASS pass; done
-  expect_text "to opt back in: fugaro backends use cloud-run && fugaro backends use cloud-batch && fugaro update" pass
+  expect_text "to opt back in: fugaro backends use cloud-batch && fugaro update" pass
   [ "$(grep -c 'launcher: fugaro run .*--max-usd 3' "$dir/log")" = 4 ] || fail "pass: a launch had no cost cap"
   grep -qx 'backend: cloud-run' "$dir/config/fugaro/projects/fugaro.yaml" || fail "pass: this machine's own backend changed"
   no_leftovers pass
