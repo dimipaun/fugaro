@@ -6,7 +6,7 @@ Fugaro runs each task you hand it as its own throwaway job in your cloud project
 
 A ✓ under Community, Team or Enterprise means the feature is included there, and a dash means it is not.
 
-as_of: v0.54.0
+as_of: v0.55.0
 
 | Feature | What it does | Status | Community | Team | Enterprise |
 | --- | --- | --- | --- | --- | --- |
@@ -48,7 +48,7 @@ as_of: v0.54.0
 | Stop early when the environment is broken | A repository or a project lists the checks that must pass before the agent starts, so a run in a broken environment ends before it spends anything on a model. A run whose tests need Docker stops and says so. | Available | ✓ | ✓ | ✓ |
 | Let Fugaro work through your queue | An orchestrator works through a queue of tasks on its own, keeps its state in the cloud rather than on a machine, and pauses when a repository refuses it. | Available | ✓ | ✓ | ✓ |
 | Know when the work will be ready and what it will cost | A task graph shows a range for when the work will be ready and roughly what it will cost, and ad hoc items join the same graph as nodes. The estimate is informational and reserves no budget. | Available | ✓ | ✓ | ✓ |
-| Pull requests that stop converging | When a pull request stops converging, the orchestrator picks its next move — rework, rebase, retry, restart, land with follow-ups, or split — instead of retrying forever. | Available | ✓ | ✓ | ✓ |
+| Ready pull requests land by themselves | The orchestrator merges a ready pull request under the landing policy you set: by default one on a security path only after a signed review, and a critical one only on your word. | Available | ✓ | ✓ | ✓ |
 | Read the docs, the support matrix and the change log | The public site carries the documentation, a matrix of what Fugaro supports on each platform and integration, and a change log of what every release brought. | Available | ✓ | ✓ | ✓ |
 | The desktop console | A desktop app for macOS and Linux shows a project's settings, its runs and its coordinator queue, and reads the same data the command line does. | Available | — | ✓ | ✓ |
 | Manage a project from the console | The console lists a project's models and keys and shows the change a command would make before it is made. | Available | — | ✓ | ✓ |
@@ -66,7 +66,7 @@ as_of: v0.54.0
 ```json
 {
   "version": 1,
-  "as_of": "v0.54.0",
+  "as_of": "v0.55.0",
   "rows": [
     {
       "id": "run-a-task",
@@ -488,8 +488,8 @@ as_of: v0.54.0
     },
     {
       "id": "escalation",
-      "name": "Pull requests that stop converging",
-      "explanation": "When a pull request stops converging, the orchestrator picks its next move — rework, rebase, retry, restart, land with follow-ups, or split — instead of retrying forever.",
+      "name": "Ready pull requests land by themselves",
+      "explanation": "The orchestrator merges a ready pull request under the landing policy you set: by default one on a security path only after a signed review, and a critical one only on your word.",
       "status": "available",
       "plans": {
         "community": true,
