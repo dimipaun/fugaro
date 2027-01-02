@@ -544,7 +544,7 @@ func TestInstallUnitPointsAtTheStableBinaryPath(t *testing.T) {
 	}
 
 	old := orchestratorExecutable
-	orchestratorExecutable = os.Executable // the real one, which TestMain replaces
+	orchestratorExecutable = orchestratorExecutableShipped
 	t.Cleanup(func() { orchestratorExecutable = old })
 	unitHome(t)
 	fakeUnitService(t)
