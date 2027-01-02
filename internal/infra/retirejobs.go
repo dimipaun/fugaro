@@ -260,6 +260,10 @@ type LiveProjectJob struct {
 	Provider string
 	Account  string
 	Entry    string
+	// Image is the image the job's container runs, and ImageEntry the catalog
+	// entry the deploy stamped it with.
+	Image      string
+	ImageEntry string
 	// Ready is whether Cloud Run reports the job deployed: its terminal
 	// condition is Ready and succeeded.
 	Ready bool
@@ -332,6 +336,20 @@ func liveJobs(ctx context.Context, c *Clients, gcpProject, region, family string
 	return jobs, true, ""
 }
 
+// jobImageAndEntry is the image a deployed job runs and its entry stamp.
+func jobImageAndEntry(j *run.GoogleCloudRunV2Job) (image, entry string) {
+	if j.Template == nil || j.Template.Template == nil || len(j.Template.Template.Containers) == 0 {
+		return "", ""
+	}
+	c := j.Template.Template.Containers[0]
+	for _, e := range c.Env {
+		if e != nil && (e.Name == ImageNameEnv || e.Name == LegacyImageEntryEnv) {
+			entry = e.Value
+		}
+	}
+	return c.Image, entry
+}
+
 // listJobs is the one listing: disabled marks a Cloud Run API that is off, and
 // err still carries that failure for the callers that read it as unanswered.
 func listJobs(ctx context.Context, c *Clients, gcpProject, region string, keep func(map[string]string) bool) (jobs []LiveProjectJob, disabled bool, err error) {
@@ -344,7 +362,9 @@ func listJobs(ctx context.Context, c *Clients, gcpProject, region string, keep f
 			if j == nil || j.Labels[gcp.LabelManaged] != gcp.ManagedValue || j.Labels[gcp.LabelProfile] == "" || !keep(j.Labels) {
 				continue
 			}
+			image, entry := jobImageAndEntry(j)
 			jobs = append(jobs, LiveProjectJob{
+				Image: image, ImageEntry: entry,
 				// The listing names a job by its full resource path; the API
 				// delete and the executions read both want the short one.
 				Name: lastSegment(j.Name), Region: region, Labels: maps.Clone(j.Labels),

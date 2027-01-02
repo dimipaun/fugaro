@@ -267,8 +267,8 @@ func routeRunTimeout(spec *task.Spec, job *launchProjectJob) time.Duration {
 // unbuiltImageFix is the fix for a launch refused because job's profile job is
 // not deployed while the catalog entry its image is has no build: "" when the
 // entry is built, prebuilt or the base image, or the read fails (the refusal
-// keeps its own line). It is asked only after a refusal, never on a launch that
-// succeeds, and the entry is the one the job's image is, not the job's own.
+// keeps its own line). Cloud Run asks it only after a refusal, Batch before every
+// launch of a catalog entry, and the entry is the one the job's image is, not the job's own.
 func (e *cloudEnv) unbuiltImageFix(ctx context.Context, job *launchProjectJob) string {
 	if e.lc == nil || job == nil || !job.ProfileJob {
 		return ""
@@ -279,7 +279,10 @@ func (e *cloudEnv) unbuiltImageFix(ctx context.Context, job *launchProjectJob) s
 	if err != nil {
 		return ""
 	}
-	jobs, err := infra.ProfileJobs(e.lc, p, "", false)
+	// A launcher's own config holds no job shapes, so this job's is named.
+	lc := *e.lc
+	lc.JobShapes = map[string]config.JobShape{job.Profile: {}}
+	jobs, err := infra.ProfileJobs(&lc, p, "", false)
 	if err != nil {
 		return ""
 	}

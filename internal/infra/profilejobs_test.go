@@ -157,34 +157,6 @@ func TestProfileJobEntriesWithNoCatalog(t *testing.T) {
 	}
 }
 
-// TestProfileJobOfAnUnbuiltEntryRunsTheProjectImage: an entry built from a
-// source has no :latest until its build lands, and the update's migration
-// builds it best-effort, so its job must not name that image before the switch
-// (J4): Cloud Run refuses a job whose image is missing, and `fugaro update`
-// would fail on an installation whose build was skipped.
-func TestProfileJobOfAnUnbuiltEntryRunsTheProjectImage(t *testing.T) {
-	catalog := `image_catalog:
-  entries:
-    - name: base
-      default: true
-      source: { kind: image, image: ghcr.io/dimipaun/aurora-base:1.0 }
-    - name: fast
-      source: { kind: dockerfile, repo: acme/app, path: .fugaro/fast.Dockerfile }
-`
-	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+
-		profileJobsProfilesLCBlock+profileJobsMappingLCBlock+catalog)
-	jobs, err := ProfileJobs(lc, nil, "fugaro-runs-proj-1234", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := profileJobEntryImages["base"]
-	for _, job := range jobs {
-		if job.Image != want {
-			t.Errorf("%s (entry %s) runs %q, want the project image %q", job.Job, job.Entry, job.Image, want)
-		}
-	}
-}
-
 // TestProfileJobsNeedAProfile: an installation whose local config declares no
 // profile gets no profile job at all — the map is nil, the tfvars key is
 // absent and the root creates nothing, so the plan of an installation the job
@@ -326,21 +298,21 @@ func TestProfileJobsKeepAnotherMachinesEntry(t *testing.T) {
 	}
 }
 
-// TestProfileJobFallbackStampsTheDefaultEntry: an entry the mapping names that
-// the catalog lacks, or builds from a source, runs the default entry's image,
-// so its stamp is the default's name and not its own.
+// TestProfileJobRunsItsOwnEntrysImage: an entry the catalog holds runs its own
+// image under its own stamp, one built from a source included (#7856). One the
+// catalog lacks runs the default entry's image, and is stamped with its name.
 //
-// Mutation (run, restore): stamp the job's own entry instead of the selection's
-// in ProfileJobs; the "fast" job then claims an image it does not run.
-func TestProfileJobFallbackStampsTheDefaultEntry(t *testing.T) {
+// Mutation (run, restore): send a source-built entry to projectJobSelection in
+// profileJobImages; the "fast" job then runs the default's image.
+func TestProfileJobRunsItsOwnEntrysImage(t *testing.T) {
 	const local = m4LocalConfig + projectJobRepoLC + m5Additions + profileJobsProfilesLCBlock + profileJobsMappingLCBlock
-	for name, extra := range map[string]string{
-		"missing": profileJobsTeamDefaultCatalog,
-		"source-built": "image_catalog:\n  entries:\n    - name: team\n      default: true\n      source: { kind: image, image: ghcr.io/dimipaun/aurora-team:2.0 }\n" +
-			"    - name: fast\n      source: { kind: inline, inline: \"FROM scratch\\n\" }\n",
+	for name, tc := range map[string]struct{ extra, image, stamp string }{
+		"missing": {profileJobsTeamDefaultCatalog, "ghcr.io/dimipaun/aurora-team:2.0", "team"},
+		"source-built": {"image_catalog:\n  entries:\n    - name: team\n      default: true\n      source: { kind: image, image: ghcr.io/dimipaun/aurora-team:2.0 }\n" +
+			"    - name: fast\n      source: { kind: inline, inline: \"FROM scratch\\n\" }\n", "/catalog-fast:latest", "fast"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			jobs, err := ProfileJobs(parseLC(t, local+extra), nil, "fugaro-runs-proj-1234", false)
+			jobs, err := ProfileJobs(parseLC(t, local+tc.extra), nil, "fugaro-runs-proj-1234", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -348,8 +320,8 @@ func TestProfileJobFallbackStampsTheDefaultEntry(t *testing.T) {
 			if j.Job == "" {
 				t.Fatalf("no fast job in %v", slices.Sorted(maps.Keys(jobs)))
 			}
-			if j.Image != "ghcr.io/dimipaun/aurora-team:2.0" || j.Env[ImageNameEnv] != "team" || j.Env[LegacyImageEntryEnv] != "team" {
-				t.Errorf("fast runs %q stamped %q/%q, want the default's image and the name team", j.Image, j.Env[ImageNameEnv], j.Env[LegacyImageEntryEnv])
+			if !strings.HasSuffix(j.Image, tc.image) || j.Env[ImageNameEnv] != tc.stamp || j.Env[LegacyImageEntryEnv] != tc.stamp {
+				t.Errorf("fast runs %q stamped %q/%q, want %s stamped %s", j.Image, j.Env[ImageNameEnv], j.Env[LegacyImageEntryEnv], tc.image, tc.stamp)
 			}
 		})
 	}

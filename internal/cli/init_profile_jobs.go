@@ -31,7 +31,7 @@ type profileJobReads struct {
 	unbuilt map[string]bool
 	err     error // a failed record read, sticky: later calls plan as today too
 	listed  bool
-	live    map[string]bool // Ready profile jobs, by name
+	live    map[string]infra.LiveProjectJob // Ready profile jobs, by name
 	// listErr is a listing that failed for any reason but a disabled API: the
 	// jobs stay planned.
 	listErr error
@@ -67,8 +67,9 @@ func (p *profileJobReads) firstNaming(entry string) bool {
 // no build has produced and which Cloud Run does not report Ready: a job
 // planned over a missing image fails the whole apply, and the build needs the
 // repository the failed apply would have enrolled. A Ready job stays whatever
-// its record says, so a converge never takes a working job out of the plan. A
-// failed read plans the jobs as today.
+// its record says, on the entry whose image it runs: a converge never takes a working job
+// out of the plan, nor moves it onto an image nothing built. A failed read
+// plans the jobs as they are.
 func (r *initRun) skipUnbuiltProfileJobs(ctx context.Context, c *infra.Clients, lc *localcfg.Config, spec infra.InstallationSpec) infra.InstallationSpec {
 	var entries []string
 	for _, j := range spec.ProfileJobs {
@@ -137,10 +138,10 @@ func (r *initRun) skipUnbuiltProfileJobs(ctx context.Context, c *infra.Clients, 
 		lctx, cancel := context.WithTimeout(ctx, profileJobReadTimeout)
 		jobs, _, err := infra.ProfileJobsListing(lctx, c, lc.GCPProject, lc.Region)
 		cancel()
-		p.listed, p.listErr, p.live = true, err, map[string]bool{}
+		p.listed, p.listErr, p.live = true, err, map[string]infra.LiveProjectJob{}
 		for _, j := range jobs {
 			if j.Ready {
-				p.live[j.Name] = true
+				p.live[j.Name] = j
 			}
 		}
 	}
@@ -158,15 +159,27 @@ func (r *initRun) skipUnbuiltProfileJobs(ctx context.Context, c *infra.Clients, 
 	jobs := maps.Clone(spec.ProfileJobs)
 	slices.Sort(drop)
 	for _, name := range drop {
-		if p.live[name] {
-			continue
+		job := jobs[name]
+		entry := job.Env[infra.ImageNameEnv]
+		if live, ok := p.live[name]; ok {
+			if live.Image == "" || live.Image == job.Image {
+				continue
+			}
+			job.Image, job.Env = live.Image, maps.Clone(job.Env)
+			// On the default entry's image it follows that entry, whose
+			// reference moves with the release.
+			if img, def, err := infra.DefaultJobImage(lc, r.o.publishedPolicy); err == nil && def == live.ImageEntry && !p.unbuilt[def] {
+				job.Image = img
+			}
+			job.Env[infra.ImageNameEnv], job.Env[infra.LegacyImageEntryEnv] = live.ImageEntry, live.ImageEntry
+			jobs[name] = job
+		} else {
+			delete(jobs, name)
+			if p.skipped == nil {
+				p.skipped = map[string]bool{}
+			}
+			p.skipped[name] = true
 		}
-		entry := jobs[name].Env[infra.ImageNameEnv]
-		delete(jobs, name)
-		if p.skipped == nil {
-			p.skipped = map[string]bool{}
-		}
-		p.skipped[name] = true
 		if !p.firstNaming(entry) {
 			continue
 		}

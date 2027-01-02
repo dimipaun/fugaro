@@ -5376,9 +5376,9 @@ func deployedCatalogEntry(ctx context.Context, env *cloudEnv, slug string, spec 
 	if !ok {
 		// Cloud Batch keeps no deployed job to read. The credentials service
 		// gives the VM the image of this launch's job-shape job, so the entry is
-		// the one the deployer gives that job: a source-built entry's job runs
-		// the default's image. A launcher's own config holds no job shapes, so
-		// this job's is named.
+		// the one the deployer gives that job, and one nothing has built is
+		// refused. A launcher's own config holds no job shapes, so this job's is
+		// named.
 		lc := *env.lc
 		lc.JobShapes = map[string]config.JobShape{job.Profile: {}}
 		jobs, err := infra.ProfileJobs(&lc, pol, "", false)
@@ -5389,6 +5389,9 @@ func deployedCatalogEntry(ctx context.Context, env *cloudEnv, slug string, spec 
 		i := slices.IndexFunc(cat.Entries, func(e config.Entry) bool { return on != "" && e.Name == on })
 		if i < 0 {
 			return config.Entry{}, false, false, nil
+		}
+		if fix := env.unbuiltImageFix(ctx, job); fix != "" {
+			return config.Entry{}, false, false, userErr("%s; nothing started", fix)
 		}
 		entry := cat.Entries[i]
 		if env.lc.ImageCatalog == nil {
