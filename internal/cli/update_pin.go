@@ -52,7 +52,7 @@ func configPinFrom(ctx context.Context) *configPin {
 
 // pinMovedLine is what a publish says when the bucket moved past the pin: the
 // update writes nothing and re-merges nothing, and the step stays owed (R27).
-const pinMovedLine = "the project config changed in the bucket during this update; run fugaro apply to publish yours"
+const pinMovedLine = "the project config changed in the bucket during this update, so yours was not published; run fugaro update again"
 
 // moveForward records the generation a publish just wrote as the pin.
 func (p *configPin) moveForward(ctx context.Context, res projectPublishResult, warn func(string)) {

@@ -2206,9 +2206,13 @@ func nodeAllowRepos(raw []byte) []string {
 	return list
 }
 
-// What `fugaro update` says when it leaves the policy step to the owner's own
-// apply (R8, R20): the node is never written, and nothing else stops.
-const policyMovedLine = "the policy node changed during this update; run fugaro apply to publish yours"
+// What `fugaro update` says when it leaves the policy step undone (R8, R20): the
+// node is never written, and nothing else stops. It names update because
+// `fugaro apply` runs recorded steps only, and this one may have no record.
+const (
+	policyMovedLine = "the published policy changed during this update, so yours was not published; run fugaro update again"
+	policyMovedTodo = "run `fugaro update` again: your policy change is not published"
+)
 
 // policyOwedError marks a refusal of the policy write that an update with a
 // pinned project config leaves owed instead of failing on. Every other door
@@ -3108,7 +3112,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 			if !m.raisesVersion() {
 				s.forget()
 			}
-			return initflow.Outcome{Detail: "left for fugaro apply", Warned: true}, nil
+			return initflow.Outcome{Detail: "left for another fugaro update", Warned: true, Todo: []string{policyMovedTodo}}, nil
 		}
 		return initflow.Outcome{}, err
 	}

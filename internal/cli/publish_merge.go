@@ -90,7 +90,9 @@ func mergeImageKeys(lc *localcfg.Config, node *projectpolicy.Policy, base, now p
 		out.ImageMap = m
 		kept("image_map", n)
 	}
-	if lc.ImageCatalog != nil && node.ImageCatalog != nil {
+	// A file an update finds behind a node with no catalog adds its own there; the
+	// explicit publish writes the file's as it is.
+	if lc.ImageCatalog != nil && (node.ImageCatalog != nil || nodeWins) {
 		theirs := nodeCatalog(node)
 		byName := func(c *config.Catalog) map[string]config.Entry {
 			m := map[string]config.Entry{}
@@ -139,6 +141,9 @@ func mergeImageKeys(lc *localcfg.Config, node *projectpolicy.Policy, base, now p
 		}
 		oneDefault(cat.Entries, lc.ImageCatalog)
 		out.ImageCatalog = &cat
+		if node.ImageCatalog == nil && len(cat.Entries) == 0 {
+			out.ImageCatalog = nil
+		}
 	}
 	return &out, lines
 }
@@ -161,7 +166,10 @@ func oneDefault(entries []config.Entry, from *config.Catalog) {
 // nodeCatalog is the published catalog with each entry's services, egress and
 // downloads read back from the node's own keys (F6, F20, R1).
 func nodeCatalog(node *projectpolicy.Policy) config.Catalog {
-	cat := *node.ImageCatalog
+	var cat config.Catalog
+	if node.ImageCatalog != nil {
+		cat = *node.ImageCatalog
+	}
 	cat.Entries = slices.Clone(cat.Entries)
 	for i, e := range cat.Entries {
 		cat.Entries[i].Services = node.ServicesFor(e.Name)
@@ -185,7 +193,7 @@ func patchPublishedImages(lc *localcfg.Config, node *projectpolicy.Policy, raw [
 		next.ImageMap = projectpolicy.ImageMap(lc.ImageMapEffective(nil))
 		set["image_map"] = next.ImageMap
 	}
-	if lc.ImageCatalog != nil && node.ImageCatalog != nil {
+	if lc.ImageCatalog != nil {
 		cat := lc.ImageCatalogEffective(nil)
 		next.ImageCatalog = cat
 		next.ImageServices = projectpolicy.ImageServicesFromCatalog(cat)
