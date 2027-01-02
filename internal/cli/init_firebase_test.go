@@ -25,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -523,7 +524,12 @@ func TestRulesDeployedAfterSecondApply(t *testing.T) {
 	// beside it, the credentials children's own (credentials-service plan, task
 	// C1.3), the workspace family's (workspaces plan, task W3) and the
 	// orchestrator subtree's (stateless orchestrator plan, O2), which the same
-	// deploy carries because they ride on the same document.
+	// deploy carries because they ride on the same document. The orchestrator's
+	// state version is last of all: it says every deployed reader accepts it.
+	if n := len(puts); n == 0 || puts[n-1] != "/"+orchestrator.RaisedPath {
+		t.Fatalf("PUT order = %v, want the orchestrator's state version last", puts)
+	}
+	puts = puts[:len(puts)-1]
 	if len(puts) < 5 || puts[0] != "/fugaro/mark" || puts[len(puts)-5] != "/.settings/rules" ||
 		puts[len(puts)-4] != "/"+projectpolicy.PathRulesMarker() ||
 		puts[len(puts)-3] != "/"+rules.PathCredsRulesMarker() ||
