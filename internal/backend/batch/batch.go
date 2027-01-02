@@ -213,17 +213,6 @@ type Options struct {
 	// it stands in for runs, filled in by the credentials service. Empty is a
 	// backend opened to watch or cancel: Launch refuses it.
 	Image string
-	// SealKey is the installation's budget seal key as a sealed launch needs
-	// it (batch-run-identity R13, F3): the key version's name and that
-	// version's public key, exactly what `fugaro update` records in the
-	// installation's `batch:` block. The private half never leaves Cloud KMS
-	// and no launcher holds a grant on it, so the public key is all this
-	// carries. **BR1 fills this in and BR1 alone reads it** (seal.go): where
-	// it names no key the launch is refused with `fugaro update` as its fix,
-	// and where it does the seal key is wrapped to it and the plain key is
-	// never a job's variable. Zero means the block names no key, which is the
-	// state every installation is in until the update that writes one has run.
-	SealKey SealKey
 	// MachineType is the Compute Engine machine type a run's VM is (design
 	// §1.3, §4.3). It sets the job's computeResource and the machine type
 	// Execution reports, and its quantities are what the run's compute cost

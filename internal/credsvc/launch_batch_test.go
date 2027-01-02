@@ -230,6 +230,11 @@ func TestABatchLaunchIsRefused(t *testing.T) {
 	optIn := func(v string) func(*batchRig) {
 		return func(b *batchRig) { b.publish(strings.Replace(testBatchConfig, "opt_in: in\n", v, 1)) }
 	}
+	foreign := func(field string) func(*batchRig) {
+		return func(b *batchRig) {
+			b.publish(strings.Replace(testBatchConfig, "  "+field+": projects/aurora-dev/", "  "+field+": projects/aurora-dev-2/", 1))
+		}
+	}
 	for _, tc := range []struct {
 		name   string
 		config func(*Config)
@@ -247,6 +252,12 @@ func TestABatchLaunchIsRefused(t *testing.T) {
 		{name: "an empty config", rig: func(b *batchRig) { b.publish("") }, status: StatusUnavailable, code: ErrorStateUnavailable},
 		{name: "another installation's config", rig: func(b *batchRig) { b.publish(strings.Replace(testBatchConfig, "aurora", "other", 1)) }, status: StatusUnavailable, code: ErrorStateUnavailable},
 		{name: "no network", rig: func(b *batchRig) { b.publish("name: aurora\nbatch: {opt_in: in}\n") }, status: StatusUnavailable, code: ErrorStateUnavailable},
+		{name: "another project's boot_image", rig: foreign("boot_image"), status: StatusUnavailable, code: ErrorStateUnavailable},
+		{name: "another project's network", rig: foreign("network"), status: StatusUnavailable, code: ErrorStateUnavailable},
+		{name: "another project's subnetwork", rig: foreign("subnetwork"), status: StatusUnavailable, code: ErrorStateUnavailable},
+		{name: "a boot image that climbs out of the project", rig: func(b *batchRig) {
+			b.publish(strings.Replace(testBatchConfig, "aurora-dev/global/images", "aurora-dev/../other/global/images", 1))
+		}, status: StatusUnavailable, code: ErrorStateUnavailable},
 		{name: "no client", config: func(c *Config) { c.OpenBatch = nil }, status: StatusUnavailable, code: ErrorStateUnavailable},
 		{name: "no link to check its VM", config: func(c *Config) { c.Identity.VMIdentity = nil }, status: StatusUnavailable, code: ErrorStateUnavailable},
 		{name: "the job is not deployed", rig: func(b *batchRig) { b.jobs.missing = true }, status: StatusRequestRefused, code: identitywire.LaunchNotDeployed},

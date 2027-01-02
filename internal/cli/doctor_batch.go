@@ -429,8 +429,7 @@ const (
 // doctorBatchJobDefinition is the job definition the installation's own facts
 // make, checked by the backend that would send it: the network and the
 // subnetwork are named, they are full resource names, the subnetwork is in the
-// backend's region, the run account is not the default Compute Engine account,
-// and the recorded socket gid is an answer a job can be built
+// backend's region, and the recorded socket gid is an answer a job can be built
 // from (batch.CheckOptions, which is batch.New's own validation). Every one of
 // them is a refusal at launch, which is what a check here is for: the operator
 // reads it now rather than out of a failed create.

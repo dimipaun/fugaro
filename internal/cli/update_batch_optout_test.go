@@ -226,9 +226,14 @@ func TestTheRetiringUpdateCountsAQueuedBatchRun(t *testing.T) {
 // the opt-out nor the retiring update waits for it. One that recorded itself is
 // still counted (#7856).
 func TestABatchRunCancelledBeforeItBeganIsNotInFlight(t *testing.T) {
-	for status, want := range map[runstore.Status]int{"": 0, runstore.StatusRunning: 1} {
+	const unreadable runstore.Status = "unreadable"
+	for status, want := range map[runstore.Status]int{"": 0, runstore.StatusRunning: 1, unreadable: 1} {
 		r := optedOutRig(t)
-		launchedBatchRun(t, r, status)
+		if status == unreadable {
+			launchedBatchRun(t, r, "")
+		} else {
+			launchedBatchRun(t, r, status)
+		}
 		lc, err := localcfg.Load(r.cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -249,6 +254,11 @@ func TestABatchRunCancelledBeforeItBeganIsNotInFlight(t *testing.T) {
 			ids, err := runstore.ListRunIDs(ctx, b.Bucket, slugs[0], time.Time{})
 			if err != nil {
 				return nil, err
+			}
+			if status == unreadable {
+				if err := b.WriteAll(ctx, "runs/"+slugs[0]+"/"+ids[0]+"/result.json", []byte("{"), nil); err != nil {
+					return nil, err
+				}
 			}
 			return b, runstore.Open(b.Bucket, slugs[0], ids[0]).RequestCancel(ctx)
 		}
