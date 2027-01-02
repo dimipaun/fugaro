@@ -63,6 +63,10 @@ var testStateRoot string
 // instead — a build that stopped refusing would otherwise pass the suite.
 var repoImagesOffShipped bool
 
+// orchestratorExecutableShipped is what orchestratorExecutable held when
+// TestMain took over; TestInstallUnitPointsAtTheStableBinaryPath runs it.
+var orchestratorExecutableShipped func() (string, error)
+
 // repoSecretsOffShipped is the same pair for D2313's door (config.RepoSecretsOff,
 // internal/config/secrets_disabled.go): the ruling as the CLI ships it, read
 // before TestMain opens it. The tests of the machinery the ruling keeps — the
@@ -87,8 +91,7 @@ func TestMain(m *testing.M) {
 	// Argv, os.Args[1:]), so a `-run` naming a shard's tests would put the whole
 	// name list in every record one of them writes — past the 64 KiB a reader
 	// accepts, which turns a command that ran fine in a whole-package run into
-	// a failed one in a subset. The program's own name stays: secondUpdate
-	// re-executes this binary through it (update_lock_test.go).
+	// a failed one in a subset. The program's own name stays.
 	//
 	// The flags are parsed first, because the run below is what parses them
 	// (testing's M.Run parses os.Args, and skips it when TestMain got there
@@ -268,6 +271,7 @@ func TestMain(m *testing.M) {
 	orchestratorService = func() (service.Manager, error) { return &unitFake{platform: "test"}, nil }
 	// An update from a binary outside the temp directory takes over this machine's
 	// plugin and login unit, so a `go test -c` binary kept elsewhere failed (#7840).
+	orchestratorExecutableShipped = orchestratorExecutable
 	orchestratorExecutable = func() (string, error) { return filepath.Join(os.TempDir(), "fugaro-test", "fugaro"), nil }
 	// A switched-on launch asks the installation's credentials service for the
 	// run's slip, and that call presents the launcher's own Google ID token to
@@ -308,14 +312,6 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
-	}
-	// The two-converge test runs one of its two fugaro updates as a second
-	// process of this binary (update_lock_test.go): the lock is the kernel's
-	// between processes, so the exclusion has to be tested between processes.
-	// It is dispatched here, past the seams above and before the tests, and it
-	// puts back the three homes the setup above replaced with its own.
-	if os.Getenv(convergeChildEnv) != "" {
-		os.Exit(runConvergeChild())
 	}
 	// The command's enrolled-list reader is U2's (update_repos_read.go): it
 	// reads every repository of the project at its default branch, through the
