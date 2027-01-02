@@ -48,7 +48,9 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 		// Who else counts, and what that leaves open (docs/followup-trust R1-R4, U4).
 		"an admin linked their account to a person whose stored grants make them operator or admin on the repository",
 		"GitHub says the account can write to the repository",
-		"A question that keeps failing stops it; a refused one counts nobody, and the report says so",
+		"the account is one of the Bitbucket repository's default reviewers, its own or inherited from its project, who may not be able to push",
+		"A question that keeps failing stops it; a refused one adds nobody more, and the report says so",
+		"A project admin can list the host's accounts through the credentials service",
 		"an agent that comments from a person's own account counts as that person",
 		"Nothing checks that a linked account belongs to the person",
 		"A run's agent can ask the service, without limit, which account IDs hold a role or are linked here",

@@ -136,8 +136,10 @@ func runProjectListLs(cmd *cobra.Command, key string, list projectList, asJSON b
 func newProjectTrustedCmd() *cobra.Command {
 	return newProjectListCmd(projectListGroup{
 		use: "trusted", key: "followup.trusted", item: "ACCOUNT", list: projectListTrusted,
-		short: "The accounts whose pull request comments a follow-up acts on",
-		long: `An ACCOUNT is the ID that survives a rename: the numeric user ID on GitHub, the account_id on Bitbucket.
+		short: "The extra accounts whose pull request comments a follow-up acts on",
+		long: `GitHub writers, Bitbucket default reviewers, and operators and admins linked with fugaro user link count without being listed. This list is for anyone else.
+
+An ACCOUNT is the ID that survives a rename: the numeric user ID on GitHub, the account_id on Bitbucket.
 
 Adding one is refused in a coding agent's session. With --repo, a write goes to that repository's fugaro.yaml instead.`,
 		repo: true,

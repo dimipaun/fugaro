@@ -440,7 +440,7 @@ function withKeyIdeas(html: string): string {
  * `<code>` here exactly as it is in the summary below.
  */
 const DIAGRAM_FACTS = [
-  'The design assumes you trust the repository and the source of the task: anyone who can push to it, launch a run, or is listed in `followup.trusted` can steer an agent that holds the credentials below',
+  'The design assumes you trust the repository and the source of the task: anyone who can push to it, launch a run, or has a say in a follow-up can steer an agent that holds the credentials below',
   'Fugaro runs a coding agent with its permission prompts turned off, in a fresh cloud container per run, and ends every run with a pull request',
   "Each repository's jobs and builds run as their own service accounts",
   "What is on by default: the budget gateway, so with no `budget:` block the mode is `observe` and the model key stays out of the agent's environment",
@@ -541,7 +541,7 @@ if (unboldened.length > 0) {
           <rect class="boundary-card" data-pad="16" x="12" y="12" width="336" height="92" rx="12" />
           <text class="boundary-title" font-size="13" x="28" y="42">{diagramLabel('the source of the task')}</text>
           <text class="boundary-line" font-size="13" x="28" y="66">{diagramLabel('anyone who can push to it, launch a')}</text>
-          <text class="boundary-line" font-size="13" x="28" y="88">{diagramLabel('run, or is listed in followup.trusted')}</text>
+          <text class="boundary-line" font-size="13" x="28" y="88">{diagramLabel('run, or has a say in a follow-up')}</text>
 
           <g class="boundary-arrow">
             <line x1="180" y1="104" x2="180" y2="121" />
@@ -645,8 +645,8 @@ if (unboldened.length > 0) {
           <rect class="boundary-card" data-pad="16" x="8" y="140" width="262" height="120" rx="12" />
           <text class="boundary-title" font-size="14" x="24" y="166">{diagramLabel('the source of the task')}</text>
           <text class="boundary-line" font-size="14" x="24" y="190">{diagramLabel('anyone who can push to it,')}</text>
-          <text class="boundary-line" font-size="14" x="24" y="214">{diagramLabel('launch a run, or is listed')}</text>
-          <text class="boundary-line" font-size="14" x="24" y="238">{diagramLabel('in followup.trusted')}</text>
+          <text class="boundary-line" font-size="14" x="24" y="214">{diagramLabel('launch a run, or has a say')}</text>
+          <text class="boundary-line" font-size="14" x="24" y="238">{diagramLabel('in a follow-up')}</text>
 
           {/* Into the boundary, left to right: the arrow is the tall drawing's first one, laid
               on its side, and it stops 4 units short of the dashed box, which nothing crosses
