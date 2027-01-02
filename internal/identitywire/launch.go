@@ -79,6 +79,10 @@ const (
 // from the plain rejected reason because a fresh binding can take minutes.
 const LaunchRejectedForbidden = "denied; a new job's grant can take minutes"
 
+// LaunchRejectedNotOptedIn is the reason of a Batch launch the published opt-in
+// does not allow: no platform refused it.
+const LaunchRejectedNotOptedIn = "not opted in to Cloud Batch (an operator runs fugaro backends use cloud-batch)"
+
 // LaunchHeldMessage is a held launch's one line on the routes that have no
 // refusal line of their own. Who set the hold and why is never in it.
 const LaunchHeldMessage = "new runs are on hold; nothing started"

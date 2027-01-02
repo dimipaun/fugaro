@@ -219,7 +219,7 @@ func (l *orchestratorRunLister) executionOver(ctx context.Context, slug, runID s
 	err := l.breakers.Call(func() (err error) {
 		x, err = l.env.checkExecution(ctx, nil, launch.Execution, slug, runID)
 		return err
-	}, orchestrator.DepCloudRun)
+	}, l.env.computeDep())
 	if err != nil {
 		return false, err
 	}

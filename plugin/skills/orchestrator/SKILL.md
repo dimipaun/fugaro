@@ -110,7 +110,7 @@ Retiring work is a patch too. An item nothing is running — `queued`, `failed` 
 
 To stop an item of a plan or of the backlog, read its node with `fugaro orchestrator state --plan <plan> --json` (or `--backlog`) and send the document with the same flag on `fugaro orchestrator patch`, which then takes a cancel or an archive only. Do it when a plan's work merged by another route: a failed item whose `approved` is true may be started again.
 
-The daemon keeps a breaker for each outside dependency (`github`, `bitbucket`, `cloud-run`, `database`, `credentials-service`). While one is open the calls to that dependency wait, the work stays queued, and it closes by itself: it asks no question. `fugaro orchestrator breaker reset <dependency>` only asks for a probe sooner.
+The daemon keeps a breaker for each outside dependency (`github`, `bitbucket`, `cloud-run`, `cloud-batch`, `database`, `credentials-service`). While one is open the calls to that dependency wait, the work stays queued, and it closes by itself: it asks no question. `fugaro orchestrator breaker reset <dependency>` only asks for a probe sooner.
 
 An open pause question is the user's to settle, not the session's. A session resolves one only on the user's word, with `fugaro orchestrator answer <id> "<their answer>"` (a `decision_resolve` op), and it says which question it closed — the `breaker:` line it read at the session's start names the cause. Never resolve it to clear a warning, and never write a `breaker-tripped-*` decision yourself: a decision of that prefix is the daemon's to raise (the state model refuses it from every other class), because a writer who could add one would stop every launch on the project with a question the daemon never asked.
 

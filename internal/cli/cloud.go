@@ -509,13 +509,20 @@ func launchBackend(be backend.Backend) string {
 	return ""
 }
 
-// tagCompute tags err as Cloud Run's. Cloud Batch has no breaker, so its failure
-// must not hold what Cloud Run serves.
-func (e *cloudEnv) tagCompute(err error) error {
-	if err == nil || e.onBatch() {
-		return err
+// computeDep is the breaker of the platform this environment's runs start on, so
+// one platform's outage never holds what the other serves.
+func (e *cloudEnv) computeDep() orchestrator.Dependency {
+	if e.onBatch() {
+		return orchestrator.DepCloudBatch
 	}
-	return orchestrator.TagDep(orchestrator.DepCloudRun, err)
+	return orchestrator.DepCloudRun
+}
+
+func (e *cloudEnv) tagCompute(err error) error {
+	if err == nil {
+		return nil
+	}
+	return orchestrator.TagDep(e.computeDep(), err)
 }
 
 // budgetScopes are the OAuth scopes the Realtime Database REST API takes

@@ -61,6 +61,24 @@ func TestBreakerHoldsOnlyItsDependency(t *testing.T) {
 	}
 }
 
+// A daemon on Cloud Batch is held by Batch's breaker and not by Cloud Run's.
+func TestBreakerOfTheDaemonsPlatformHoldsItsLaunches(t *testing.T) {
+	for dep, started := range map[orchestrator.Dependency]int{orchestrator.DepCloudRun: 1, orchestrator.DepCloudBatch: 0} {
+		now := o6Now()
+		w := unreadableRepoItem("wi-1", "owner/repo", now.Add(-time.Minute))
+		h := newHarness(t, o6Node(t, now, w), now, "20261107-120000-aaaa")
+		h.tick.Breakers = &orchestrator.Breakers{Compute: orchestrator.DepCloudBatch}
+		_ = h.tick.Breakers.Call(func() error { return orchestrator.TagDep(dep, context.DeadlineExceeded) }, dep)
+		if _, open := h.tick.Breakers.Snapshot()[string(dep)]; !open {
+			t.Fatalf("the %s breaker did not open", dep)
+		}
+		h.step()
+		if got := len(h.launcher.started); got != started {
+			t.Errorf("with the %s breaker open %d runs started, want %d", dep, got, started)
+		}
+	}
+}
+
 func TestBreakerHoldsOnlyItsDependencyQueued(t *testing.T) {
 	now := o6Now()
 	w := unreadableRepoItem("wi-1", "owner/repo", now.Add(-time.Minute))

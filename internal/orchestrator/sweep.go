@@ -323,7 +323,7 @@ func (c *cycle) mayBeGoing(ctx context.Context, itemID, runID string) bool {
 	err := c.tick.Breakers.Call(func() (err error) {
 		going, err = c.tick.Executions.RunGoing(ctx, runID)
 		return err
-	}, DepCloudRun)
+	}, c.tick.Breakers.compute())
 	if going {
 		err = errors.New("an execution of it is running with no launch record")
 	}

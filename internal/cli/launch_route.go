@@ -108,17 +108,18 @@ func readRouteAnswer(status int, body []byte) (identitywire.LaunchResponse, int,
 		if r, ok := identitywire.IntentReason(e.Reason); ok {
 			return out, lrRefused, r
 		}
-		forbidden := e.Error == identitywire.LaunchRejected && e.Message == identitywire.LaunchRefusalMessage(identitywire.LaunchRejectedForbidden)
-		if forbidden {
-			return out, lrRefused, identitywire.LaunchRejectedForbidden
+		for _, r := range []string{identitywire.LaunchRejectedForbidden, identitywire.LaunchRejectedNotOptedIn} {
+			if e.Error == identitywire.LaunchRejected && e.Message == identitywire.LaunchRefusalMessage(r) {
+				return out, lrRefused, r
+			}
 		}
 		return out, lrRefused, e.Error
 	}
 	return out, lrUnknown, ""
 }
 
-// routeRefusalErr is the one fixed line for a refusal type (or, for the 403
-// of Cloud Run, its fixed reason).
+// routeRefusalErr is the one fixed line for a refusal type, or for the fixed
+// reason of a rejected one.
 func routeRefusalErr(typOrReason string) error {
 	if typOrReason == identitywire.LaunchHeld {
 		return heldByService()
@@ -225,8 +226,11 @@ func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.S
 	case kind == lrAbsent:
 		return ref, identitywire.RefusalNotServed, errLaunchRouteAbsent()
 	case kind == lrRefused:
-		if typ == identitywire.LaunchRejectedForbidden {
+		switch typ {
+		case identitywire.LaunchRejectedForbidden:
 			return ref, identitywire.LaunchRejected, e.startRefused(http.StatusForbidden, routeRefusalErr(typ))
+		case identitywire.LaunchRejectedNotOptedIn:
+			return ref, identitywire.LaunchRejected, routeRefusalErr(typ)
 		}
 		return ref, typ, routeRefusalErr(typ)
 	}
@@ -243,13 +247,9 @@ func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.S
 	return ref, "", orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.NewServiceAnswer(status, nil, body), unusable)
 }
 
-// startRefused tags a job start the service relayed from Cloud Run. Cloud Batch
-// has no breaker, so its failure is left untagged and holds nothing else.
+// startRefused tags a job start the service relayed from the platform.
 func (e *cloudEnv) startRefused(status int, err error) error {
-	if e.onBatch() {
-		return err
-	}
-	return &orchestrator.DepError{Dependency: orchestrator.DepCloudRun, Err: err, Cause: &httpjson.ServiceAnswer{Status: status}}
+	return &orchestrator.DepError{Dependency: e.computeDep(), Err: err, Cause: &httpjson.ServiceAnswer{Status: status}}
 }
 
 // routeRunTimeout is the run's bound the probe and the launch both send: the

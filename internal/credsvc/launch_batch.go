@@ -26,8 +26,6 @@ const (
 	// batchCleanupDeadline bounds undoing a launch on a context of its own; with
 	// launchDeadline it stays inside launchMarkLease.
 	batchCleanupDeadline = 30 * time.Second
-
-	batchNotOptedIn = "this installation is not opted in to Cloud Batch"
 )
 
 const _ = uint(launchMarkLease - launchDeadline - batchCleanupDeadline - 1)
@@ -80,7 +78,7 @@ func (l *launchRun) openBatch(ctx context.Context, w http.ResponseWriter) *batch
 	}
 	if doc.Batch.OptIn != localcfg.BatchOptInOn {
 		l.settle(ctx, "")
-		s.refuseLaunchReason(ctx, w, who, StatusRequestRefused, identitywire.LaunchRejected, batchNotOptedIn)
+		s.refuseLaunchReason(ctx, w, who, StatusRequestRefused, identitywire.LaunchRejected, identitywire.LaunchRejectedNotOptedIn)
 		return nil
 	}
 	if !s.cfg.Identity.BatchEnabled {

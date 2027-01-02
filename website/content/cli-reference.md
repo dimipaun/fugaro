@@ -6832,7 +6832,7 @@ Ask the daemon to probe a breaker again
 
 Ask a running daemon to probe one dependency again at its next cycle,
 without waiting out the breaker's cool-off. The dependency is one of
-github, bitbucket, cloud-run, database, credentials-service.
+github, bitbucket, cloud-run, cloud-batch, database, credentials-service.
 A breaker recovers by itself, so nothing depends on this command.
 
 Usage: `fugaro orchestrator breaker reset <dependency>`

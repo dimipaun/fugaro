@@ -238,9 +238,9 @@ func TestABatchLaunchIsRefused(t *testing.T) {
 		code   string
 		says   string
 	}{
-		{name: "never opted in", rig: optIn(""), status: StatusRequestRefused, code: identitywire.LaunchRejected, says: batchNotOptedIn},
-		{name: "withdrawn", rig: optIn("opt_in: withdrawn\n"), status: StatusRequestRefused, code: identitywire.LaunchRejected, says: batchNotOptedIn},
-		{name: "no batch block", rig: func(b *batchRig) { b.publish("name: aurora\n") }, status: StatusRequestRefused, code: identitywire.LaunchRejected, says: batchNotOptedIn},
+		{name: "never opted in", rig: optIn(""), status: StatusRequestRefused, code: identitywire.LaunchRejected, says: identitywire.LaunchRejectedNotOptedIn},
+		{name: "withdrawn", rig: optIn("opt_in: withdrawn\n"), status: StatusRequestRefused, code: identitywire.LaunchRejected, says: identitywire.LaunchRejectedNotOptedIn},
+		{name: "no batch block", rig: func(b *batchRig) { b.publish("name: aurora\n") }, status: StatusRequestRefused, code: identitywire.LaunchRejected, says: identitywire.LaunchRejectedNotOptedIn},
 		{name: "the service's switch is off", config: func(c *Config) { c.Identity.BatchEnabled = false }, status: StatusUnavailable, code: identitywire.RefusalNotServed, says: "fugaro update"},
 		{name: "no published config", rig: func(b *batchRig) { delete(b.tasks.objs, configMirrorProjectKey) }, status: StatusUnavailable, code: ErrorStateUnavailable},
 		{name: "an unreadable config", rig: func(b *batchRig) { b.publish("name: [") }, status: StatusUnavailable, code: ErrorStateUnavailable},
