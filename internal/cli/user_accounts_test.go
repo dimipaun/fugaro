@@ -216,6 +216,19 @@ func TestEachHostFindsItsOwnRepository(t *testing.T) {
 	}
 }
 
+func TestALongNameIsCut(t *testing.T) {
+	pickRig(t, nil, pickApp)
+	long := strings.Repeat("x", 61)
+	standAccounts(t, map[string]creds.PersonCheckAnswer{pickApp: {Accounts: []creds.PersonCheckAccount{{ID: "1001", Handle: long, Name: long}}}})
+	menu, _, err := pickAsk(t, "\n", "link", linkAna, "--ask")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cut := long[:60] + "..."; !strings.Contains(menu, "  1  1001  "+cut+"  "+cut+"\n") {
+		t.Errorf("the menu is not one short row:\n%s", menu)
+	}
+}
+
 // pickAsk runs a `user` command at a terminal where a person types stdin.
 func pickAsk(t *testing.T, stdin string, args ...string) (string, string, error) {
 	t.Helper()
