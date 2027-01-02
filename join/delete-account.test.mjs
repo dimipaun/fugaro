@@ -23,7 +23,7 @@ function open(answers = {}, { address = PAGE, store = new Map() } = {}) {
   const parts = {}
   const at = (id) => {
     assert.ok(HTML.includes(`id="${id}"`), `the page has no #${id}`)
-    parts[id] ??= { value: '', textContent: '', hidden: HTML.includes(`id="${id}" method="post" hidden`), focus() { parts.focused = id }, scrollIntoView() { parts.inView = [id, parts[id].textContent, parts['sign-in']?.hidden] }, addEventListener: (event, act) => { parts[id][event] = act } }
+    parts[id] ??= { value: '', textContent: '', hidden: HTML.includes(`id="${id}" method="post" hidden`), focus() { parts.focused = id }, scrollIntoView() { parts.inView = [id, parts[id].textContent] }, addEventListener: (event, act) => { parts[id][event] = act } }
     return parts[id]
   }
   const calls = []
@@ -108,11 +108,14 @@ test('signing in deletes nothing: the question comes first, and Cancel forgets t
   assert.deepEqual(page.names(), ['signInWithPassword'])
 })
 
-test('what the page says is brought into view, once the form above it is back', async () => {
-  const nobody = await throughGoogle({ signInWithIdp: refused('USER_NOT_FOUND') })
-  assert.deepEqual(nobody.parts.inView, ['notice', NOTICES.NO_ACCOUNT, false])
-  const stale = open({}, { address: BACK })
-  assert.deepEqual(stale.parts.inView, ['notice', NOTICES.ENDED, false])
+test('a Google sign-in that ends with a sentence shows only that, and a way back to the form', async () => {
+  const page = await throughGoogle({ signInWithIdp: refused('USER_NOT_FOUND') })
+  const hidden = () => ['about', 'sign-in', 'question', 'again'].map((id) => page.at(id).hidden)
+  assert.deepEqual(hidden(), [true, true, true, false])
+  assert.deepEqual(page.parts.inView, ['notice', NOTICES.NO_ACCOUNT])
+  await page.parts.again.click()
+  assert.deepEqual([hidden(), page.said(), page.parts.focused], [[false, false, true, true], '', 'google'])
+  assert.match(read('site/style.css'), /^\[hidden\] \{ display: none !important; \}$/m, 'a hidden button stays hidden')
 })
 
 test('leaving the page forgets the session and the form, for whoever presses Back', async () => {
@@ -279,7 +282,7 @@ test('every other end of a Google sign-in says one sentence and leaves no sessio
   for (const [answers, name, back, reason] of cases) {
     const page = await throughGoogle(answers, back)
     assert.equal(page.said(), reason ? refusedFor(reason) : NOTICES[name], JSON.stringify(answers))
-    assert.deepEqual([page.asks(), page.parts['sign-in'].hidden, page.store.size], [false, false, 0])
+    assert.deepEqual([page.asks(), page.parts.again.hidden, page.store.size], [false, false, 0])
     await page.parts.delete.click()
     assert.ok(page.names().every((called) => called === 'signInWithIdp'), 'there is no session to delete with')
   }
@@ -307,7 +310,7 @@ test('Back from Google, and a page the browser kept, end the sign-in', async () 
   await first.parts.google.click()
   first.leave()
   first.restore()
-  assert.deepEqual([first.said(), first.store.size, first.parts['sign-in'].hidden], [NOTICES.ENDED, 0, false])
+  assert.deepEqual([first.said(), first.store.size, first.parts.again.hidden], [NOTICES.ENDED, 0, false])
 
   const page = await throughGoogle()
   page.leave()

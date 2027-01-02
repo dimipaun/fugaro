@@ -14,9 +14,9 @@ export const NOTICES = {
   CANCELLED: 'The Google sign-in was cancelled.',
   GOOGLE_REFUSED: 'The Google sign-in didn’t work. Try again.',
   ENDED: 'That sign-in has ended. Sign in again.',
-  OTHER_SIGN_IN: 'This address signs in with a password. Enter it here, or reset it.',
+  OTHER_SIGN_IN: 'This address signs in with a password. Go back and enter it, or reset it.',
   // Google may answer this for an address whose account has only a password.
-  NO_ACCOUNT: 'No Fugaro account uses that Google sign-in. If you chose a password in the app, sign in with it here.',
+  NO_ACCOUNT: 'No Fugaro account uses that Google sign-in. If you chose a password in the app, go back and sign in with it.',
   NEW_ACCOUNT_LEFT: 'You had no account with that Google sign-in, but one was just made. Sign in with Google again to delete it.',
   OFFLINE: 'The sign-in service isn’t answering. Try again in a few minutes.',
   WORKING: 'Working…',
@@ -78,15 +78,18 @@ export function start(document, { apiKey, listUrl, fetch }) {
 
   const ask = (method, fields) => send(`${ACCOUNTS}:${method}?key=${encodeURIComponent(apiKey)}`, { method: 'POST', body: JSON.stringify(fields) })
 
-  /** Say `text`, and bring it into view: it stands under the form, off the bottom of most screens. */
+  /** Say `text`, and bring it into view: under the form it is off the bottom of most screens. */
   function say(text) {
     at('notice').textContent = text
     if (text) at('notice').scrollIntoView({ block: 'nearest' })
   }
 
+  /** One screen at a time: the form with what it is about, the question, a result with its way back, or none. */
   function show(id) {
+    at('about').hidden = id !== 'sign-in'
     at('sign-in').hidden = id !== 'sign-in'
     at('question').hidden = id !== 'question'
+    at('again').hidden = id !== 'again'
   }
 
   function forget() {
@@ -238,6 +241,11 @@ export function start(document, { apiKey, listUrl, fetch }) {
   at('reset').addEventListener('click', () => run(reset))
   at('delete').addEventListener('click', () => run(erase))
   at('cancel').addEventListener('click', () => run(async () => forget()))
+  at('again').addEventListener('click', () => run(async () => {
+    show('sign-in')
+    at('google').focus()
+    return null
+  }))
   // The browser may keep the page as it is, and show it again on Back.
   view.addEventListener('pagehide', () => {
     ended = busy || idToken !== null
@@ -250,7 +258,9 @@ export function start(document, { apiKey, listUrl, fetch }) {
   view.addEventListener('pageshow', (event) => {
     if (!event.persisted) return
     const kept = takeKept()
-    if (kept || ended) say(NOTICES.ENDED)
+    if (!kept && !ended) return
+    show('again')
+    say(NOTICES.ENDED)
   })
 
   const kept = takeKept()
@@ -259,12 +269,14 @@ export function start(document, { apiKey, listUrl, fetch }) {
   const isAnswer = query.has('code') || query.has('error')
   if (isAnswer) view.history.replaceState(null, '', '/delete-account/')
   if (isAnswer && kept) {
+    show(null)
     return run(async () => {
       const notice = await comeBack(kept, returned)
-      if (idToken === null) show('sign-in')
+      if (notice !== null) show('again')
+      else if (idToken === null) show('sign-in')
       return notice
     })
   }
-  show('sign-in')
+  show(isAnswer || kept ? 'again' : 'sign-in')
   if (isAnswer || kept) say(NOTICES.ENDED)
 }

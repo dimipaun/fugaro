@@ -93,7 +93,7 @@ curl -sSi https://join.fugaro.dev/computer/
 - **Sign in with Google**, with an account made by `fugaro login`, comes back to the question naming it. If Google shows `redirect_uri_mismatch`, the redirect URI is wrong.
 - **Sign in with Google**, with an address that has no account, says so, and the Firebase console shows no new account.
 - **Sign in with Google**, with a throwaway `@gmail.com` account made in the app with a confirmed password, then **Cancel** on the page: the account is still in the Firebase console.
-- **Cancel** at Google, and Back from Google, each give one sentence and the sign-in form.
+- **Cancel** at Google, and Back from Google, each give one sentence and **Back to sign-in**, without the form.
 - Delete the account. In the Firebase console it is gone from **Authentication**, and `paired/<its uid>` is gone from the Realtime Database.
 
 **Known limit.** Another phone of the same account can save its list again for up to an hour, until its ID token ends. The list is sealed, and nobody can read it afterwards.
