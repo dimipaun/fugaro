@@ -24844,7 +24844,13 @@ or one whose lines did not land — and if it is the pull, which bound it did no
 
    `--operator` replaces the whole list: name every operator the project has.
 
-3. Give the sandbox repository's workflow an image tagged `docker` that has the `docker` command: `fugaro image add <name> --tags docker --dockerfile <owner/name:path>`, then that name as the workflow's `image_name:` on `main`. If it is not the default workflow, add `--workflow <name>` to the command below.
+3. Give the sandbox repository's workflow an image tagged `docker` that has the `docker` command: `fugaro image add <name> --tags docker --dockerfile <owner/name:path>`, then that name as the workflow's `image_name:` on `main`. Then deploy the job that runs it, or the launch is refused or runs the old image:
+
+   ```sh
+   fugaro update --project fugaro
+   ```
+
+   If it is not the default workflow, add `--workflow <name>` to the command below.
 
 **Run it:**
 
@@ -24863,12 +24869,12 @@ bash scripts/live-checks/check-831.sh --checkout ~/git.lattica/fugarosandbox-gh 
 - `claim`, `pr`, `docker`: the run claimed its identity, ended with a pull request, and ran a container on its own VM's daemon.
 - `opt-out`, `service`: after `fugaro backends opt-out` and `fugaro update`, the CLI refuses a launch, and the service refuses one from a config that still says opted in.
 
-**If `opt-out` reads UNVERIFIED** because a run is in flight, run the command again with `--opt-out-only` once none is. A run cancelled before it wrote its record counts for a day.
+**If `opt-out` reads UNVERIFIED** because a run is in flight, run the command again with `--opt-out-only` once none is.
 
 **Restore.** The script deletes its Batch jobs and the runs' branches, which closes the pull request, and removes the one-hour grant it gave you on `fugaro-batch-job`. It leaves `fugaro-dev` **opted out**. To opt back in:
 
 ```sh
-fugaro backends use cloud-run --project fugaro && fugaro backends use cloud-batch --project fugaro && fugaro update --project fugaro
+fugaro backends use cloud-batch --project fugaro && fugaro update --project fugaro
 ```
 
 Then `fugaro backends use cloud-run --project fugaro` again, to keep this machine on Cloud Run. Remove the second launcher with a `fugaro update` that names only the other operators, then `gcloud iam service-accounts delete fugaro-chk831-launcher@fugaro-dev.iam.gserviceaccount.com --project=fugaro-dev`.

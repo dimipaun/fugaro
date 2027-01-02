@@ -33,7 +33,7 @@ PLAN="[read]      fugaro doctor --json, the project config: refuses all but fuga
 LIVE_CHECK_ARGS="--second-launcher <service account> [--opt-out-only]"
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/test-selector.sh"
 
-OPT_IN="fugaro backends use cloud-run && fugaro backends use cloud-batch && fugaro update"
+OPT_IN="fugaro backends use cloud-batch && fugaro update"
 STEP_SECONDS=${CHECK_STEP_SECONDS:-20}
 LAUNCHER="" ONLY="" JOBS="" BRANCHES="" GRANT="" OPTED_OUT=""
 
@@ -271,12 +271,9 @@ end_rows() {
   fi
 }
 
-recorded() { [ -n "$(gcloud storage cat "gs://fugaro-runs-$GCP/runs/$RUN/result.json" --project="$GCP" 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))' 2>/dev/null)" ]; }
 stopped() { job && case "$(jget "$SCRATCH/job.json" status.state)" in CANCELLED | CANCELLATION_IN_PROGRESS) ;; *) return 1 ;; esac; }
 cancel_row() {
   local state
-  # A run killed before its first record counts as in flight for a day, and holds up the opt-out.
-  retry 45 recorded || say "run $RUN has no record yet: cancelling it all the same"
   if ! (cd "$CHECKOUT" && fugaro cancel "$RUN" --now --json) >"$SCRATCH/cancel.json" 2>"$SCRATCH/cancel.err"; then
     fact cancel FAIL "batch.jobs.delete is not enough, or cancel broke. The exact answer: $(short "$SCRATCH/cancel.err")"
   elif [ "$(jget "$SCRATCH/cancel.json" hard)" != True ]; then
