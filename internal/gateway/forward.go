@@ -728,6 +728,7 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request, rt route
 		cl.charged, cl.settled, cl.pricedAs, cl.servingModel, cl.usage, cl.errorType, cl.reported =
 			out.amount, out.settled, out.pricedAs, out.servingModel, out.usage, out.errorType, out.reported
 		cl.serviceTier = out.charge.serviceTier
+		cl.providerDetail = out.providerDetail
 		s.logCall(cl)
 	}()
 	// The tier the service's answer carried, whatever outcome the call
@@ -760,6 +761,8 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request, rt route
 type outcome struct {
 	charge
 	settled, pricedAs, servingModel, errorType string
+	// providerDetail is for the log only (providerErrorDetail).
+	providerDetail string
 }
 
 func zeroOutcome(model string, sent bool) outcome {
@@ -935,13 +938,14 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 	src, closeSrc, decoded, readable := decodeBody(resp)
 	defer closeSrc()
 	if rt.provider != nil && !(resp.StatusCode >= 200 && resp.StatusCode <= 299) {
-		// A provider's error is never copied: it may echo the key.
+		// A provider's error is never copied to the agent: it may echo the key.
 		var eb []byte
 		if readable {
 			eb, _ = io.ReadAll(io.LimitReader(src, 64<<10))
 		}
 		o := zeroOutcome(p.model, true)
 		o.errorType = providerError(w, resp, eb)
+		o.providerDetail = providerErrorDetail(eb, keyFrom(up.Header), up.Header.Get(HeaderRunIdentity))
 		return o, lost
 	}
 	var out io.Writer = w

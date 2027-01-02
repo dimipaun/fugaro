@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -529,7 +530,9 @@ func (r *run) gatewayStageLimit() gateway.StageLimit {
 // point at it. The real credential stays here.
 func (r *run) startGateway(ctx context.Context) error {
 	s := r.spend
-	o := gateway.Options{Prices: s.Prices, Cap: s.Cap, Log: r.d.Log, EndStageWait: r.d.GatewayStageWait}
+	o := gateway.Options{Prices: s.Prices, Cap: s.Cap,
+		// A provider may quote the request in its refusal, which is logged.
+		Log: slog.New(redactHandler{h: r.d.Log.Handler(), redact: r.redact}), EndStageWait: r.d.GatewayStageWait}
 	// A fenced agent cannot reach the loopback listener, so a run that
 	// fences its processes is also listened on over a socket under the run's
 	// own state directory — the way in RS0 measured (A3.gateway-socket,
