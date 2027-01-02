@@ -1799,7 +1799,9 @@ func (m *policyMigration) recordGeneration(ctx context.Context, cmd *cobra.Comma
 	if m.record == "" {
 		return nil
 	}
-	return policyGenerationRecord(w, m.path, m.lc, m.record)
+	// The node already lacks what it lacks: a removal another machine made first
+	// is spent, and would delete a later entry of that name.
+	return policyGenerationRecordOf(w, m.path, m.lc, m.record, m.node)
 }
 
 // takeNow runs the plan's take; a plan that was cut has none.

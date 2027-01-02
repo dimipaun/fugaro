@@ -829,10 +829,13 @@ func runImageRm(cmd *cobra.Command, o cloudOptions, name string, noApply bool) e
 	// default and remove an entry a job runs; a node this machine cannot read
 	// is refused rather than read as an empty map, because failing open here
 	// deletes something a job may be running.
-	mapping, err := effectiveImageMap(ctx, &cloudEnv{lc: onDisk})
+	node, err := publishedNode(ctx, &cloudEnv{lc: onDisk})
 	if err != nil {
 		return remote(policyReadErr(err))
 	}
+	// A mapping only the node holds is kept by the publish, so it counts too.
+	merged, _, _ := mergePublishedImages(ctx, path, onDisk, node, false, false)
+	mapping := configImageMap(merged, node)
 	who, unasked, err := catalogPointedAt(ctx, onDisk, cat, mapping, name)
 	if err != nil {
 		return err
@@ -845,13 +848,6 @@ func runImageRm(cmd *cobra.Command, o cloudOptions, name string, noApply bool) e
 		fmt.Fprintf(cmd.ErrOrStderr(), "note: cannot tell whether %s still runs %s: this machine has no checkout of them, so the image_name: and needs: of their fugaro.yaml are not read here\n",
 			pluginwire.Printable(strings.Join(unasked, ", ")), pluginwire.Printable(name))
 	}
-	if onDisk.ImageCatalog == nil {
-		// Only this run knows the entry was removed: no config ever listed it.
-		if noApply {
-			return userErr("nothing was removed: this config names no image catalog, so run it without --no-apply")
-		}
-		cmd.SetContext(context.WithValue(cmd.Context(), carriedCatalogKey{}, cat))
-	}
 	next, err := catalogWith(seeded, func(c *config.Catalog) error {
 		c.Entries = slices.DeleteFunc(c.Entries, func(e config.Entry) bool { return e.Name == name })
 		return nil
@@ -859,6 +855,7 @@ func runImageRm(cmd *cobra.Command, o cloudOptions, name string, noApply bool) e
 	if err != nil {
 		return err
 	}
+	recordImageRemovals(next, node, []string{name}, nil)
 	if err := userSave(cmd.OutOrStdout(), path, old, next); err != nil {
 		return err
 	}
@@ -1082,6 +1079,7 @@ func catalogWith(lc *localcfg.Config, edit func(*config.Catalog) error) (*localc
 	}
 	next := *lc
 	next.ImageCatalog = &cat
+	recordImageRemovals(&next, nil, nil, nil)
 	return &next, nil
 }
 

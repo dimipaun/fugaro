@@ -1695,8 +1695,14 @@
         "node_removals.crafts": {
           "default": "unset = none: silence in this file keeps the node's crafts, so a craft is removed by naming it here (D2607, F22)"
         },
+        "node_removals.images": {
+          "default": "unset = none: the image catalog entries image rm took out, recorded until the node no longer holds them"
+        },
         "node_removals.pools": {
           "default": "unset = none: silence in this file keeps the node's pools, so a pool is removed by naming it here (D2607, F22)"
+        },
+        "node_removals.repo_images": {
+          "default": "unset = none: the repo_images keys image map rm or project repos rm took out, recorded until the node no longer holds them"
         },
         "orchestrator.batch_size": {
           "default": "unset = 10 (policy.DefaultBatchSize)"

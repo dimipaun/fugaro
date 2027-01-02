@@ -297,6 +297,7 @@ func imageMapWith(ctx context.Context, lc *localcfg.Config, node *projectpolicy.
 	// the migration read, and leaving it beside the new one would name one
 	// repository twice to a reader that still holds it (R2).
 	next.ImageMap = nil
+	recordImageRemovals(&next, nil, nil, nil)
 	return &next, dropped, nil
 }
 
@@ -373,6 +374,7 @@ func runImageMapRm(cmd *cobra.Command, o cloudOptions, repo string) error {
 	for _, line := range dropped {
 		fmt.Fprintln(cmd.ErrOrStderr(), line)
 	}
+	recordImageRemovals(next, node, nil, []string{key})
 	if err := userSave(cmd.OutOrStdout(), path, old, next); err != nil {
 		return err
 	}
@@ -412,7 +414,7 @@ func runImageMapLs(cmd *cobra.Command, o cloudOptions, asJSON bool) error {
 	if err := refuseHTTP2Debug(os.Getenv); err != nil {
 		return err
 	}
-	_, lc, _, err := catalogConfig(ctx, o)
+	path, lc, _, err := catalogConfig(ctx, o)
 	if err != nil {
 		return err
 	}
@@ -429,6 +431,8 @@ func runImageMapLs(cmd *cobra.Command, o cloudOptions, asJSON bool) error {
 	if file == nil {
 		file = lc.ImageMap
 	}
+	merged, _, _ := mergePublishedImages(ctx, path, lc, node, false, false)
+	stays, _ := merged.RepoImagesEffective(node)
 	w := cmd.OutOrStdout()
 	if asJSON {
 		enc := json.NewEncoder(w)
@@ -446,6 +450,8 @@ func runImageMapLs(cmd *cobra.Command, o cloudOptions, asJSON bool) error {
 		switch have, ok := published[k]; {
 		case !ok:
 			mark = "  (not published yet)"
+		case file != nil && !stated && stays[k] != "":
+			mark = "  (not in this machine's config)"
 		case file != nil && !stated:
 			mark = "  (not in this machine's config: the next publish removes it)"
 		case have != all[k]:

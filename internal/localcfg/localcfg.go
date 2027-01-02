@@ -1186,6 +1186,10 @@ type NodeRemovals struct {
 	Crafts []string `yaml:"crafts,omitempty"`
 	// CraftCredentials are the credential names taken out of the node.
 	CraftCredentials []string `yaml:"craft_credentials,omitempty"`
+	// Images are the image_catalog entries taken out of the node, and RepoImages
+	// the repo_images keys (#7883).
+	Images     []string `yaml:"images,omitempty"`
+	RepoImages []string `yaml:"repo_images,omitempty"`
 }
 
 // IsZero reports whether the record names nothing removed, which is the state
@@ -1194,7 +1198,7 @@ type NodeRemovals struct {
 // writer that keeps this key up to date drops it rather than writing an empty
 // block.
 func (r NodeRemovals) IsZero() bool {
-	return len(r.Pools) == 0 && len(r.Crafts) == 0 && len(r.CraftCredentials) == 0
+	return len(r.Pools) == 0 && len(r.Crafts) == 0 && len(r.CraftCredentials) == 0 && len(r.Images) == 0 && len(r.RepoImages) == 0
 }
 
 // WorkspacePin is one member's pin: what its own config records about the
@@ -3669,6 +3673,22 @@ func (c *Config) OrchestratorEffective(published *policy.Orchestrator) *policy.O
 	return c.Orchestrator
 }
 
+func catalogNameProblem(name string) string {
+	if !config.ValidCatalogName(name) {
+		return config.CatalogNameMessage
+	}
+	return ""
+}
+
+func repoImagesKeyProblem(key string) string {
+	provider, path, ok := strings.Cut(key, "/")
+	canon, err := task.CanonicalRepo(path)
+	if !ok || !task.ValidProvider(provider) || err != nil || canon != path {
+		return "a repo_images key is <provider>/<owner>/<name>, as github/acme/app: a key in another form is one no lookup reaches"
+	}
+	return ""
+}
+
 // craftNameProblem is why name may not stand in the explicit-unset record's
 // crafts list, and "" when it may. A craft is one of the four
 // config.CraftNames — the block is a closed set, so a name outside it is not a
@@ -3946,6 +3966,8 @@ func (c *Config) validate() error {
 			{"node_removals.pools", "pool", r.Pools, config.ValidCredentialRef},
 			{"node_removals.craft_credentials", "credential", r.CraftCredentials, config.ValidCredentialRef},
 			{"node_removals.crafts", "craft", r.Crafts, craftNameProblem},
+			{"node_removals.images", "catalog entry", r.Images, catalogNameProblem},
+			{"node_removals.repo_images", "repo_images key", r.RepoImages, repoImagesKeyProblem},
 		} {
 			seen := map[string]bool{}
 			for i, name := range l.names {
@@ -4231,10 +4253,8 @@ func (c *Config) validate() error {
 	// refuse the node — and the node is re-read while runs are in flight.
 	for _, repo := range slices.Sorted(maps.Keys(c.RepoImages)) {
 		at := "repo_images." + pluginwire.Printable(repo)
-		provider, path, ok := strings.Cut(repo, "/")
-		canon, err := task.CanonicalRepo(path)
-		if !ok || !task.ValidProvider(provider) || err != nil || canon != path {
-			bad("%s: a repo_images key is <provider>/<owner>/<name>, as github/acme/app: a key in another form is one no lookup reaches", at)
+		if msg := repoImagesKeyProblem(repo); msg != "" {
+			bad("%s: %s", at, msg)
 			continue
 		}
 		if !config.ValidCatalogName(c.RepoImages[repo]) {

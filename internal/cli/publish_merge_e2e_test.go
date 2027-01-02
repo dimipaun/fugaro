@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
@@ -187,31 +188,121 @@ func TestRemovedImagesLeaveTheNode(t *testing.T) {
 	})
 }
 
-// TestImageRmReachesAPublishedEntryNoConfigHeld: `image rm` from a config that
-// names no catalog takes the entry out of the node, and with --no-apply, which
-// nothing later could finish, it refuses (#7883).
-func TestImageRmReachesAPublishedEntryNoConfigHeld(t *testing.T) {
-	w := newImageWorld(t, "", func(node map[string]any) {
-		delete(node, "repo_images")
+// spareWorld is a node with an entry and a mapping no config holds, and an admin
+// who can run the image commands.
+func spareWorld(t *testing.T, config string, extra func(node map[string]any)) *imagesWorld {
+	t.Helper()
+	w := newImageWorld(t, config, func(node map[string]any) {
 		cat := node["image_catalog"].(map[string]any)
 		cat["entries"] = append(cat["entries"].([]any), map[string]any{
 			"name": "spare", "source": map[string]any{"kind": "image", "image": "example.com/spare:1"}})
 		node["image_egress"] = map[string]any{"theirs": []any{"example.org:443"}, "spare": []any{"example.org:443"}}
+		node["repo_images"] = policyMapBlockOn(t, projectpolicy.RepoImages{
+			"github/acme/other": "theirs", "github/acme/third": "theirs"})
+		if extra != nil {
+			extra(node)
+		}
 	})
 	w.shareDocument(t)
 	w.record(t, nodeEtagOf(t, w.convergeRig))
 	w.run(t, "update")
 	userPairAs(t, settingsAccessProjectUser)
 	w.db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(settingsAccessProjectUser, accesslib.RoleAdmin)))
-	before := readFileString(t, w.cfg)
-	if _, _, err := executeStdin(t, "", "image", "rm", "spare", "--no-apply"); err == nil || !strings.Contains(err.Error(), "without --no-apply") || readFileString(t, w.cfg) != before {
-		t.Errorf("--no-apply: %v, file changed %v", err, readFileString(t, w.cfg) != before)
+	return w
+}
+
+// TestImageRemovalReachesTheNode: what a command removed leaves the node though
+// no project config ever held it, whichever command publishes it, and the record
+// of it goes with it (#7883).
+func TestImageRemovalReachesTheNode(t *testing.T) {
+	add := func(name string) []string {
+		return []string{"image", "add", name, "--image", "example.com/" + name + ":1", "--no-apply"}
 	}
-	for _, args := range [][]string{{"image", "rm", "spare"}, {"update"}} {
-		out := w.run(t, args...)
-		if got := catalogNames(convergeNode(t, w.convergeRig)); !slices.Equal(got, []string{"theirs"}) {
-			t.Fatalf("after %v: published %v\n%s", args, got, out)
-		}
+	for name, tc := range map[string]struct {
+		gone  string
+		steps [][]string
+	}{
+		"image rm, a config with no catalog":   {"spare", [][]string{{"image", "rm", "spare"}, {"update"}}},
+		"image rm after an unpublished add":    {"spare", [][]string{add("mine"), {"image", "rm", "spare"}}},
+		"image rm of a node-only publish":      {"fresh", [][]string{add("fresh"), {"project", "policy", "publish"}, {"image", "rm", "fresh"}}},
+		"the config published before the node": {"spare", [][]string{{"image", "rm", "spare", "--no-apply"}, {"update", "--publish-config"}, {"apply"}}},
+		"image map rm, then update":            {"github/acme/third", [][]string{{"image", "map", "rm", "github/acme/third"}, {"update"}}},
+		"image map rm, then a policy publish":  {"github/acme/third", [][]string{{"image", "map", "rm", "github/acme/third"}, {"project", "policy", "publish"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := spareWorld(t, "", nil)
+			var out string
+			for _, args := range tc.steps {
+				out += w.run(t, args...)
+			}
+			p := convergeNode(t, w.convergeRig)
+			if slices.Contains(catalogNames(p), tc.gone) || p.RepoImages[tc.gone] != "" {
+				t.Errorf("the removal did not reach the node: %v, %v\n%s", catalogNames(p), p.RepoImages, out)
+			}
+			if !slices.Contains(catalogNames(p), "theirs") || p.RepoImages["github/acme/other"] != "theirs" {
+				t.Errorf("another machine's went too: %v, %v\n%s", catalogNames(p), p.RepoImages, out)
+			}
+			if r := w.localConfig(t).NodeRemovals; r != nil {
+				t.Errorf("the record stayed: %+v\n%s", r, out)
+			}
+		})
+	}
+}
+
+// TestASpentImageRemovalDeletesNothing: a removal another machine made first is
+// dropped from the record, so an entry published under that name later stays.
+func TestASpentImageRemovalDeletesNothing(t *testing.T) {
+	w := spareWorld(t, "", nil)
+	w.run(t, "image", "rm", "spare", "--no-apply")
+	if r := w.localConfig(t).NodeRemovals; r == nil || !slices.Equal(r.Images, []string{"spare"}) {
+		t.Fatalf("the removal is not recorded: %+v", r)
+	}
+	node := maps.Clone(w.db.Value(projectpolicy.PathShared()).(map[string]any))
+	with := node["image_catalog"]
+	egress := node["image_egress"]
+	node["image_catalog"] = map[string]any{"entries": []any{map[string]any{
+		"name": "theirs", "default": true, "source": map[string]any{"kind": "image", "image": "example.com/theirs:1"}}}}
+	node["image_egress"] = map[string]any{"theirs": []any{"example.org:443"}}
+	w.db.Set(projectpolicy.PathShared(), node)
+	out := w.run(t, "update")
+	if r := w.localConfig(t).NodeRemovals; r != nil {
+		t.Errorf("the spent removal stayed: %+v\n%s", r, out)
+	}
+	node = maps.Clone(w.db.Value(projectpolicy.PathShared()).(map[string]any))
+	node["image_catalog"], node["image_egress"] = with, egress
+	w.db.Set(projectpolicy.PathShared(), node)
+	out = w.run(t, "update")
+	if got := catalogNames(convergeNode(t, w.convergeRig)); !slices.Contains(got, "spare") {
+		t.Errorf("a teammate's later entry went: %v\n%s", got, out)
+	}
+}
+
+// TestImageRmRefusesAnEntryOnlyTheNodeMaps: the publish keeps that mapping, so
+// it would name an entry no catalog has.
+func TestImageRmRefusesAnEntryOnlyTheNodeMaps(t *testing.T) {
+	w := spareWorld(t, mineImages, func(node map[string]any) {
+		node["repo_images"] = policyMapBlockOn(t, projectpolicy.RepoImages{"github/acme/other": "spare"})
+	})
+	before := readFileString(t, w.cfg)
+	_, _, err := executeStdin(t, "", "image", "rm", "spare")
+	if err == nil || !strings.Contains(err.Error(), "github/acme/other") || readFileString(t, w.cfg) != before {
+		t.Errorf("removed: %v", err)
+	}
+}
+
+// TestRecordImageRemovals: only what the node holds is recorded, and a name the
+// file states again is not a removal.
+func TestRecordImageRemovals(t *testing.T) {
+	node := &projectpolicy.Policy{RepoImages: projectpolicy.RepoImages{"github/acme/a": "x"}}
+	lc := &localcfg.Config{}
+	recordImageRemovals(lc, node, []string{"x"}, []string{"github/acme/a", "github/acme/b"})
+	if r := lc.NodeRemovals; r == nil || len(r.Images) != 0 || !slices.Equal(r.RepoImages, []string{"github/acme/a"}) {
+		t.Fatalf("recorded %+v", r)
+	}
+	lc.RepoImages = map[string]string{"github/acme/a": "y"}
+	recordImageRemovals(lc, nil, nil, nil)
+	if lc.NodeRemovals != nil {
+		t.Errorf("a restated key stayed recorded: %+v", lc.NodeRemovals)
 	}
 }
 
