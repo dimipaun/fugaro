@@ -78,7 +78,11 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 	other := 0
 	var todo []string
 	for _, it := range items {
-		todo = append(todo, it.todo...)
+		for _, t := range it.todo {
+			if t != policyMovedTodo || it.name != initflow.Policy || !r.policyLanded {
+				todo = append(todo, t)
+			}
+		}
 		if it.undone != "" {
 			todo = append(todo, initflow.DisplayName(it.name)+": "+strings.TrimSpace(strings.SplitN(it.undone, "\n", 2)[0]))
 		}
@@ -128,9 +132,6 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 	}
 	todo = append(todo, r.owed...)
 	for _, t := range todo {
-		if t == policyMovedTodo && r.policyLanded {
-			continue
-		}
 		if t != "" && !slices.Contains(b.Todo, t) {
 			b.Todo = append(b.Todo, t)
 		}

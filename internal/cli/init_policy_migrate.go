@@ -3654,7 +3654,8 @@ func (e *initEngine) defaultCatalogEntryAfterMove(ctx context.Context, _ []repoV
 	if err := entryNotPublished(out); err != nil {
 		return err
 	}
-	e.r.policyLanded = true
+	// A warned write left the local edits out, so the step is still owed.
+	e.r.policyLanded = !out.Warned
 	return nil
 }
 
