@@ -159,7 +159,7 @@ func TestSecurityPathsPrintsTheListInForce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fugaro security paths: %v\n%s", err, out)
 	}
-	for _, want := range []string{"acme/app", "main", "internal/creds/**", "credentials", "43"} {
+	for _, want := range []string{"acme/app", "main", "internal/creds/**", "credentials", "50"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the printed list does not name %q:\n%s", want, out)
 		}

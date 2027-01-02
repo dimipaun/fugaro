@@ -1179,6 +1179,8 @@ func TestWorkspaceModeRefusesEveryOtherRoute(t *testing.T) {
 		{GitHubReadPath, false},
 		{PersonActionsTokenPath, false},
 		{MergeMintPath, false},
+		{BitbucketMergePath, false},
+		{BitbucketDraftPath, false},
 		{LabelPath, false},
 		{IssuePath, false},
 		{SlipPath, false},

@@ -57,7 +57,7 @@ func TestALoadedConfigCarriesNoRetiredGrades(t *testing.T) {
 
 // TestRetiredFoldsKeepAnAnchorTheRestUses: an anchor defined inside a block
 // the fold drops and used elsewhere still reads, for the retired grades and
-// the retired escalation keys alike.
+// the retired escalation block alike.
 func TestRetiredFoldsKeepAnAnchorTheRestUses(t *testing.T) {
 	for name, tail := range map[string]string{
 		"model_grades": "model_grades:\n  strong: {model: &gp my-project}\n",
@@ -76,7 +76,7 @@ func TestRetiredFoldsKeepAnAnchorTheRestUses(t *testing.T) {
 }
 
 // TestRetiredFoldsRefuseHostileAliases: a local config whose folded block
-// (model_grades, or a retired escalation key) holds an alias cycle or an alias
+// (model_grades or escalation) holds an alias cycle or an alias
 // bomb is refused quickly, never a crash or an expansion.
 func TestRetiredFoldsRefuseHostileAliases(t *testing.T) {
 	bomb := func(block string) string {
@@ -107,12 +107,10 @@ func TestRetiredFoldsRefuseHostileAliases(t *testing.T) {
 // inlining; the walk before the inliner refuses it, so the fold never cuts it
 // out and hands on a file that loads.
 func TestRetiredFoldsWalkFirst(t *testing.T) {
-	if _, block, err := foldRetiredGrades([]byte("model_grades: &b {k: {k: 1, <<: *b}}\nversion: 1\n")); block != nil || !errors.Is(err, yamledit.ErrAliasCycle) {
+	if _, block, err := foldRetiredBlock([]byte("model_grades: &b {k: {k: 1, <<: *b}}\nversion: 1\n"), "model_grades"); block != nil || !errors.Is(err, yamledit.ErrAliasCycle) {
 		t.Errorf("grades: block=%v err=%v, want the walk's cycle refusal", block != nil, err)
 	}
-	if _, dropped, err := foldRetiredEscalation([]byte("escalation:\n  r2_coder: &b {k: {k: 1, <<: *b}}\nversion: 1\n")); dropped || !errors.Is(err, yamledit.ErrAliasCycle) {
-		t.Errorf("escalation: dropped=%v err=%v, want the walk's cycle refusal", dropped, err)
-	}
+
 }
 
 // TestRetiredFoldsRefuseAnAliasTheyCannotWriteOut: an anchor in a folded block
@@ -132,12 +130,10 @@ func TestRetiredFoldsRefuseAnAliasTheyCannotWriteOut(t *testing.T) {
 		}
 		return b.String()
 	}
-	if _, _, err := foldRetiredGrades([]byte(big("model_grades: &b "))); !errors.Is(err, yamledit.ErrAliasBudget) {
+	if _, _, err := foldRetiredBlock([]byte(big("model_grades: &b ")), "model_grades"); !errors.Is(err, yamledit.ErrAliasBudget) {
 		t.Errorf("grades: %v, want the inliner's budget refusal", err)
 	}
-	if _, _, err := foldRetiredEscalation([]byte(big("escalation:\n  r2_coder: &b "))); !errors.Is(err, yamledit.ErrAliasBudget) {
-		t.Errorf("escalation: %v, want the inliner's budget refusal", err)
-	}
+
 	for name, doc := range map[string]string{
 		"grades walk":     "model_grades: &b {k: {k: 1, <<: *b}}\nzzz: *b\n",
 		"escalation walk": "escalation:\n  r2_coder: &b {k: {k: 1, <<: *b}}\nzzz: *b\n",
@@ -174,11 +170,11 @@ func TestParseRefusesHostileMerges(t *testing.T) {
 
 // TestParseRefusesUnhashableKeysNotAPanic: a list as a mapping key reached
 // through a merge key, which yaml.v3's decode into `any` panics on, never
-// panics: in escalation the strict decode refuses it, and the retired grades
+// panics: in issues the strict decode refuses it, and the retired grades
 // block, which nothing reads, is written back as it came.
 func TestParseRefusesUnhashableKeysNotAPanic(t *testing.T) {
-	if _, err := Parse([]byte(sample + "escalation: {r2_coder: x, <<: {? [x]: 1}}\n")); err == nil {
-		t.Error("escalation: accepted")
+	if _, err := Parse([]byte(sample + "issues: {nudge_recurrence: 3, <<: {? [x]: 1}}\n")); err == nil {
+		t.Error("issues: accepted")
 	}
 	c, err := Parse([]byte(sample + "model_grades: {1: 2, <<: {? [x]: 1}}\n"))
 	if err != nil {
@@ -227,8 +223,8 @@ func TestRetiredGradesHaveNoKeyHome(t *testing.T) {
 // decode: the read is a one-line refusal instead.
 func TestParseJoinedRefusesAListKeyNotAPanic(t *testing.T) {
 	for _, doc := range []string{
-		"escalation: {1: 2, <<: {? [x]: 1}}\nmodel_grades: {strong: {model: m}}\n",
-		"escalation: {1: 2, <<: {? [x]: 1}}\nfoo: 1\n",
+		"issues: {1: 2, <<: {? [x]: 1}}\nmodel_grades: {strong: {model: m}}\n",
+		"issues: {1: 2, <<: {? [x]: 1}}\nfoo: 1\n",
 	} {
 		_, err := ParseJoined([]byte(sample + doc))
 		if err == nil || !strings.Contains(err.Error(), "cannot be read as YAML") || len(err.Error()) > 140 {
@@ -244,7 +240,7 @@ func TestParseJoinedRefusesAListKeyNotAPanic(t *testing.T) {
 func TestAListKeyUnderAKnownKeyRefusesNotAPanic(t *testing.T) {
 	for _, bad := range []string{
 		"engines: {? [x] : 1, <<: {y: 2}}\n",
-		"escalation: {modes: {? [x] : 1, <<: {y: 2}}}\n",
+		"issues: {? [x] : 1, <<: {y: 2}}\n",
 		"repos: {? {x: 1} : 1, <<: {y: 2}}\n",
 	} {
 		doc := []byte(sample + bad + "model_grades: {strong: {model: m}}\n")

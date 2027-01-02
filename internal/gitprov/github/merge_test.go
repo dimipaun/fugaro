@@ -276,6 +276,34 @@ func TestGithubMarkReadyUndrafts(t *testing.T) {
 	}
 }
 
+// MarkDraft is the same call the other way, at the same head and with the same
+// token: the daemon's own may only read.
+func TestGithubMarkDraftTakesItBack(t *testing.T) {
+	for head, want := range map[string]error{mergeHead: nil, mergeOther: gitprov.ErrHeadMoved} {
+		var auth, sent string
+		p := fakeAPI(t, func(w http.ResponseWriter, r *http.Request) bool {
+			switch {
+			case r.Method == "GET" && r.URL.Path == "/repos/acme/web/pulls/12":
+				io.WriteString(w, pullJSON(12, "Add search", head, false))
+				return true
+			case r.Method == "POST" && r.URL.Path == "/graphql":
+				body, _ := io.ReadAll(r.Body)
+				auth, sent = r.Header.Get("Authorization"), string(body)
+				io.WriteString(w, `{"data": {"convertPullRequestToDraft": {"pullRequest": {"isDraft": true}}}}`)
+				return true
+			}
+			return false
+		})
+		p.UseMergeMint(&testMint{})
+		if err := p.MarkDraft(ctx, 12, mergeHead); !errors.Is(err, want) {
+			t.Fatalf("MarkDraft at %.4s = %v, want %v", head, err, want)
+		}
+		if wrote := strings.Contains(sent, "convertPullRequestToDraft") && auth == "Bearer "+mintToken; wrote != (want == nil) {
+			t.Errorf("at %.4s it sent %q with %q", head, sent, auth)
+		}
+	}
+}
+
 // TestGithubMarkReadyOnAReadyPRWritesNothing: MarkReady is idempotent, and a
 // pull request that is already ready sends no write at all.
 func TestGithubMarkReadyOnAReadyPRWritesNothing(t *testing.T) {
@@ -438,22 +466,4 @@ func (lostOnPut) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, errors.New("connection reset")
 	}
 	return http.DefaultTransport.RoundTrip(r)
-}
-
-func TestMergeBySendsTheMethod(t *testing.T) {
-	var _ gitprov.MethodMerger = (*Provider)(nil)
-	for _, method := range []string{"merge", "squash", "rebase", ""} {
-		var sent map[string]any
-		p := mergeAnswers(t, 200, `{"merged":true}`, "", &sent)
-		if err := p.MergeBy(ctx, 12, mergeHead, method); err != nil {
-			t.Fatal(err)
-		}
-		want, keys := any(method), 2
-		if method == "" {
-			want, keys = nil, 1
-		}
-		if len(sent) != keys || sent["sha"] != mergeHead || sent["merge_method"] != want {
-			t.Errorf("MergeBy(%q) sent %v", method, sent)
-		}
-	}
 }

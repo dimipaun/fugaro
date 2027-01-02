@@ -4,7 +4,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 )
 
-// The `agent.`, `escalation.`, `stages.`, `orchestrator.`, `issues.` and
+// The `agent.`, `stages.`, `orchestrator.`, `issues.` and
 // `repos.` blocks' metadata (SM1 of
 // docs/console-improvements/implementation-plan.md, D2908): what a person
 // reads beside a run's own settings instead of the raw key, and the control
@@ -15,10 +15,7 @@ import (
 // help and the console's panel read the same table (spec §4).
 //
 // Every bound is one the loaders accept, and a key whose bound is open on a
-// side states none on that side rather than a figure the loader refuses:
-// `escalation.r3_after_hours` and `escalation.cost_ceiling` are *more* than
-// zero, and Meta has no exclusive bound, so the console draws their field
-// unbounded and the dry run is what refuses a zero. An enum is the closed set
+// side states none on that side rather than a figure the loader refuses. An enum is the closed set
 // the loader admits, named by the constant that holds it — config.Efforts
 // and config.Providers — so a value added to one of those
 // lists is a value the select offers without a second edit here.
@@ -347,79 +344,6 @@ var metaAgent = []struct {
 	{"agent.workspace_beat", Meta{
 		Label:       "Workspace keep-warm beat",
 		Description: "Whether a run that uses its workspace's credentials service keeps it warm between calls.",
-		Group:       GroupRuns,
-		Type:        TypeBool,
-	}},
-
-	{"escalation.cost_ceiling", Meta{
-		Label:       "Escalation cost ceiling",
-		Description: "The spend over an item's run records at which the ladder escalates, and no value means no cost trigger.",
-		Group:       GroupRuns,
-		Type:        TypeFloat,
-	}},
-	{"escalation.critical_path_factor", Meta{
-		Label:       "Critical path time scale",
-		Description: "The factor every time threshold of a critical-path item is multiplied by.",
-		Group:       GroupRuns,
-		Type:        TypeFloat,
-		Max:         "1",
-	}},
-	{"escalation.enabled", Meta{
-		Label:       "Escalation ladder",
-		Description: "Whether the orchestrator walks the escalation ladder over stalled pull requests.",
-		Group:       GroupRuns,
-		Type:        TypeBool,
-	}},
-	{"escalation.merge_rules", Meta{
-		Label:       "Shared merge rules",
-		Description: "One-line rules every repository shares on which pull requests the orchestrator may merge.",
-		Group:       GroupRuns,
-		// A string list, for git.pr.labels' reason.
-		Type: TypeString,
-	}},
-	{"escalation.modes.*.r2_after_attempts", Meta{
-		Label:       "Mode rung 2 attempts",
-		Description: "How many runs of an item's normal recipe one mode spends before rung 2.",
-		Group:       GroupRuns,
-		Type:        TypeInt,
-		Min:         "0",
-	}},
-	{"escalation.modes.*.r2_after_hours", Meta{
-		Label:       "Mode rung 2 hours",
-		Description: "How long an item may wait in one mode before rung 2 runs.",
-		Group:       GroupRuns,
-		Type:        TypeFloat,
-		Min:         "0",
-	}},
-	{"escalation.modes.*.r3_after_hours", Meta{
-		Label:       "Mode rung 3 hours",
-		Description: "The hard ceiling in hours at which one mode's ladder merges instead of launching another pass.",
-		Group:       GroupRuns,
-		Type:        TypeFloat,
-	}},
-	{"escalation.r2_after_attempts", Meta{
-		Label:       "Rung 2 attempts",
-		Description: "How many runs of an item's normal recipe a run spends before rung 2.",
-		Group:       GroupRuns,
-		Type:        TypeInt,
-		Min:         "0",
-	}},
-	{"escalation.r2_after_hours", Meta{
-		Label:       "Rung 2 hours",
-		Description: "How long an item may wait before rung 2 runs.",
-		Group:       GroupRuns,
-		Type:        TypeFloat,
-		Min:         "0",
-	}},
-	{"escalation.r3_after_hours", Meta{
-		Label:       "Rung 3 hours",
-		Description: "The hard ceiling in hours at which the ladder merges instead of launching another pass.",
-		Group:       GroupRuns,
-		Type:        TypeFloat,
-	}},
-	{"escalation.ready_drafts", Meta{
-		Label:       "Ready stalled drafts",
-		Description: "Whether the orchestrator may ready a stalled draft on its own.",
 		Group:       GroupRuns,
 		Type:        TypeBool,
 	}},

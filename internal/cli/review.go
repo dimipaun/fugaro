@@ -13,6 +13,8 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -63,7 +65,7 @@ var reviewJobAdmitted = true
 // so the reviewer's own prompt stays one file (recipe/catalog/review-only.yaml)
 // and a project or agent recipe may shadow it deliberately, exactly as it may
 // for fugaro run.
-const reviewOnlyRecipe = "review-only"
+const reviewOnlyRecipe = orchestrator.RecipeReview
 
 // retiredReviewToken is the flag CS15 removed from this command, written once:
 // the SetFlagErrorFunc below refuses that spelling by name, and the test that
@@ -639,6 +641,15 @@ func reviewFindings(ctx context.Context, env *cloudEnv, repo, reviewRun string, 
 // signedRunVerifier is the verifier for what run id signed: a review's verdict,
 // or the merge judge's.
 func signedRunVerifier(ctx context.Context, env *cloudEnv, store *runstore.Store, slug, id string) (runner.SignatureVerifier, error) {
+	account, err := signedRunAccount(ctx, env.lc, store, slug, id)
+	if err != nil {
+		return nil, err
+	}
+	return reviewVerifier(ctx, env, account, id, slug)
+}
+
+// signedRunAccount is the account whose key signed what run id signed.
+func signedRunAccount(ctx context.Context, lc *localcfg.Config, store *runstore.Store, slug, id string) (string, error) {
 	// The account the verify call names has ONE source: the account of the
 	// review job this launcher resolved, which the review run's own task
 	// carries (the axis's empty account is spelled as no field, so the mapping
@@ -648,17 +659,17 @@ func signedRunVerifier(ctx context.Context, env *cloudEnv, store *runstore.Store
 	// oauth_account is informational and written by the job itself).
 	spec, err := store.ReadTask(ctx)
 	if err != nil {
-		return nil, userErr("%s's own task cannot be read (%s), and the account a verdict is verified under is the review run's own: without it there is no key to ask about, so the brief is refused rather than built on a guess. See fugaro diagnose %s", oneLineCLI(slug+"/"+task.ShortRun(id)), safetext.FieldErr(err), oneLineCLI(slug+"/"+task.ShortRun(id)))
+		return "", userErr("%s's own task cannot be read (%s), and the account a verdict is verified under is the review run's own: without it there is no key to ask about, so the brief is refused rather than built on a guess. See fugaro diagnose %s", oneLineCLI(slug+"/"+task.ShortRun(id)), safetext.FieldErr(err), oneLineCLI(slug+"/"+task.ShortRun(id)))
 	}
 	// "default" is the sign route's to resolve through the published policy, and
 	// the verify route takes the name as asked: resolve it the same way here.
 	account := reviewAccount(spec)
 	if account == config.DefaultClaudeAccount {
-		if account, err = reviewKeyAccount(ctx, env.lc); err != nil {
-			return nil, remote(err)
+		if account, err = reviewKeyAccount(ctx, lc); err != nil {
+			return "", remote(err)
 		}
 	}
-	return reviewVerifier(ctx, env, account, id, slug)
+	return account, nil
 }
 
 // reviewFixFirst is the one verdict word that asks for a fix round: the

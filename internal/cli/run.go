@@ -243,6 +243,10 @@ type runOptions struct {
 	// any other a launcher adds (R13). A file over MaxReviewSpecBytes is
 	// refused with its size rather than clipped (R4).
 	specFile string
+	// reviewOf is the spec a daemon's review is already settled on, and reviewRead
+	// how the ladder's reads the stored tasks it is made of (launchSpecAsk.Read).
+	reviewOf   *task.ReviewSpec
+	reviewRead func(ctx context.Context, slug, id string) (*task.Spec, error)
 	// ownerRuled is --owner-ruled: the repository owner's answer to the
 	// findings a run on this PR left for them (OD1). A follow-up whose
 	// previous run stopped waiting on owner decisions is refused without it
@@ -512,6 +516,8 @@ type runOptions struct {
 	ciReads map[string]ciRead
 	// ciLeft, when set, is the time those reads have left between them.
 	ciLeft *time.Duration
+	// ciUnread is whether knownFailuresGate could not read the list.
+	ciUnread bool
 }
 
 func newRunCmd() *cobra.Command {
@@ -1330,7 +1336,11 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	// leaves a run the daemon's own adoption still takes over (D2702) instead
 	// of an item whose run never started.
 	if firstRun && o.continues == "" && res.Status == "launched" {
-		registerLaunchItem(ctx, o, spec, cmd.ErrOrStderr())
+		class := orchestrator.Person
+		if agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())) != "" {
+			class = orchestrator.Session
+		}
+		registerLaunchItem(ctx, o, spec, class, cmd.ErrOrStderr())
 	}
 	if o.asJSON {
 		// One document, and the step above went to stderr with it (G2). The
@@ -1358,7 +1368,7 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 // so what a failure costs is the follow-up and not the run, and the daemon's
 // adoption of the runs already in flight is what folds the run in at its next
 // start (D2702).
-func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, warn io.Writer) {
+func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, class orchestrator.Class, warn io.Writer) {
 	if warn == nil {
 		warn = io.Discard
 	}
@@ -1413,7 +1423,8 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 	}
 	item := orchestrator.LaunchItem{
 		RunID: spec.RunID, Title: spec.TitleLine(), Repo: spec.Repo, Brief: spec.Task,
-		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: by,
+		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: by, Class: class,
+		RunsPerTask: publishedRunsPerTask(ctx, t.lc),
 	}
 	next, itemID, err := orchestrator.RegisterLaunch(state, item, now)
 	if err != nil {
@@ -3574,9 +3585,11 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 	// carries a none with the reason instead of no block at all — the review
 	// says so in its artifact, and the person reads why it judged the code
 	// alone.
-	ask := launchSpecAsk{PRs: o.pr, CodeOnly: o.codeOnly, SpecFile: o.specFile}
-	if spec.ReviewSpec, err = resolveLaunchSpec(ctx, env, slug, ask, warn); err != nil {
-		return "", nil, err
+	if spec.ReviewSpec = o.reviewOf; spec.ReviewSpec == nil {
+		ask := launchSpecAsk{PRs: o.pr, CodeOnly: o.codeOnly, SpecFile: o.specFile, Read: o.reviewRead}
+		if spec.ReviewSpec, err = resolveLaunchSpec(ctx, env, slug, ask, warn); err != nil {
+			return "", nil, err
+		}
 	}
 	if total > 0 {
 		spec.Overrides.TotalTimeout = total.String()
@@ -4651,20 +4664,26 @@ func resolveWorkflow(env *cloudEnv, repo, flag string, checkout func() *config.C
 // retrySpec loads the stored task of an existing run for --retry. The
 // slug is where the run is stored, so no provider lookup is needed.
 func retrySpec(ctx context.Context, env *cloudEnv, ref string) (string, *task.Spec, error) {
+	slug, spec, _, err := retrySpecDigest(ctx, env, ref)
+	return slug, spec, err
+}
+
+// retrySpecDigest is retrySpec with the digest of the very bytes it read.
+func retrySpecDigest(ctx context.Context, env *cloudEnv, ref string) (string, *task.Spec, string, error) {
 	slug, runID, err := locateRun(ctx, env, ref)
 	if err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
 	s := runstore.Open(env.bucket.Bucket, slug, runID)
-	spec, err := s.ReadTask(ctx)
+	spec, digest, err := s.ReadTaskDigest(ctx)
 	if errors.Is(err, runstore.ErrNotFound) {
-		return "", nil, userErr("run %s/%s has no task.json", slug, runID)
+		return "", nil, "", userErr("run %s/%s has no task.json", slug, runID)
 	}
 	if err != nil {
-		return "", nil, remote(err)
+		return "", nil, "", remote(err)
 	}
 	if spec.RunID != runID {
-		return "", nil, userErr("run %s/%s holds the task of run %s; it can't be retried", slug, runID, spec.RunID)
+		return "", nil, "", userErr("run %s/%s holds the task of run %s; it can't be retried", slug, runID, spec.RunID)
 	}
 	// An arm is one half of a pair whose other half is a run of its own, and
 	// the pair is judged from both records (A3.0, D571): replaying one arm as
@@ -4672,7 +4691,7 @@ func retrySpec(ctx context.Context, env *cloudEnv, ref string) (string, *task.Sp
 	// sampling rules never chose. Refused, like the report run below, rather
 	// than launched as it stands.
 	if spec.AB != nil {
-		return "", nil, userErr("run %s/%s is an A/B %s, and --retry launches the task of a first launch as it stands: a pair is judged from both arms' records, so an arm is never retried alone — launch a new run", slug, runID, spec.AB.Arm)
+		return "", nil, "", userErr("run %s/%s is an A/B %s, and --retry launches the task of a first launch as it stands: a pair is judged from both arms' records, so an arm is never retried alone — launch a new run", slug, runID, spec.AB.Arm)
 	}
 	// A stored task this old may name no workflow at all, and the reader below
 	// is a reader of the launch's document like any other: the ref is this
@@ -4681,7 +4700,7 @@ func retrySpec(ctx context.Context, env *cloudEnv, ref string) (string, *task.Sp
 	checkout := checkoutOf(ctx, spec.Repo)
 	if spec.Workflow == "" {
 		if spec.Workflow, err = resolveWorkflow(env, spec.Repo, "", checkout); err != nil {
-			return "", nil, err
+			return "", nil, "", err
 		}
 	}
 	// The stored account is a recorded name, which chooses nothing (the routing
@@ -4690,7 +4709,7 @@ func retrySpec(ctx context.Context, env *cloudEnv, ref string) (string, *task.Sp
 	// it resolves is not written back: --retry launches the stored task as it
 	// stands.
 	if _, err := claudeAccountFor(ctx, env, spec.Repo, spec.OAuthToken, "", spec.Ref, checkout(), nameRecorded); err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
 	// A report run is refused, the way a follow-up carrying one is
 	// (refuseFollowUpReportMode): --retry launches the task of a first
@@ -4706,9 +4725,9 @@ func retrySpec(ctx context.Context, env *cloudEnv, ref string) (string, *task.Sp
 	// repository recipe, and the recipe's text, for a report run whose
 	// manifest came out empty.
 	if spec.Recipe != nil && (len(spec.DigestRuns) > 0 || digestRecipe(spec.Recipe)) {
-		return "", nil, userErr("run %s/%s is a report run, and --retry launches the task of its first launch as it stands: its manifest is stale by now, and a repository has one report run at a time, because both would write the same reports — launch a new report run with fugaro run --recipe %s", slug, runID, spec.Recipe.Name)
+		return "", nil, "", userErr("run %s/%s is a report run, and --retry launches the task of its first launch as it stands: its manifest is stale by now, and a repository has one report run at a time, because both would write the same reports — launch a new report run with fugaro run --recipe %s", slug, runID, spec.Recipe.Name)
 	}
-	return slug, spec, nil
+	return slug, spec, digest, nil
 }
 
 // horizonMargin is added to the longest job timeout for the max_parallel
@@ -4845,9 +4864,12 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 		return err
 	}
 	if !started {
-		next := *spec
-		next.CLIVersion = have.CLIVersion
-		if err := s.WriteTask(ctx, &next); err != nil {
+		// A stale claim may still have an execution that has not reported.
+		if err := heldByClaimedLaunch(ctx, env, s, s.RunID()); err != nil {
+			return err
+		}
+		spec.CLIVersion = have.CLIVersion
+		if err := s.WriteTask(ctx, spec); err != nil {
 			return remote(err)
 		}
 		return nil
@@ -5688,6 +5710,15 @@ func personInstructed(ctx context.Context) bool {
 	return marked
 }
 
+// refuseCancelled refuses a run that carries a cancel marker: as cancelledRun,
+// unless the daemon put another run in this one's place.
+func refuseCancelled(ctx context.Context, s *runstore.Store, run string) error {
+	if _, err := s.Replaced(ctx); errors.Is(err, runstore.ErrCancelled) {
+		return cancelledRun(oneLine(run))
+	}
+	return userErr("run %s was cancelled; start a new one", task.ShortRun(oneLine(run)))
+}
+
 // launchRun starts spec's execution, stored under slug, at most once, however many CLIs race
 // on the same run ID (design §4.7, Review Focus 1):
 //
@@ -5759,7 +5790,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if cancelled, err := s.CancelRequested(ctx); err != nil {
 		return res, remote(err)
 	} else if cancelled {
-		return res, userErr("run %s was cancelled; start a new one", task.ShortRun(oneLine(res.Run)))
+		return res, refuseCancelled(ctx, s, res.Run)
 	}
 	// The job this launch runs on (project_job.go): the shared project job of
 	// the profile the workflow selects, or nil for the per-repository job this
@@ -5986,7 +6017,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		releaseClaim(rctx, env, s, holder)
 		rcancel()
-		return res, userErr("run %s was cancelled; start a new one", task.ShortRun(oneLine(res.Run)))
+		return res, refuseCancelled(ctx, s, res.Run)
 	}
 	// The entry the job this launch starts on was DEPLOYED with, read once
 	// for the two facts about that image the launch needs (D1149, D1904): the

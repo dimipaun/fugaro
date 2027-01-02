@@ -90,6 +90,7 @@ var keptProfiles = []keptProfile{
 	{"console/src/shared/schema.ts", profileWireName, []string{`profile: 'label',`}},
 
 	{"internal/backend/gcp/names.go", profileGoName, []string{`"gcp.ProfileJobName:`}},
+	{"docs/design/cloud-batch-launch.md", profileCloudName, []string{"`fugaro-profile-job`"}},
 	{"docs/design/update-in-flight.md", profileGoName, []string{
 		"`internal/cli/update_profile_keys.go`", "`internal/cli/update_profile_keys_test.go`",
 		"`TestUpdateConvergesFrom052Profiles`", "`modules/profilejob`", "`carryKeptProfileJobs`",

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,11 +50,12 @@ type upstreamAnswer struct {
 	err error
 }
 
-// runIDsOf is every run id the state records for one item.
+// runIDsOf is every run id the state records for one item's code: a review or a
+// judge run leaves none to build on.
 func runIDsOf(s State, w WorkItem) []string {
 	var ids []string
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == w.ID {
+		if IntentItem(it.ID) == w.ID && !it.Judges() {
 			ids = append(ids, it.RunID)
 		}
 	}
@@ -65,6 +67,9 @@ func runIDsOf(s State, w WorkItem) []string {
 
 // NeedsPerson reports that a stopped item starts nothing until a person acts.
 func (s State) NeedsPerson(w WorkItem) bool {
+	if s.split(w) {
+		return slices.ContainsFunc(s.piecesOf(w.ID), func(p WorkItem) bool { return p.Phase == PhaseCancelled || s.NeedsPerson(p) })
+	}
 	return w.Phase == PhaseBlocked || w.Phase == PhaseFailed && !attemptLeft(s, w)
 }
 
@@ -75,7 +80,7 @@ func attemptLeft(s State, w WorkItem) bool {
 		return true
 	}
 	a := w.Approved
-	if a == nil || SpecDigest(w) != a.SpecDigest {
+	if a == nil || SpecDigest(w) != a.SpecDigest || runsLeft(s, w) == 0 {
 		return false
 	}
 	under := normalRunsUnder(s, w, *a)
@@ -269,7 +274,7 @@ func supersededPairs(s State, w WorkItem, read map[string]upstreamAnswer) ([]str
 	}
 	pinned := map[string]PublicationInput{}
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) != w.ID || it.isBump() {
+		if IntentItem(it.ID) != w.ID || !it.ownRun() {
 			continue
 		}
 		for _, in := range it.PublicationInputs {
@@ -374,6 +379,13 @@ func (c *cycle) upstream(ctx context.Context) error {
 			delete(c.cross, k)
 		}
 	}
+	delete(c.cross, movesKey)
+	if c.movesOn() {
+		if c.cross == nil {
+			c.cross = crossPhases{}
+		}
+		c.cross[movesKey] = ""
+	}
 	var through time.Time
 	// Read before any record, so a fold in between never makes a miss a fact.
 	c.indexErr = nil
@@ -473,4 +485,36 @@ func upstreamDecisionID(itemID string) string {
 	}
 	sum := sha256.Sum256([]byte(itemID))
 	return fmt.Sprintf("%x", sum[:16]) + upstreamTransition
+}
+
+// upstreamHolds is what holds w's landing, read off the node alone and never
+// off w's own record (R8): its publications_from upstreams not done, and those
+// done while w is not bumped. An upstream the node does not carry is open.
+func upstreamHolds(s State, w WorkItem) (open, unbumped []string) {
+	for _, entry := range w.PublicationsFrom {
+		id, name, _ := strings.Cut(entry, ":")
+		up, ok := s.Item(id)
+		done := ok && up.Phase == PhaseDone
+		if done && w.Bump != nil && w.Bump.Bumped {
+			continue
+		}
+		ref := id
+		if ok {
+			ref = up.Repo
+		}
+		// The upstream's number is what an attempt of w's was launched with.
+		for _, it := range s.Intents {
+			for _, in := range it.PublicationInputs {
+				if IntentItem(it.ID) == w.ID && in.Name == name && in.PR > 0 {
+					ref = in.Repo + "#" + strconv.Itoa(in.PR)
+				}
+			}
+		}
+		if done {
+			unbumped = append(unbumped, ref)
+		} else {
+			open = append(open, ref)
+		}
+	}
+	return open, unbumped
 }

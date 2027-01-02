@@ -84,8 +84,8 @@ func (s *o13Stub) reasons() []string {
 }
 
 // o13Failed is an item whose approval is spent and whose last attempt under it
-// failed: the spec's "task failed, retries exhausted". Its approval is cleared
-// and the marker is what is left of it, which is the state a retry leaves.
+// failed, which the next-move judge decides and this agent is not asked about. Its
+// approval is cleared and the marker is what is left of it, the state a retry leaves.
 func o13Failed(t *testing.T, now time.Time) (orchestrator.WorkItem, orchestrator.Intent) {
 	t.Helper()
 	at := now.Add(-3 * time.Hour)
@@ -135,11 +135,11 @@ func o13Ambiguous(t *testing.T, now time.Time) (orchestrator.WorkItem, orchestra
 }
 
 // TestTickWakesTheAgentOnlyForJudgementCases: the cycle hands the agent exactly
-// the three cases the spec's table names, in the order that table states them,
+// the two cases that are left to it, in the order the spec's table states them,
 // and one case a cycle — and a case it has already judged is never handed over
 // again, however many times the node is read.
 //
-// The two items beside them are the rows that stay code: a run that started and
+// The items beside them are the rows that stay code: a spent approval, a run that started and
 // has not reported is a heartbeat, whatever its age, and a run that reported an
 // outcome its item's phase does have a move for is folded by the cycle itself.
 func TestTickWakesTheAgentOnlyForJudgementCases(t *testing.T) {
@@ -165,20 +165,19 @@ func TestTickWakesTheAgentOnlyForJudgementCases(t *testing.T) {
 	stub := &o13Stub{}
 	h.tick.Decide = stub.seams()
 
-	// One case a cycle, in the table's order: the first cycle hands over the
-	// retries case, and the two behind it wait for the cycles after it.
+	// One case a cycle, in the table's order.
 	rep := h.step()
 	if rep.Decided != 1 || len(stub.cases) != 1 {
 		t.Fatalf("the cycle made %d judgement(s) and reports %d, want one: %+v", len(stub.cases), rep.Decided, stub.reasons())
 	}
-	if got := stub.reasons(); got[0] != "wi-retries retries-exhausted" {
-		t.Fatalf("the cycle judged %v, and the table puts retries exhausted first", got)
+	if got := stub.reasons(); got[0] != "wi-stuck stuck" {
+		t.Fatalf("the cycle judged %v, and the table puts a stuck task first", got)
 	}
 	if got := h.state(); item(t, got, "wi-folded").Phase != orchestrator.PhaseDone {
 		t.Errorf("the finished run left its item at %q, want the fold to have moved it to done", item(t, got, "wi-folded").Phase)
 	}
 
-	want := []string{"wi-retries retries-exhausted", "wi-stuck stuck", "wi-ambiguous ambiguous-result"}
+	want := []string{"wi-stuck stuck", "wi-ambiguous ambiguous-result"}
 	for i, next := range want[1:] {
 		rep = h.step()
 		if rep.Decided != 1 || len(stub.cases) != i+2 {
@@ -189,7 +188,7 @@ func TestTickWakesTheAgentOnlyForJudgementCases(t *testing.T) {
 		}
 	}
 	if got := stub.reasons(); !slices.Equal(got, want) {
-		t.Fatalf("the cycles judged %v, want the table's three cases and nothing else", got)
+		t.Fatalf("the cycles judged %v, want the table's two cases and nothing else", got)
 	}
 	for _, c := range stub.cases {
 		if c.ItemID == "wi-beat" {
@@ -199,11 +198,10 @@ func TestTickWakesTheAgentOnlyForJudgementCases(t *testing.T) {
 
 	// The line each case left is the fence: the next cycle over the same node
 	// finds every case judged and makes no call at all.
-	if len(stub.log) != 3 {
+	if len(stub.log) != 2 {
 		t.Fatalf("the cycles logged %d line(s), want one per judgement: %+v", len(stub.log), stub.log)
 	}
 	for i, want := range []string{
-		"wi-retries:decide-retries-exhausted-1",
 		"wi-stuck:decide-stuck-1",
 		"wi-ambiguous:decide-ambiguous-result-1",
 	} {
@@ -212,7 +210,7 @@ func TestTickWakesTheAgentOnlyForJudgementCases(t *testing.T) {
 		}
 	}
 	rep = h.step()
-	if len(stub.cases) != 3 || rep.Decided != 0 {
+	if len(stub.cases) != 2 || rep.Decided != 0 {
 		t.Errorf("a repeated cycle judged %d case(s) and reports %d, want none: the log is the fence", len(stub.cases), rep.Decided)
 	}
 }

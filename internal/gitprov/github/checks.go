@@ -133,19 +133,35 @@ func (p *Provider) checkRuns(ctx context.Context, number int, sha string) ([]git
 		}
 		var out struct {
 			CheckRuns []struct {
+				ID         int64  `json:"id"`
 				Status     string `json:"status"`
 				Conclusion string `json:"conclusion"`
+				Name       string `json:"name"`
+				Output     struct {
+					Title, Summary, Text string
+				} `json:"output"`
+				App struct {
+					Slug string `json:"slug"`
+				} `json:"app"`
 			} `json:"check_runs"`
 		}
 		next, err := p.api.DoPage(ctx, "GET", path, nil, &out)
 		if err != nil {
 			return nil, fmt.Errorf("reading the checks of pull request #%d at %s: %w", number, sha, err)
 		}
+		if out.CheckRuns == nil {
+			return nil, fmt.Errorf("reading the checks of pull request #%d at %s: the reply carries no check runs", number, sha)
+		}
 		for _, r := range out.CheckRuns {
 			// Conclusion is null while a run has not completed; GitHub's
 			// answer decodes it to "", which ChecksState holds as unknown
 			// rather than as a pass.
-			runs = append(runs, gitprov.CheckRun{Status: r.Status, Conclusion: r.Conclusion})
+			run := gitprov.CheckRun{Status: r.Status, Conclusion: r.Conclusion, Name: r.Name,
+				Output: strings.TrimSpace(strings.Join([]string{r.Output.Title, r.Output.Summary, r.Output.Text}, "\n"))}
+			if r.App.Slug == "github-actions" {
+				run.Job = r.ID
+			}
+			runs = append(runs, run)
 		}
 		if next == "" {
 			return runs, nil
@@ -179,15 +195,22 @@ func (p *Provider) commitStatuses(ctx context.Context, number int, sha string) (
 		}
 		var out struct {
 			Statuses []struct {
-				State string `json:"state"`
+				State       string `json:"state"`
+				Context     string `json:"context"`
+				Description string `json:"description"`
 			} `json:"statuses"`
 		}
 		next, err := p.api.DoPage(ctx, "GET", path, nil, &out)
 		if err != nil {
 			return nil, fmt.Errorf("reading the commit statuses of pull request #%d at %s: %w", number, sha, err)
 		}
+		if out.Statuses == nil {
+			return nil, fmt.Errorf("reading the commit statuses of pull request #%d at %s: the reply carries no statuses", number, sha)
+		}
 		for _, s := range out.Statuses {
-			runs = append(runs, statusRun(s.State))
+			r := statusRun(s.State)
+			r.Name, r.Output = s.Context, s.Description
+			runs = append(runs, r)
 		}
 		if next == "" {
 			return runs, nil

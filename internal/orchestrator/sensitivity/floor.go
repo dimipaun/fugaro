@@ -15,7 +15,7 @@ import "slices"
 // of the seven categories and a doublestar glob in rigor.Area's shape (D1500,
 // §6).
 //
-// Forty of the 43 rows cover a path a mechanism on this tree already names: the
+// Forty of the 50 rows cover a path a mechanism on this tree already names: the
 // routing rule's fixture (32 paths across 15 categories), the classifier's
 // eleven sensitiveExceptions — the eight `artifacts` rows plus pending-workflows,
 // release-streams and published-security-policy — the three path-scoped
@@ -27,7 +27,8 @@ import "slices"
 // merge that decides what a run may do) and internal/gateway/** — a widening,
 // where the credentials rule's own scope is the narrower
 // internal/gateway/gitforward*.go and the review brief says "the gateway" with
-// no path at all.
+// no path at all. Seven came with landing (D4980): the code that decides what
+// lands with nobody looking, and bitbucket-pipelines.yml.
 //
 // TestFloorIsAtLeastWhatTheRoutingRuleNames is what holds the table above the
 // two machine-readable statements of the rule, in both halves: every path of the
@@ -60,6 +61,12 @@ var floor = []Pattern{
 	{Name: "init-flow", Match: "internal/initflow/**", Category: Guards},
 	{Name: "classifier", Match: "internal/orchestrator/**", Category: Guards},
 	{Name: "console-main", Match: "console/src/main/**", Category: Guards},
+	{Name: "git-host-adapters", Match: "internal/gitprov/**", Category: Guards},
+	{Name: "published-project-policy", Match: "internal/projectpolicy/**", Category: Guards},
+	{Name: "identity-wire-formats", Match: "internal/identitywire/**", Category: Guards},
+	{Name: "orchestrator-commands", Match: "internal/cli/orchestrator*.go", Category: Guards},
+	{Name: "review-artifact", Match: "internal/runner/reviewartifact.go", Category: Guards},
+	{Name: "merge-judge", Match: "internal/runner/merge*.go", Category: Guards},
 
 	{Name: "terraform", Match: "deploy/terraform/**", Category: Targets},
 	{Name: "infra-runner", Match: "internal/infra/**", Category: Targets},
@@ -80,6 +87,7 @@ var floor = []Pattern{
 	{Name: "review-brief", Match: ".fugaro/**", Category: Prompts},
 
 	{Name: "ci-workflows", Match: ".github/**", Category: CI},
+	{Name: "bitbucket-pipelines-file", Match: "bitbucket-pipelines.yml", Category: CI},
 	{Name: "pending-workflows", Match: "docs/pending-workflows/**", Category: CI},
 	{Name: "release-streams", Match: "docs/release-streams.yaml", Category: CI},
 	{Name: "release-script", Match: "scripts/release.sh", Category: CI},

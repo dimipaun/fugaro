@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -47,6 +48,8 @@ const (
 	WaitRunning  = "running"
 	WaitReview   = "review"
 	WaitUpstream = "upstream" // approved, and its upstream cannot be looked up
+	WaitLanding  = "landing"  // in review, and its landing is under way or with a person
+	WaitJudge    = "judge"    // stopped, and the judge of its next move is still to answer, or a person is
 )
 
 // Sweep is what the sweep keeps between cycles and across a restart. A daemon
@@ -147,6 +150,10 @@ func overdueID(agentID string, w WorkItem, state string) string {
 	return overduePrefix + state + "-" + hex.EncodeToString(sum[:6])
 }
 
+// WaitKey is the key of w's wait in the node of agentID. Two nodes may hold one
+// item id.
+func WaitKey(agentID string, w WorkItem, state string) string { return overdueID(agentID, w, state) }
+
 // questionID is the wait's own: a new wait asks again, and an answer about a run
 // that still goes is not one about a run nothing can read.
 func (x wait) questionID() string {
@@ -159,14 +166,14 @@ func (x wait) questionID() string {
 
 // overdueShape is questionID's: an item may itself be named overdue-something,
 // and the questions other steps ask about it are not the sweep's.
-var overdueShape = regexp.MustCompile(`^overdue-(ready|starting|running|upstream)-[0-9a-f]{12}-[0-9a-z]+(-lost)?$`)
+var overdueShape = regexp.MustCompile(`^overdue-(ready|starting|running|review|upstream|landing|judge)-[0-9a-f]{12}-[0-9a-z]+(-lost)?$`)
 
 // OverdueQuestion reports whether id is a question the sweep asked.
 func OverdueQuestion(id string) bool { return overdueShape.MatchString(id) }
 
 // asksAbout reports whether the sweep's question id is about w.
 func asksAbout(id, agentID string, w WorkItem) bool {
-	return OverdueQuestion(id) && slices.ContainsFunc([]string{WaitReady, WaitStarting, WaitRunning},
+	return OverdueQuestion(id) && slices.ContainsFunc([]string{WaitReady, WaitStarting, WaitRunning, WaitReview, WaitLanding, WaitJudge},
 		func(state string) bool { return strings.HasPrefix(id, overdueID(agentID, w, state)+"-") })
 }
 
@@ -238,7 +245,8 @@ func (b *Breakers) open(deps ...Dependency) Dependency {
 
 // refusedReissue counts a re-issue refused with err, and ends the attempt at the
 // third once it is past its deadline, time on hold left out. An outage, a cap
-// and a claim count for nothing. It reports whether the attempt ended.
+// and a claim count for nothing. A run that was cancelled can never start, so its
+// first refusal ends it. It reports whether the attempt ended.
 func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, error) {
 	it, open := openIntentOf(c.state, a.ItemID)
 	w, _ := c.state.Item(a.ItemID)
@@ -247,7 +255,8 @@ func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, 
 		return false, nil
 	}
 	n := c.tick.sweep.refuse(w.ID, it.RunID)
-	if n < maxRefusedReissues || c.now.Sub(waitedSince(c.tick.ClearSince, it.At, w.Repo)) < c.tick.Deadlines.ReadyDeadline() {
+	if !errors.Is(err, runstore.ErrCancelled) &&
+		(n < maxRefusedReissues || c.now.Sub(waitedSince(c.tick.ClearSince, it.At, w.Repo)) < c.tick.Deadlines.ReadyDeadline()) {
 		return false, nil
 	}
 	never, stopped := c.neverStarts(ctx, w, it.RunID)
@@ -255,24 +264,38 @@ func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, 
 	if !never {
 		return false, nil
 	}
-	return c.giveUp(ctx, w, &it, fmt.Sprintf("the run never started: %d re-issues were refused: %s", n, cause))
+	refused := "its re-issue was refused"
+	if n > 1 {
+		refused = fmt.Sprintf("%d re-issues were refused", n)
+	}
+	return c.giveUp(ctx, w, &it, OutcomeAbandoned, fmt.Sprintf("the run never started: %s: %s", refused, cause))
 }
 
 // neverStarted reports whether no run of runID has started. One may have since
 // this cycle read it, or have no launch record; an answer that cannot be had is no.
-func (c *cycle) neverStarted(ctx context.Context, itemID, runID string) bool {
+func (c *cycle) neverStarted(ctx context.Context, w WorkItem, runID string) bool {
+	return c.mayHaveStarted(ctx, w, runID) == nil
+}
+
+// mayHaveStarted is why neverStarted says no.
+func (c *cycle) mayHaveStarted(ctx context.Context, w WorkItem, runID string) error {
 	reports, err := c.tick.Runs.Runs(ctx, []string{runID})
-	if err != nil || slices.ContainsFunc(reports, func(r RunReport) bool { return r.Started || !r.Deadline.IsZero() }) {
-		return false
+	switch {
+	case err != nil:
+		return fmt.Errorf("its run could not be read: %w", err)
+	case slices.ContainsFunc(reports, func(r RunReport) bool { return r.Started || !r.Deadline.IsZero() }):
+		return errors.New("its run started meanwhile")
+	case c.mayBeGoing(ctx, w.ID, runID):
+		return c.why[sweepKey(c.state.AgentID, w)]
 	}
-	return !c.mayBeGoing(ctx, itemID, runID)
+	return nil
 }
 
 // neverStarts is neverStarted for an attempt about to be closed: the run is also
 // kept from starting later (Tick.Fence), which stopped is about. It notes what
 // stands in the way.
 func (c *cycle) neverStarts(ctx context.Context, w WorkItem, runID string) (never, stopped bool) {
-	if !c.neverStarted(ctx, w.ID, runID) {
+	if !c.neverStarted(ctx, w, runID) {
 		return false, false
 	}
 	if c.tick.Fence == nil {
@@ -311,15 +334,25 @@ func (c *cycle) mayBeGoing(ctx context.Context, itemID, runID string) bool {
 	return true
 }
 
-// giveUp ends the bound node's attempt as abandoned and its item as failed. The
-// outcome is not `failed`, which a standing approval would retry with a paid run.
-func (c *cycle) giveUp(ctx context.Context, w WorkItem, it *Intent, note string) (bool, error) {
+// giveUp ends the bound node's attempt as outcome and its item as failed. The
+// outcome is never `failed`, which a standing approval would retry with a paid
+// run, and never `abandoned` for a run that started: what it pushed still counts.
+// An attempt beside the item's work ends alone.
+func (c *cycle) giveUp(ctx context.Context, w WorkItem, it *Intent, outcome Outcome, note string) (bool, error) {
 	op := WorkItemOp{ID: w.ID, Note: &note}
 	if it != nil {
-		outcome := OutcomeAbandoned
 		op.Intent = &IntentOp{ID: it.ID, Outcome: &outcome}
 	}
-	if failed := PhaseFailed; w.Phase.CanMoveTo(failed) {
+	what, run := w.ID+" failed", w.RunID
+	if it != nil && it.besides() {
+		// Its end is not the item's: the item keeps its phase and its note.
+		what, run, op.Note = fmt.Sprintf("the %s run of %s ended", it.Kind, w.ID), it.RunID, nil
+		op.Phase = rebaseBack(c.state, w, *it, outcome)
+		if it.Kind == IntentReview && w.Phase == PhaseReview {
+			why := reviewNote(*it, note)
+			op.Note = &why
+		}
+	} else if failed := PhaseFailed; w.Phase.CanMoveTo(failed) {
 		op.Phase = &failed
 	}
 	next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{{Op: OpWorkItemUpsert, WorkItem: &op}}}, Actor{Class: Daemon, Now: c.now})
@@ -330,7 +363,7 @@ func (c *cycle) giveUp(ctx context.Context, w WorkItem, it *Intent, note string)
 		return false, err
 	}
 	c.rep.Swept++
-	c.say(ctx, Notification{Kind: NotifyRunFinished, Subject: w.RunID, Text: fmt.Sprintf("%s failed: %s", w.ID, note)})
+	c.say(ctx, Notification{Kind: NotifyRunFinished, Subject: run, Text: what + ": " + note})
 	return true, nil
 }
 
@@ -382,8 +415,9 @@ func (c *cycle) sweep(ctx context.Context) error {
 			}
 			// An item the cycle did not reach is judged only by what is known of
 			// it anyway: its run, or why it was not started.
-			if started := hasOpen && c.reports[it.RunID].Started; !c.fresh || !c.carried[i] && !started && c.why[sweepKey(c.state.AgentID, w)] == nil {
-				for _, state := range []string{WaitReady, WaitStarting, WaitRunning, WaitReview, WaitUpstream} {
+			if started := hasOpen && c.reports[it.RunID].Started; !c.fresh || was[overdueID(c.state.AgentID, w, WaitJudge)].Item != "" && c.judgeStands(w) ||
+				!c.carried[i] && !started && c.why[sweepKey(c.state.AgentID, w)] == nil {
+				for _, state := range []string{WaitReady, WaitStarting, WaitRunning, WaitReview, WaitUpstream, WaitLanding, WaitJudge} {
 					key := overdueID(c.state.AgentID, w, state)
 					live[key] = true
 					if e, ok := was[key]; ok && e.Item == w.ID {
@@ -397,6 +431,9 @@ func (c *cycle) sweep(ctx context.Context) error {
 				continue
 			}
 			x.Key, x.Item, x.Run = overdueID(c.state.AgentID, w, x.State), w.ID, w.RunID
+			if hasOpen && it.besides() {
+				x.Run = it.RunID
+			}
 			x.clock(was, c.now)
 			if x.asks && c.now.Sub(x.Since) >= max(heldLaunchLimit, x.deadline) {
 				x.HeldBy = ""
@@ -422,7 +459,7 @@ func (c *cycle) sweep(ctx context.Context) error {
 				if hasOpen {
 					attempt = &it
 				}
-				if _, err := c.giveUp(ctx, w, attempt, "a person closed the run: "+x.Reason); err != nil {
+				if _, err := c.giveUp(ctx, w, attempt, OutcomeCancelled, "a person closed the run: "+x.Reason); err != nil {
 					return c.settled(err)
 				}
 				c.settle()
@@ -481,14 +518,16 @@ func (x *wait) clock(was map[string]WaitingItem, now time.Time) {
 func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 	d := c.tick.Deadlines
 	x := wait{base: c.now}
-	// An item whose upstreams are still open waits on them.
-	if c.waiting[claimKey(c.state.AgentID, w)] {
-		return x, false
-	}
 	id := safetext.Field(w.ID)
 	it, open := openIntentOf(c.state, w.ID)
 	why := c.why[sweepKey(c.state.AgentID, w)]
 	switch {
+	case open && it.Kind == IntentLand && c.tick.Caps.notMine(w) != "":
+		return x, false
+	case !open && c.judgeHas(w):
+		return c.judgeWait(w, was), true
+	case open && it.Kind == IntentLand, !open && c.landsItself(w) && (w.Landing != nil || !bumpOwed(w)):
+		return c.landWait(w, was), true
 	case open && it.isBump():
 		return x, false
 	case open:
@@ -522,7 +561,7 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 		x.ask = fmt.Sprintf("%s reads running, and no attempt of it is open. Answer to mark it failed.", id)
 		return x, true
 	case w.Phase == PhaseReview:
-		if len(w.PublicationsFrom) > 0 && (w.Bump == nil || !w.Bump.Done) {
+		if bumpOwed(w) {
 			return x, false
 		}
 		x.State, x.deadline = WaitReview, d.ReviewDeadline()
@@ -549,7 +588,14 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 		return x, true
 	}
 	if !c.ready(w) {
-		return x, false
+		if !c.spentUncounted(w) {
+			return x, false
+		}
+		x.State, x.Reason, x.HeldBy = WaitJudge, "its approval is used up", "a new approval"
+		if c.state.SchemaVersion < 10 {
+			x.HeldBy = "fugaro update, then a new approval"
+		}
+		return x, true
 	}
 	x.State, x.deadline = WaitReady, d.ReadyDeadline()
 	c.stopped(&x, w, why)
@@ -560,6 +606,18 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 	return x, true
 }
 
+// bumpOwed reports whether a release bump, on its own timetable, is still due.
+func bumpOwed(w WorkItem) bool {
+	return len(w.PublicationsFrom) > 0 && (w.Bump == nil || !w.Bump.Done)
+}
+
+// spentUncounted reports whether the item failed under an approval that stored no
+// run limit and is used up, which no step of this release goes on from.
+func (c *cycle) spentUncounted(w WorkItem) bool {
+	return w.Phase == PhaseFailed && w.RunID != "" && w.Approved == nil && w.SpentApprovalAt != nil && !counted(w) &&
+		!c.state.Holds(w.ID) && !stalledAsked(c.state, w) && c.tick.Caps.notMine(w) == "" && !c.ladderGoing(ladderRun(w))
+}
+
 // ready reports whether only the daemon, or a person's hold, keeps the bound
 // node's item from starting.
 func (c *cycle) ready(w WorkItem) bool {
@@ -567,6 +625,7 @@ func (c *cycle) ready(w WorkItem) bool {
 	if s.Holds(w.ID) {
 		s = s.Clone()
 		delete(s.Facts, HoldFactKey(w.ID))
+		delete(s.Facts, HoldFactKey(w.SplitFrom))
 	}
 	_, ok := nextAttempt(s, c.nodeCross[c.at], w)
 	return ok
@@ -618,6 +677,10 @@ func (c *cycle) runs(w WorkItem, it Intent, r RunReport) (wait, bool) {
 	over := !c.now.Before(end.Add(c.tick.Deadlines.RunningDeadline(0)))
 	x.base, x.fixed = end, true
 	id := safetext.Field(w.ID)
+	closes := "mark the item failed"
+	if it.besides() {
+		closes = "close that run"
+	}
 	switch {
 	case !over && r.Pause != nil:
 		x.base = it.At
@@ -629,11 +692,11 @@ func (c *cycle) runs(w WorkItem, it Intent, r RunReport) (wait, bool) {
 		x.HeldBy = "launches are switched off"
 	case r.Pause != nil:
 		x.Reason = "it paused, and its resume has not finished"
-		x.ask = fmt.Sprintf("Run %s of %s paused, and its resume has not finished. Look at the run; answer to mark the item failed.", it.RunID, id)
+		x.ask = fmt.Sprintf("Run %s of %s paused, and its resume has not finished. Look at the run; answer to %s.", it.RunID, id, closes)
 		x.lost = true
 	case r.ExecutionErr != nil:
 		x.HeldBy, x.Reason = c.heldBy(w.Repo, r.ExecutionErr), brief(r.ExecutionErr.Error())
-		x.ask = fmt.Sprintf("Run %s of %s is past its deadline and cannot be read: %s. Stop it, then answer to mark the item failed.", it.RunID, id, x.Reason)
+		x.ask = fmt.Sprintf("Run %s of %s is past its deadline and cannot be read: %s. Stop it, then answer to %s.", it.RunID, id, x.Reason, closes)
 		x.lost = true
 	default:
 		x.Reason = "it still runs past its own limit"

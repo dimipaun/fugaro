@@ -131,7 +131,7 @@ func (r *run) readReviewSpec(ctx context.Context) {
 		r.reviewSpec = &task.ReviewSpec{
 			Source:   task.ReviewSpecRun,
 			Run:      r.spec.RunID,
-			Text:     r.spec.Task,
+			Text:     r.spec.PersonText(),
 			PlanTask: r.spec.PlanTask,
 		}
 		return
@@ -161,21 +161,10 @@ func (r *run) readReviewSpec(ctx context.Context) {
 	r.reviewSpec = &task.ReviewSpec{
 		Source:   task.ReviewSpecRun,
 		Run:      id,
-		Text:     root.Task,
-		Followup: r.followupText(),
+		Text:     root.PersonText(),
+		Followup: r.spec.PersonText(),
 		PlanTask: root.PlanTask,
 	}
-}
-
-// followupText is the follow-up's own text, quoted beside the root task. On a
-// follow-up launched from a review's findings the task text is those findings
-// with the person's words after them, and only those words are a brief (R2,
-// F25, F30); every other follow-up's text is what the person asked for.
-func (r *run) followupText() string {
-	if r.spec.FromFindings {
-		return r.spec.OwnText
-	}
-	return r.spec.Task
 }
 
 // resolveReviewSpec is what this run's reviews are checked against right now,

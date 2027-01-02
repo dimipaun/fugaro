@@ -37,7 +37,7 @@ func FoldPhase(o Outcome, leftPR bool) (Phase, bool) { return foldPhase(o, leftP
 
 // FoldOps is the ops a tick's fold of these reports applies.
 func FoldOps(s State, reports []RunReport, now time.Time) ([]Op, error) {
-	ops, _, _, err := foldOps(s, reports, now)
+	ops, _, _, err := foldOps(s, reports, now, func(WorkItem) bool { return false })
 	return ops, err
 }
 

@@ -11,6 +11,8 @@
     --muted: #9fb2c4;
   }
 }
+/* A `display` of our own would otherwise show a hidden button. */
+[hidden] { display: none !important; }
 body {
   margin: 0;
   background: var(--ground);
@@ -55,6 +57,7 @@ button { margin: 1.25rem 0.75rem 0 0; border: 0; font: inherit; cursor: pointer;
 .danger { background: #b3261e; color: #ffffff; }
 .quiet { padding: 0.875rem 0; background: none; color: var(--text); text-decoration: underline; }
 input:focus-visible, .quiet:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+#question:focus { outline: none; }
 [role="status"] { min-height: 1.55em; font-weight: 600; }
 .computer { display: none; }
 @media (hover: hover) and (pointer: fine) {

@@ -17,6 +17,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -138,8 +139,8 @@ type RunViewReader interface {
 //
 // leftPR is D2705's whole distinction: a succeeded run that left a pull
 // request leaves the item in `review`, where it waits for that pull request to
-// merge, and one that left none is `done` at once — there is nothing to wait
-// for, and an item held in `review` for a merge that will never come would
+// merge, and one that left none is `done` at once (foldOps asks a person first
+// where other work waits for it) — there is nothing to wait for, and an item held in `review` for a merge that will never come would
 // hold everything that depends on it for ever. What leaves `review` is the
 // merge read, the only reader that can say a pull request merged or closed.
 func foldPhase(o Outcome, leftPR bool) (Phase, bool) {
@@ -201,7 +202,8 @@ func noticeForRun(runID, title string, r RunReport, outcome Outcome) Notificatio
 func openRunIDs(s State) []string {
 	var ids []string
 	for _, it := range s.Intents {
-		if it.Outcome == "" {
+		// A landing starts no run.
+		if it.Outcome == "" && it.Kind != IntentLand {
 			ids = append(ids, it.RunID)
 		}
 	}
@@ -241,9 +243,15 @@ func viewOf(reports []RunReport) RunView {
 // by somebody else while the run was going, and the outcome is still the thing
 // to record, because it is what stops the attempt from being re-issued.
 //
-// A bump's end is foldBump's: its item waits in review throughout. folded
+// A bump's end is foldBump's: its item waits in review throughout. What goes
+// beside the item's work (besides) records its outcome and no more. folded
 // counts the attempts, which a draft bump's question makes fewer than the ops.
-func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int, notes []Notification, err error) {
+//
+// A run that succeeded and names no pull request found nothing to do, or hides
+// what it did, and one that was cancelled did not finish: the record is its own
+// word (F12). So where waited says that other work waits for the item, a person
+// looks first.
+func foldOps(s State, reports []RunReport, now time.Time, waited func(WorkItem) bool) (ops []Op, folded int, notes []Notification, err error) {
 	byRun := make(map[string]RunReport, len(reports))
 	for _, r := range reports {
 		byRun[r.RunID] = r
@@ -272,10 +280,30 @@ func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int,
 		outcome := r.Outcome
 		op := WorkItemOp{ID: w.ID, Intent: &IntentOp{ID: it.ID, Outcome: &outcome}}
 		var question *DecisionOp
+		var told []Notification
 		switch {
+		case it.besides():
+			op.Phase = rebaseBack(s, w, it, outcome)
+			if it.Kind == IntentReview && w.Phase == PhaseReview && r.Halt.Reason != "" {
+				note := reviewNote(it, safetext.OneLine(r.Halt.Reason))
+				op.Note = &note
+			}
 		case !it.isBump():
-			if !w.Phase.Done() && w.Phase.CanMoveTo(phase) {
-				op.Phase = &phase
+			if w.Phase.Done() || !w.Phase.CanMoveTo(phase) {
+				break
+			}
+			if op.Phase = &phase; phase.Done() && waited(w) {
+				if !w.Phase.CanMoveTo(PhaseBlocked) {
+					// A failed item holds its dependents as it is.
+					op.Phase = nil
+					break
+				}
+				blocked, off, note := PhaseBlocked, true, noPRNote
+				if phase == PhaseCancelled {
+					note = cancelledNote
+				}
+				op.Phase, op.Note, op.ClearApproval = &blocked, &note, &off
+				told = append(told, Notification{Kind: NotifyDecisionNeeded, Subject: it.RunID, Text: w.ID + ": " + note})
 			}
 		case w.Phase == PhaseReview:
 			// An item whose pull request merged or closed meanwhile is past this.
@@ -296,7 +324,7 @@ func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int,
 		}
 		ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &op})
 		folded++
-		notes = append(notes, noticeForRun(it.RunID, w.Title, r, outcome))
+		notes = append(append(notes, noticeForRun(it.RunID, w.Title, r, outcome)), told...)
 		if question != nil {
 			asked = true
 			ops = append(ops, Op{Op: OpDecisionAdd, Decision: question})
@@ -312,6 +340,38 @@ func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int,
 		}
 	}
 	return ops, folded, notes, nil
+}
+
+// A cancelled item holds nothing that only depends on it (dependenciesMet).
+const (
+	noPRNote      = "its run names no pull request: cancel it to go on, or approve it again"
+	cancelledNote = "its run was cancelled: cancel the item to go on, or approve it again"
+)
+
+// waitedOn reports whether an unfinished item of this orchestrator depends on w,
+// of the node the cycle has bound, or on the task w is a piece of.
+//
+// shortcut: another orchestrator's reference is not seen; read them when a
+// project links two.
+func (c *cycle) waitedOn(w WorkItem) bool {
+	if parent, ok := c.state.Item(w.SplitFrom); ok && w.SplitFrom != "" && c.waitedOn(parent) {
+		return true
+	}
+	for i, s := range c.states() {
+		for _, x := range s.WorkItems {
+			if x.Phase.Done() {
+				continue
+			}
+			for _, dep := range slices.Concat(x.DependsOn, x.Upstreams()) {
+				ref, cross, err := depRef(dep)
+				if err == nil && cross && (ref.Orchestrator == c.agentID() || ref.Orchestrator == projectOf(c.agentID())) && namesItself(ref.Item, w) ||
+					err == nil && !cross && i == c.at && dep == w.ID {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // bumpRetry and maxBumpTries are D4944's.
@@ -361,7 +421,7 @@ func foldBump(op *WorkItemOp, w WorkItem, it Intent, r RunReport, now time.Time)
 		question := fmt.Sprintf("The bump of %s left pull request %d a draft. Fix it, then: fugaro run --pr %d --repo %s%s", w.ID, it.PR, it.PR, w.Repo, flags)
 		note := "the bump left the pull request a draft"
 		op.Note, op.ClearApproval = &note, &clearApproval
-		// The stalled step's id, so it asks no second question of this stop.
+		// The name every stop on a pull request asks under, so this one is asked once.
 		return &DecisionOp{ID: stalledQuestionID(w.ID), Question: question, WaitingOn: OnPerson}
 	case OutcomeRefused:
 		block(fmt.Sprintf("the bump run %s was halted (%s)", it.RunID, r.Halt.Reason))
@@ -370,3 +430,29 @@ func foldBump(op *WorkItemOp, w WorkItem, it Intent, r RunReport, now time.Time)
 	}
 	return nil
 }
+
+// stalledAsked reports whether the question about w's draft already stands: under
+// the item's own id, or under an attempt's where a later bump left another.
+func stalledAsked(s State, w WorkItem) bool {
+	_, asked := s.Decision(stalledQuestionID(w.ID))
+	for n := 1; !asked && n <= w.Attempts; n++ {
+		_, asked = s.Decision(stalledQuestionID(w.ID + "-" + strconv.Itoa(n)))
+	}
+	return asked
+}
+
+// stalledOpen reports whether the stop still waits for its answer. An answer, or
+// an approval after it, lets the next-move step go on.
+func stalledOpen(s State, w WorkItem) bool {
+	at, _ := ladderCoveredAt(w)
+	return slices.ContainsFunc(s.Decisions, func(d Decision) bool {
+		return !d.Resolved() && !at.After(d.At) && (d.ID == stalledQuestionID(w.ID) ||
+			slices.ContainsFunc(s.Intents, func(it Intent) bool {
+				return IntentItem(it.ID) == w.ID && d.ID == stalledQuestionID(w.ID+"-"+strconv.Itoa(IntentAttempt(it.ID)))
+			}))
+	})
+}
+
+// stalledQuestionID is the name of the question a bump's draft asks, and of the
+// one a stopped pull request asked in an earlier release.
+func stalledQuestionID(itemID string) string { return mergeName(itemID, "-stalled") }

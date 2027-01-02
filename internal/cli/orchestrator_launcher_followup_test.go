@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -65,11 +66,11 @@ func wantFollowUpFenced(t *testing.T, want string, change func(*orchestrator.Spe
 	ts.RunID, ts.Repo = fuID, spec.Repo
 	chain := &prChain{Branch: "fugaro/" + rootID, Ref: "main"}
 	chain.Previous.RunID = rootID
-	if err := residentRunIsTheItems(spec, "acme-app", ts, chain); err != nil {
+	if err := residentRunIsTheItems(spec, "acme-app", ts, "", chain); err != nil {
 		t.Fatal(err)
 	}
 	change(&spec, ts)
-	if err := residentRunIsTheItems(spec, "acme-app", ts, chain); err == nil || !strings.Contains(err.Error(), want) {
+	if err := residentRunIsTheItems(spec, "acme-app", ts, "", chain); err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err = %v, want %q", err, want)
 	}
 }
@@ -94,6 +95,22 @@ func TestResidentFenceRefusesFollowUpWithoutIntent(t *testing.T) {
 	})
 }
 
+// A follow-up carries the critical level of its chain, and no other.
+func TestResidentFenceComparesTheRigor(t *testing.T) {
+	wantFollowUpFenced(t, "a requested rigor mode", func(_ *orchestrator.Spec, ts *task.Spec) { ts.Rigor = rigor.Critical })
+	spec, ts := boundFollowUp()
+	ts.RunID, ts.Repo, ts.Rigor = fuID, spec.Repo, rigor.Critical
+	chain := &prChain{Branch: "fugaro/" + rootID, Ref: "main", Rigor: rigor.Critical}
+	chain.Previous.RunID = rootID
+	if err := residentRunIsTheItems(spec, "acme-app", ts, "", chain); err != nil {
+		t.Error(err)
+	}
+	ts.Rigor = rigor.POC
+	if err := residentRunIsTheItems(spec, "acme-app", ts, "", chain); err == nil {
+		t.Error("a lower level than the chain's passes")
+	}
+}
+
 func TestResidentFenceComparesReleaseBump(t *testing.T) {
 	bumped := func(spec *orchestrator.Spec, ts *task.Spec) {
 		spec.ReleaseBump = []orchestrator.ReleaseBump{{Name: "sdk"}}
@@ -104,7 +121,7 @@ func TestResidentFenceComparesReleaseBump(t *testing.T) {
 	bumped(&spec, ts)
 	chain := &prChain{Branch: "fugaro/" + rootID, Ref: "main"}
 	chain.Previous.RunID = rootID
-	if err := residentRunIsTheItems(spec, "acme-app", ts, chain); err != nil {
+	if err := residentRunIsTheItems(spec, "acme-app", ts, "", chain); err != nil {
 		t.Fatal(err)
 	}
 	for _, names := range [][]task.ReleaseBump{nil, {{Name: "other"}}} {

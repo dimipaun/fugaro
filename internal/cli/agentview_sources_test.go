@@ -195,7 +195,6 @@ var loaderReadAllow = map[string]string{
 	"models_add.go:runModelsAdd":                          "validates bytes it is about to write, or just wrote; steers nothing",
 	"models_write.go:modelsReparseLocal":                  "validates bytes it is about to write, or just wrote; steers nothing",
 	"orchestrator_all.go:cycle":                           "applies launches, which an agent may make anyway; not a converge",
-	"orchestrator_ladder_merge.go:freshLocal":             "re-reads the file each cycle for the ladder's switch and merge rules, so turning it off stops a running daemon; not a converge",
 	"project.go:recordCheckout":                           "reads personal or record keys only, or feeds no converge",
 	"project.go:selectWith":                               "door selection under selectProject and loadRepoConfig: not a converge; policy merge only tightens",
 	"project_enroll_converge.go:reposEnrolmentApply":      "reads back its own write; reposEnrolmentRunStages calls setProject before any stage",

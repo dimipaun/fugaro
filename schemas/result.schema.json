@@ -870,6 +870,43 @@
         "unreadable": { "type": "boolean", "description": "Whether the judge answered nothing this build could read (runstore.MergeJudge.Unreadable). Set, the verdict beside it is `blocked` by D2044's rule that an answer nobody can read is a veto, and the record says which of the two it was: a judge that said blocked, or a judge that said nothing usable." }
       }
     },
+    "next_move": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What a judge run asked for a task's next move answered (docs/orchestrator-reliability/next-move.md). Redacted by the runner. Absent for every other run, and for a judge run whose stage did not finish or whose answer was not signed. The daemon acts on the signed answer, never on this block. Additive, so `version` stays 1.",
+      "properties": {
+        "answer": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The accepted answer, in the shape of schemas/next-move.schema.json. Absent where it was refused.",
+          "required": ["version", "move", "reason"],
+          "properties": {
+            "version": { "const": 1 },
+            "move": { "enum": ["land", "rework", "restart", "split", "ask_person"] },
+            "engine": { "enum": ["same", "higher"] },
+            "reason": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "blocking_issues": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+            "follow_ups": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+            "pieces": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["title", "brief"],
+                "properties": {
+                  "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "brief": { "type": "string", "minLength": 1, "maxLength": 2000 }
+                }
+              }
+            }
+          }
+        },
+        "model": { "type": "string", "minLength": 1, "description": "The model the judge ran on. Absent when the run could not name one." },
+        "unreadable": { "type": "boolean", "description": "The answer was refused, and the run failed: there is no move." }
+      }
+    },
     "owner_decisions": {
       "type": "object",
       "additionalProperties": false,

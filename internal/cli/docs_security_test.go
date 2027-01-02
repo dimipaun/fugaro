@@ -141,7 +141,8 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 	// file in this tree sets or passes it, and there is nothing to check it
 	// against.
 	for _, v := range regexp.MustCompile("`([A-Z][A-Z0-9_]{2,})`").FindAllStringSubmatch(s, -1) {
-		if v[1] == "PIP_INDEX_URL" {
+		// CODEOWNERS is a file's name, not a variable's.
+		if v[1] == "PIP_INDEX_URL" || v[1] == "CODEOWNERS" {
 			continue
 		}
 		// B5.4: a name the credentials service reads and no module renders yet

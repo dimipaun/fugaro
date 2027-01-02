@@ -1838,6 +1838,14 @@ func upstreamURL(req gitproxy.Request) (string, error) {
 		return base, nil
 	case gitproxy.CallCommitRead:
 		return base + "/commit/" + escapeSeg(req.Rev), nil
+	case gitproxy.CallCommitStatuses:
+		return queryURL(base+"/commit/"+escapeSeg(req.Rev)+"/statuses", req.Query), nil
+	case gitproxy.CallCommitList:
+		return queryURL(base+"/commits/"+escapeSeg(req.Rev), req.Query), nil
+	case gitproxy.CallDiffstat:
+		return queryURL(base+"/diffstat/"+escapeSeg(req.Rev), req.Query), nil
+	case gitproxy.CallFileConflicts:
+		return queryURL(base+"/file-conflicts/"+escapeSeg(req.Rev), req.Query), nil
 	case gitproxy.CallPRList:
 		return queryURL(base+"/pullrequests", req.Query), nil
 	case gitproxy.CallPRRead:

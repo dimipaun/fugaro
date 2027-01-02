@@ -446,6 +446,7 @@ func TestMergeReadFinishesACappedNodesReviewItemsAndTheNextCycleCompactsIt(t *te
 	}
 	tick.Merge = orchestrator.MergeWaitSeams{Reader: reads, Log: &mergeLines{}}
 	tick.Runs.(*tickReader).reports = reports
+	tick.Land.Host = ownHost{&landHost{}, &harness{reader: tick.Runs.(*tickReader)}, 0}
 
 	rep, err := tick.Step(context.Background())
 	if err != nil {
@@ -660,6 +661,43 @@ func TestDaemonKeepsAReviewItemAnotherOrchestratorDependsOn(t *testing.T) {
 		}
 		if _, ok := store.state.Item("idle-1"); ok != (readErr != nil) {
 			t.Errorf("read error %v: idle-1 kept=%v", readErr, ok)
+		}
+	}
+}
+
+// Over the cap a landing that was called off still ends its attempt, and no
+// other landing step grows the node.
+func TestACalledOffLandingEndsOverTheCap(t *testing.T) {
+	now := o6Now()
+	s, _ := reviewOnlyState(t, now, 60)
+	s.SchemaVersion = 10
+	w := s.WorkItems[0]
+	it := &s.Intents[0]
+	it.Kind, it.Outcome, it.PR, it.Base, it.TaskDigest = orchestrator.IntentLand, "", 1, "main", ""
+	for step, lands := range map[string]bool{orchestrator.LandStepCalledOff: true, orchestrator.LandStepMerge: false} {
+		op := intentOutcomeOp(it.ID, orchestrator.OutcomeFailed)
+		op.WorkItem.Landing = &orchestrator.Landing{Step: step, At: now}
+		_, err := applyAs(t, s, orchestrator.Daemon, "d", now, op)
+		if lands != (err == nil) || !lands && !errors.Is(err, orchestrator.ErrTooLarge) {
+			t.Errorf("%s of %s: %v", step, w.ID, err)
+		}
+	}
+}
+
+// A run that names no pull request stops its item over the cap too, or its end
+// would never be written.
+func TestANoPullRequestStopLandsOverTheCap(t *testing.T) {
+	now := o6Now()
+	s, _ := reviewOnlyState(t, now, 60)
+	it := &s.Intents[0]
+	// With no approval to take off, the note makes the node grow.
+	it.Outcome, s.WorkItems[0].Approved, s.WorkItems[0].SpentApprovalAt = "", nil, &now
+	for phase, lands := range map[orchestrator.Phase]bool{orchestrator.PhaseBlocked: true, orchestrator.PhaseDone: false} {
+		op := intentOutcomeOp(it.ID, orchestrator.OutcomeSucceeded)
+		off, note := true, "its run names no pull request"
+		op.WorkItem.Phase, op.WorkItem.Note, op.WorkItem.ClearApproval = &phase, &note, &off
+		if _, err := applyAs(t, s, orchestrator.Daemon, "d", now, op); lands != (err == nil) || !lands && !errors.Is(err, orchestrator.ErrTooLarge) {
+			t.Errorf("%s: %v", phase, err)
 		}
 	}
 }

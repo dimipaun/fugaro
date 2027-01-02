@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -50,8 +51,10 @@ const (
 	OpWorkItemUpsert  OpKind = "work_item_upsert"
 	OpWorkItemApprove OpKind = "work_item_approve"
 	OpPlanApprove     OpKind = "plan_approve"
+	OpWorkItemInherit OpKind = "work_item_inherit"
 	OpWorkItemCancel  OpKind = "work_item_cancel"
 	OpWorkItemArchive OpKind = "work_item_archive"
+	OpWorkItemLand    OpKind = "work_item_land"
 	OpDecisionAdd     OpKind = "decision_add"
 	OpDecisionResolve OpKind = "decision_resolve"
 	OpFactSet         OpKind = "fact_set"
@@ -62,11 +65,11 @@ const (
 
 // OpKinds is the whole vocabulary.
 var OpKinds = []OpKind{
-	OpWorkItemUpsert, OpWorkItemApprove, OpPlanApprove, OpWorkItemCancel, OpWorkItemArchive,
+	OpWorkItemUpsert, OpWorkItemApprove, OpPlanApprove, OpWorkItemInherit, OpWorkItemCancel, OpWorkItemArchive, OpWorkItemLand,
 	OpDecisionAdd, OpDecisionResolve, OpFactSet, OpFactDelete, OpGoalSet, OpCompact,
 }
 
-// Known reports whether k is one of the eleven ops.
+// Known reports whether k is one of the ops.
 func (k OpKind) Known() bool {
 	for _, o := range OpKinds {
 		if o == k {
@@ -85,8 +88,10 @@ type Op struct {
 	WorkItem    *WorkItemOp    `json:"work_item,omitempty"`
 	Approve     *ApproveOp     `json:"approve,omitempty"`
 	PlanApprove *PlanApproveOp `json:"plan_approve,omitempty"`
+	Inherit     *InheritOp     `json:"inherit,omitempty"`
 	Cancel      *CancelOp      `json:"cancel,omitempty"`
 	Archive     *ArchiveOp     `json:"archive,omitempty"`
+	Land        *LandOp        `json:"land,omitempty"`
 	Decision    *DecisionOp    `json:"decision,omitempty"`
 	Resolve     *ResolveOp     `json:"resolve,omitempty"`
 	Fact        *FactOp        `json:"fact,omitempty"`
@@ -131,12 +136,11 @@ type WorkItemOp struct {
 	// a session acting for a person does, and it moves no phase.
 	Hold *bool `json:"hold,omitempty"`
 
-	Phase           *Phase      `json:"phase,omitempty"`
-	RunID           *string     `json:"run_id,omitempty"`
-	SpentApprovalAt *time.Time  `json:"spent_approval_at,omitempty"`
-	Attempts        *int        `json:"attempts,omitempty"`
-	Intent          *IntentOp   `json:"intent,omitempty"`
-	Escalation      *Escalation `json:"escalation,omitempty"`
+	Phase           *Phase     `json:"phase,omitempty"`
+	RunID           *string    `json:"run_id,omitempty"`
+	SpentApprovalAt *time.Time `json:"spent_approval_at,omitempty"`
+	Attempts        *int       `json:"attempts,omitempty"`
+	Intent          *IntentOp  `json:"intent,omitempty"`
 	// External is the ticket the item came from and Adopted is the mark of a
 	// run the daemon took over: both are the daemon's alone to write, the
 	// first because it is the dedupe key the ingest holds unique (D2728) and
@@ -151,6 +155,13 @@ type WorkItemOp struct {
 	// and an item that carries none is unchanged by it.
 	ClearApproval *bool      `json:"clear_approval,omitempty"`
 	Bump          *BumpState `json:"bump,omitempty"`
+	// Footprint is the plan import's. It moves no digest, so the decision agent
+	// may not write it: it would widen what an approval covers.
+	Footprint *[]string `json:"footprint,omitempty"`
+	// Landing is the landing step's. One with no step clears it.
+	Landing *Landing `json:"landing,omitempty"`
+	// LastMove is the next-move step's.
+	LastMove *LastMove `json:"last_move,omitempty"`
 }
 
 // IntentOp declares the attempt a launch is for, or records how one ended.
@@ -170,6 +181,31 @@ type IntentOp struct {
 	// ReleaseBump is a bump's alone. Both travel with the declaration too.
 	PR          int           `json:"pr,omitempty"`
 	ReleaseBump []ReleaseBump `json:"release_bump,omitempty"`
+	// Kind and Engine travel with the declaration alone (schema 10). So do Base
+	// and TaskDigest, which an open intent that names no task may also take once,
+	// before its run starts. With a run ID they replace the task of an open intent
+	// whose run never started.
+	Kind       IntentKind `json:"kind,omitempty"`
+	Engine     string     `json:"engine,omitempty"`
+	Base       string     `json:"base,omitempty"`
+	TaskDigest Digest     `json:"task_digest,omitempty"`
+}
+
+// declares reports whether the op carries anything of a declaration, beside the
+// base and the digest of its task.
+func (op IntentOp) declares() bool {
+	return op.RunID != nil || op.SpecDigest != nil || op.ApprovalAt != nil || op.Context != nil || op.PublicationInputs != nil ||
+		op.PR != 0 || op.ReleaseBump != nil || op.Kind != "" || op.Engine != ""
+}
+
+// renewedBy reports whether op gives the open intent another stored task under
+// another run ID, and nothing else.
+func (it Intent) renewedBy(op IntentOp) bool {
+	if it.Outcome != "" || it.TaskDigest == "" || op.Outcome != nil || op.RunID == nil || *op.RunID == it.RunID || op.Base == "" || op.TaskDigest == "" {
+		return false
+	}
+	op.RunID = nil
+	return !op.declares()
 }
 
 // ApproveOp is a person's go for one work item. It carries the digest the
@@ -239,6 +275,9 @@ type Actor struct {
 	// LostRuns is the ended ones nothing will ever report on, so the cancel
 	// closes their attempt itself.
 	LostRuns []string
+	// RunsPerTask is the project's published limit, which a new approval stores.
+	// Unset, and one that could not be read, is the default.
+	RunsPerTask projectpolicy.RunsPerTask
 	// Unreferenced is the review items the caller read every orchestrator to
 	// find no dependency on; a compaction drops no other review item.
 	Unreferenced []string
@@ -279,7 +318,6 @@ func Apply(s State, p Patch, a Actor) (State, error) {
 		}
 	}
 	next.Rev = s.Rev + 1
-	next.SchemaVersion = SchemaVersion
 	next.Counters = DecisionCalls(next, a.Now)
 	if err := validateState(next, false); err != nil {
 		return State{}, err
@@ -356,21 +394,23 @@ func foldWrite(class Class, s State, ops []Op) bool {
 // somebody decides a fold writes it.
 func outcomesOnly(s State, w *WorkItemOp) bool {
 	if w == nil || w.Intent == nil || w.Intent.Outcome == nil ||
-		w.Intent.RunID != nil || w.Intent.SpecDigest != nil || w.Intent.ApprovalAt != nil ||
-		w.Intent.Context != nil || w.Intent.PublicationInputs != nil || w.Intent.PR != 0 || w.Intent.ReleaseBump != nil {
+		w.Intent.declares() || w.Intent.Base != "" || w.Intent.TaskDigest != "" {
 		return false
 	}
-	// A bump's fold also writes its bookkeeping, note and stop.
+	// A bump's fold also writes its bookkeeping, note and stop, and a run that names
+	// no pull request may stop its item.
 	bump := slices.ContainsFunc(s.Intents, func(it Intent) bool { return it.ID == w.Intent.ID && it.isBump() })
-	if !bump && (w.Note != nil || w.ClearApproval != nil || w.Bump != nil) {
+	stop := w.Phase != nil && *w.Phase == PhaseBlocked
+	if !bump && (w.Bump != nil || !stop && (w.Note != nil || w.ClearApproval != nil)) {
 		return false
 	}
 	if w.Title != nil || w.Repo != nil || w.Recipe != nil || w.RigorTier != nil ||
 		w.Spec != nil || w.Brief != nil || w.BriefSHA256 != nil || w.DependsOn != nil ||
 		w.BodySHA256 != nil || w.PlanTask != nil || w.Hold != nil || w.RunID != nil ||
-		w.SpentApprovalAt != nil || w.Attempts != nil || w.Escalation != nil ||
+		w.SpentApprovalAt != nil || w.Attempts != nil ||
 		w.External != nil || w.Adopted != nil ||
-		w.Context != nil || w.Publish != nil || w.PublicationsFrom != nil {
+		w.Context != nil || w.Publish != nil || w.PublicationsFrom != nil || w.Footprint != nil ||
+		w.LastMove != nil || w.Landing != nil && w.Landing.Step != "" && w.Landing.Step != LandStepCalledOff {
 		return false
 	}
 	if _, ok := s.Item(w.ID); !ok {
@@ -400,10 +440,14 @@ func applyOp(s *State, op Op, a Actor) error {
 		return applyApprove(s, *op.Approve, a)
 	case OpPlanApprove:
 		return applyPlanApprove(s, *op.PlanApprove, a)
+	case OpWorkItemInherit:
+		return applyInherit(s, *op.Inherit, a)
 	case OpWorkItemCancel:
 		return applyCancel(s, *op.Cancel, a)
 	case OpWorkItemArchive:
 		return applyArchive(s, *op.Archive, a)
+	case OpWorkItemLand:
+		return applyLand(s, *op.Land, a)
 	case OpDecisionAdd:
 		return applyDecisionAdd(s, *op.Decision, a)
 	case OpDecisionResolve:
@@ -447,11 +491,10 @@ const blockNoteMark = "daemon: "
 
 // applyUpsert changes what the op carries and leaves the rest of the item
 // alone. The declaration is what a session and a person write; the phase, the
-// run id, the spent approval, the attempt count, the intent and the ladder's
-// ledger are the daemon's, and an upsert carrying one of them from any other
-// class is refused — otherwise a session could requeue an approved item, mark
-// a dependency done, forge a spent approval or steer an item into rung 3,
-// where a merge happens (G12).
+// run id, the spent approval, the attempt count and the intent are the
+// daemon's, and an upsert carrying one of them from any other class is refused:
+// otherwise a session could requeue an approved item, mark a dependency done or
+// forge a spent approval (G12).
 func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	// Holding an item and releasing one are the stop direction, like a cancel:
 	// they are the person's, or a session's for them. The daemon moves phases
@@ -464,17 +507,27 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		return fmt.Errorf("%w: a %s may not hold or release a work item, which is a person's or a session's", ErrActorNotAllowed, a.Class)
 	}
 	daemonOnly := op.Phase != nil || op.RunID != nil || op.SpentApprovalAt != nil || op.Attempts != nil ||
-		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil || op.Bump != nil
+		op.Intent != nil || op.External != nil || op.Adopted != nil || op.Bump != nil || op.Landing != nil || op.LastMove != nil
 	if daemonOnly && a.Class != Daemon {
-		return fmt.Errorf("%w: a %s may not write a work item's phase, run id, spent approval, attempts, intent, escalation, external id or adoption", ErrActorNotAllowed, a.Class)
+		return fmt.Errorf("%w: a %s may not write a work item's phase, run id, spent approval, attempts, intent, external id, adoption, landing or last move", ErrActorNotAllowed, a.Class)
 	}
 	if op.ClearApproval != nil && a.Class != Daemon && !mayActForAPerson(a.Class) {
 		return fmt.Errorf("%w: a %s may not take back an approval", ErrActorNotAllowed, a.Class)
+	}
+	if op.Footprint != nil && a.Class == DecisionAgent {
+		return fmt.Errorf("%w: a %s may not write a footprint", ErrActorNotAllowed, a.Class)
 	}
 	i, exists := s.indexOf(op.ID)
 	w := WorkItem{ID: op.ID, Phase: PhaseQueued, DependsOn: []string{}}
 	if exists {
 		w = s.WorkItems[i]
+	}
+	if !exists {
+		for _, a := range s.Archived {
+			if a.ID == w.ID {
+				w.RunsKept = a.RunsKept
+			}
+		}
 	}
 	before := SpecDigest(w)
 
@@ -549,18 +602,18 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		// The person approved the spec they read. An edit makes this another
 		// spec, so the approval is off — one digest covers every declarative
 		// field, and this is the only place that has to remember it.
-		w.Approved = nil
+		s.revoke(&w)
 	}
 
 	if op.Phase != nil {
-		if exists && !w.Phase.CanMoveTo(*op.Phase) {
+		if exists && !s.CanMove(w.Phase, *op.Phase) {
 			return fmt.Errorf("%w: %s may not move to %s", ErrInvalid, w.Phase, *op.Phase)
 		}
 		w.Phase = *op.Phase
 		if w.Phase.Done() {
 			// A standing approval never outlives the item it approves: a
 			// finished item left with one is one a later tick could relaunch.
-			w.Approved = nil
+			s.revoke(&w)
 		}
 	}
 	if op.Note != nil {
@@ -596,19 +649,29 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		// not taken the approval off, and a stop that left it standing is one
 		// nextAttempt would launch the follow-up from. What opens another
 		// attempt is a person's new approval.
-		w.Approved = nil
+		s.revoke(&w)
 	}
 	if op.Bump != nil {
 		b := *op.Bump
 		w.Bump = &b
 	}
-	if op.Intent != nil {
-		if err := commitIntent(s, &w, *op.Intent, a); err != nil {
-			return err
+	if op.Footprint != nil {
+		if a.Class != Person && s.split(w) && !slices.Equal(*op.Footprint, w.Footprint) {
+			return fmt.Errorf("%w: %q is split, and its footprint is what its pieces may touch", ErrActorNotAllowed, safetext.OneLine(w.ID))
+		}
+		w.Footprint = slices.Clone(*op.Footprint)
+	}
+	if op.Landing != nil {
+		w.Landing = nil
+		if op.Landing.Step != "" {
+			w.Landing = &Landing{Step: op.Landing.Step, At: stamp(op.Landing.At)}
 		}
 	}
-	if op.Escalation != nil {
-		if err := appendEscalation(&w, *op.Escalation); err != nil {
+	if m := op.LastMove; m != nil {
+		w.LastMove = &LastMove{Move: m.Move, At: stamp(m.At), HeadSHA: m.HeadSHA}
+	}
+	if op.Intent != nil {
+		if err := commitIntent(s, &w, *op.Intent, a); err != nil {
 			return err
 		}
 	}
@@ -631,13 +694,15 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 // the start re-issues the same launch instead of minting a second one.
 //
 // It is also the whole of the retry rule. An attempt may only be the next one
-// under the standing approval, the launch spec must be the one that approval
-// covers, and the attempt the approval covers last — its retry — spends the
-// allowance: Approved is cleared and SpentApprovalAt is set in this same
-// write, while the first attempt clears nothing, so a second failure needs a
-// person's new approval.
+// under the approval, the launch spec must be the one that approval covers, and
+// the retry spends it: Approved is cleared and SpentApprovalAt is set in this
+// same write, while the first attempt clears nothing. That keeps the blind retry
+// at one, since a plan starts only what a standing approval covers. What the
+// task's limit leaves past the retry (runsLeft) is committed under the spent
+// approval, by the daemon's own move alone.
 //
-// A bump (one carrying a release_bump) is commitBump's instead.
+// A bump (one carrying a release_bump), a rebase, a review, a judge and a
+// landing go beside the item's work and are commitBeside's instead.
 //
 // A declaration is refused unless the item is queued and no attempt of it is
 // still in flight: an intent is the record of a run, so one without an outcome
@@ -653,14 +718,28 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 		if s.Intents[j].ID != op.ID {
 			continue
 		}
-		if op.RunID != nil || op.SpecDigest != nil || op.ApprovalAt != nil || op.Context != nil || op.PublicationInputs != nil || op.PR != 0 || op.ReleaseBump != nil {
+		if s.Intents[j].renewedBy(op) {
+			if w.RunID == s.Intents[j].RunID {
+				w.RunID = *op.RunID
+			}
+			// A new claim window: the new run starts now.
+			s.Intents[j].RunID, s.Intents[j].At = *op.RunID, stamp(a.Now)
+			s.Intents[j].Base, s.Intents[j].TaskDigest = op.Base, op.TaskDigest
+			return nil
+		}
+		names := op.Base != "" || op.TaskDigest != ""
+		if op.declares() || names && (op.Outcome != nil || s.Intents[j].Outcome != "" || s.Intents[j].TaskDigest != "") {
 			return fmt.Errorf("%w: the intent %q is declared once, and re-declaring it would mint a second launch under it", ErrIntentDeclared, safetext.OneLine(op.ID))
 		}
-		if op.Outcome == nil {
+		if op.Outcome == nil && op.TaskDigest == "" {
 			return fmt.Errorf("%w: the intent %q carries neither a declaration nor an outcome", ErrInvalid, safetext.OneLine(op.ID))
 		}
 		if s.Intents[j].Outcome != "" {
 			return fmt.Errorf("%w: the intent %q already ended %s", ErrIntentDeclared, safetext.OneLine(op.ID), s.Intents[j].Outcome)
+		}
+		if names {
+			s.Intents[j].Base, s.Intents[j].TaskDigest = op.Base, op.TaskDigest
+			return nil
 		}
 		s.Intents[j].Outcome = *op.Outcome
 		return nil
@@ -671,24 +750,44 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	if op.Outcome != nil {
 		return fmt.Errorf("%w: an intent is declared before the run reports anything", ErrInvalid)
 	}
-	if op.ReleaseBump != nil {
-		return commitBump(s, w, op, a)
+	if op.ReleaseBump != nil && (op.Kind == "" || op.Kind == IntentFollowUp) {
+		if op.PR <= 0 || len(op.ReleaseBump) == 0 {
+			return fmt.Errorf("%w: a bump's intent carries both its pull request and its release_bump", ErrInvalid)
+		}
+		return commitBeside(s, w, op, a, "bump", PhaseReview)
 	}
-	if w.Approved == nil {
+	switch op.Kind {
+	case IntentRebase, IntentReview, IntentJudge, IntentLand:
+		if op.PR <= 0 || op.ReleaseBump != nil {
+			return fmt.Errorf("%w: a %s's intent names its pull request and bumps nothing", ErrInvalid, op.Kind)
+		}
+		if op.Kind != IntentLand && (op.Base == "" || op.TaskDigest == "") {
+			return fmt.Errorf("%w: a %s's intent names the base and the digest of the task stored for it", ErrInvalid, op.Kind)
+		}
+		from := []Phase{PhaseReview}
+		if op.Kind == IntentJudge {
+			// The judge is what picks the next move of a stopped item.
+			from = append(from, PhaseFailed, PhaseBlocked)
+		}
+		return commitBeside(s, w, op, a, string(op.Kind), from...)
+	}
+	if op.ReleaseBump != nil || op.Kind == IntentRun && op.PR != 0 || op.Kind == IntentFollowUp && op.PR <= 0 {
+		return fmt.Errorf("%w: a follow-up's intent names its pull request, and a run's names none and bumps nothing", ErrInvalid)
+	}
+	at, ok := ladderCoveredAt(*w)
+	if !ok || w.Approved == nil && !counted(*w) {
 		return fmt.Errorf("%w: %q has no standing approval, and a cycle launches nothing else", ErrActorNotAllowed, w.ID)
 	}
-	approval := *w.Approved
-	if !approval.At.Equal(*op.ApprovalAt) {
-		return fmt.Errorf("%w: the intent spends the approval from %s and the one standing is from %s", ErrDigestMismatch, stamp(*op.ApprovalAt).Format(time.RFC3339), approval.At.Format(time.RFC3339))
+	if !at.Equal(*op.ApprovalAt) {
+		return fmt.Errorf("%w: the intent spends the approval from %s and the one standing is from %s", ErrDigestMismatch, stamp(*op.ApprovalAt).Format(time.RFC3339), at.Format(time.RFC3339))
 	}
 	if next := attemptsCommitted(*s, w.ID) + 1; attempt != next {
 		return fmt.Errorf("%w: attempt %d is being declared and the item's next attempt is %d", ErrInvalid, attempt, next)
 	}
-	under := AttemptsUnder(*s, w.ID, approval.At)
-	if under >= approval.Attempts {
-		return fmt.Errorf("%w: the approval covers %d attempt(s) and %d of them are committed", ErrActorNotAllowed, approval.Attempts, under)
+	if runsLeft(*s, *w) == 0 {
+		return noRunsLeft(*s, *w)
 	}
-	if approval.SpecDigest != *op.SpecDigest || SpecDigest(*w) != *op.SpecDigest {
+	if covered, ok := ladderCoveredDigest(*s, *w, at); !ok || covered != *op.SpecDigest || SpecDigest(*w) != *op.SpecDigest {
 		return fmt.Errorf("%w: the launch spec is not the one the approval covers, so nothing may start under it", ErrDigestMismatch)
 	}
 	// One attempt at a time, started from queued and nowhere else. The phase
@@ -703,7 +802,8 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	if open := openIntent(s.Intents, w.ID); open != "" {
 		return fmt.Errorf("%w: the attempt %s has not reported how it went, and one run at a time carries an item", ErrInvalid, safetext.OneLine(open))
 	}
-	appendIntent(s, op, approval.At, a)
+	under := AttemptsUnder(*s, w.ID, at)
+	appendIntent(s, op, at, a)
 	if w.Bump != nil && (!w.Bump.Bumped || len(op.PublicationInputs) > 0) {
 		// A pinned attempt takes the prerelease again, so its bump starts over.
 		w.Bump = nil
@@ -711,12 +811,10 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	w.RunID = *op.RunID
 	w.Attempts = attempt
 	w.Phase = PhaseRunning
-	if under+1 >= approval.Attempts {
-		spent := approval.At
-		w.SpentApprovalAt = &spent
-		w.SpentApprovalBy = approval.By
-		w.Approved = nil
+	if under+1 >= ApprovalAttempts {
+		w.spendApproval()
 	}
+	spendRun(s, w)
 	return nil
 }
 
@@ -732,24 +830,28 @@ func appendIntent(s *State, op IntentOp, approvalAt time.Time, a Actor) {
 		PublicationInputs: slices.Clone(op.PublicationInputs),
 		PR:                op.PR,
 		ReleaseBump:       slices.Clone(op.ReleaseBump),
+		Kind:              op.Kind,
+		Engine:            op.Engine,
+		Base:              op.Base,
+		TaskDigest:        op.TaskDigest,
 	})
 }
 
-// commitBump records a bump, the item's own follow-up on its pull request. It
-// runs under the approval standing or spent, as a ladder run does, spends none
-// of its attempts and leaves the item in review. The item's run_id stays the
-// run that opened the pull request: the merge read finds the number there, and
-// a bump that never starts would otherwise lose it.
-func commitBump(s *State, w *WorkItem, op IntentOp, a Actor) error {
-	if op.PR <= 0 || len(op.ReleaseBump) == 0 {
-		return fmt.Errorf("%w: a bump's intent carries both its pull request and its release_bump", ErrInvalid)
-	}
+// commitBeside records what goes beside the item's work on its pull request: a
+// bump, a rebase, a review, a judge or a landing. It runs under the approval
+// standing or spent, and leaves the item in its phase. It
+// takes none of the plan's two attempts but one of the task's runs, except a
+// landing, which starts no run, and a bump under an approval from before the
+// limit, which keeps what it covered. The item's run_id stays the run that
+// opened the pull request: the merge read finds the number there, and a run
+// that never starts would otherwise lose it.
+func commitBeside(s *State, w *WorkItem, op IntentOp, a Actor, what string, from ...Phase) error {
 	at, ok := ladderCoveredAt(*w)
 	if !ok {
 		return fmt.Errorf("%w: %q was never approved, or its approval was cleared", ErrActorNotAllowed, w.ID)
 	}
 	if !at.Equal(*op.ApprovalAt) {
-		return fmt.Errorf("%w: the bump names the approval from %s and the item's is from %s", ErrDigestMismatch, stamp(*op.ApprovalAt).Format(time.RFC3339), at.Format(time.RFC3339))
+		return fmt.Errorf("%w: the %s names the approval from %s and the item's is from %s", ErrDigestMismatch, what, stamp(*op.ApprovalAt).Format(time.RFC3339), at.Format(time.RFC3339))
 	}
 	if covered, ok := ladderCoveredDigest(*s, *w, at); !ok || covered != *op.SpecDigest || SpecDigest(*w) != covered {
 		return fmt.Errorf("%w: the launch spec is not the one the approval covers, so nothing may start under it", ErrDigestMismatch)
@@ -757,48 +859,25 @@ func commitBump(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	if next := attemptsCommitted(*s, w.ID) + 1; IntentAttempt(op.ID) != next {
 		return fmt.Errorf("%w: attempt %d is being declared and the item's next attempt is %d", ErrInvalid, IntentAttempt(op.ID), next)
 	}
-	if w.Phase != PhaseReview {
-		return fmt.Errorf("%w: the item is %s, and a bump starts from %s", ErrInvalid, w.Phase, PhaseReview)
+	if !slices.Contains(from, w.Phase) {
+		return fmt.Errorf("%w: the item is %s, and a %s starts from %s", ErrInvalid, w.Phase, what, from[0])
 	}
 	if open := openIntent(s.Intents, w.ID); open != "" {
 		return fmt.Errorf("%w: the attempt %s has not reported how it went, and one run at a time carries an item", ErrInvalid, safetext.OneLine(open))
 	}
+	runs := op.Kind != IntentLand
+	if runs && runsLeft(*s, *w) == 0 && (op.ReleaseBump == nil || counted(*w)) {
+		return noRunsLeft(*s, *w)
+	}
 	appendIntent(s, op, at, a)
 	w.Attempts = IntentAttempt(op.ID)
-	return nil
-}
-
-// appendEscalation writes the ledger the op carries, and refuses anything but
-// an append. The transitions already on the item must be the first ones the op
-// carries, in order: a transition that happened is not rewritten, not
-// reordered and not dropped, and the rung and the run count only move forward.
-// That is the whole of the ledger's append-only rule, and it is here rather
-// than in the validator because it is a question about the item the op lands
-// on: the same block is a first write on one item and a rewrite on another.
-//
-// The block is copied, so the state never shares a slice with the patch a
-// caller still holds.
-func appendEscalation(w *WorkItem, next Escalation) error {
-	held := w.Escalation
-	if held != nil {
-		if len(next.Transitions) < len(held.Transitions) {
-			return fmt.Errorf("%w: the ledger of %q carries %d transitions and the patch carries %d, and a ledger is appended to and never rewritten", ErrInvalid, safetext.OneLine(w.ID), len(held.Transitions), len(next.Transitions))
-		}
-		for i, was := range held.Transitions {
-			if next.Transitions[i] != was {
-				return fmt.Errorf("%w: the transition %d of %q's ledger is not the one the patch carries, and a transition that happened is not rewritten", ErrInvalid, i+1, safetext.OneLine(w.ID))
-			}
-		}
-		if next.Rung.Rank() < held.Rung.Rank() {
-			return fmt.Errorf("%w: the ledger of %q is at %s and the patch moves it back to %s, and a rung passed is a rung spent", ErrInvalid, safetext.OneLine(w.ID), held.Rung, next.Rung)
-		}
-		if next.OuterAttempts < held.OuterAttempts {
-			return fmt.Errorf("%w: the ledger of %q counts %d ladder runs and the patch counts %d", ErrInvalid, safetext.OneLine(w.ID), held.OuterAttempts, next.OuterAttempts)
-		}
+	if op.Kind == IntentReview {
+		// What a person was asked before it is asked anew once it ends.
+		w.Landing = nil
 	}
-	block := next
-	block.Transitions = copyOf(next.Transitions)
-	w.Escalation = &block
+	if runs {
+		spendRun(s, w)
+	}
 	return nil
 }
 
@@ -822,6 +901,14 @@ func Approvable(s State, w WorkItem) error {
 	if twin, ok := twinRunning(s, w); ok {
 		return &ItemRunningError{ID: w.ID, Twin: twin.ID}
 	}
+	for _, p := range s.piecesOf(w.ID) {
+		if _, open := openIntentOf(s, p.ID); open || p.Phase == PhaseRunning {
+			return &ItemRunningError{ID: w.ID, Twin: p.ID}
+		}
+	}
+	if parent, _ := s.Item(w.SplitFrom); w.SplitFrom != "" && !s.split(parent) {
+		return fmt.Errorf("%w: %s is a piece of %s, which is no longer split: approve that one", ErrInvalid, safetext.OneLine(w.ID), safetext.OneLine(w.SplitFrom))
+	}
 	return nil
 }
 
@@ -829,7 +916,8 @@ func Approvable(s State, w WorkItem) error {
 // one (D1225 as amended 2026-11-29). The op carries the digest the approver
 // was shown and it must be the item's digest now: the approval binds the spec
 // that was read, not whatever the item has become since, so editing the spec
-// revokes it and the next approver sees what changed.
+// revokes it and the next approver sees what changed. Once the runs of an
+// approval are used up, only a person gives the next one (owner, 2027-01-01).
 func applyApprove(s *State, op ApproveOp, a Actor) error {
 	if !mayActForAPerson(a.Class) {
 		return fmt.Errorf("%w: a %s may not approve a work item", ErrActorNotAllowed, a.Class)
@@ -844,23 +932,44 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 	if err := Approvable(*s, s.WorkItems[i]); err != nil {
 		return err
 	}
+	if a.Class != Person {
+		if refused := needsOwner(*s, s.WorkItems[i]); refused != nil {
+			return refused
+		}
+	}
 	if got := SpecDigest(s.WorkItems[i]); got != op.SpecDigest {
 		return fmt.Errorf("%w: the item's spec digest is %s and the approval carries %s: read the item again and approve what it says now", ErrDigestMismatch, got, op.SpecDigest)
 	}
-	s.WorkItems[i].Approved = &Approval{
+	approve(s, &s.WorkItems[i], a)
+	return nil
+}
+
+// approve puts a's approval on w as it stands now. The spent marker belongs to
+// the approval it was spent on, so a new one clears it. What a new approval gets
+// is a fresh allowance: the two attempts read off the intents stamped with its
+// own At (AttemptsUnder), and, from a person or for the first time, the project's
+// limit as it is now. A session's goes on with the count there was. At version 9
+// there is no room for the limit, so the approval keeps two runs, also after the
+// node is raised.
+func approve(s *State, w *WorkItem, a Actor) {
+	left, goesOn := countLeft(*s, *w)
+	shared := onParentsCount(*w)
+	s.endPieces(w, pieceEnded)
+	w.Approved = &Approval{
 		By:         cleanLine(a.Name, MaxActorNameRunes),
 		At:         stamp(a.Now),
-		SpecDigest: op.SpecDigest,
+		SpecDigest: SpecDigest(*w),
 		Attempts:   ApprovalAttempts,
 	}
-	// The spent marker belongs to the approval it was spent on, so a new one
-	// clears it. What a new approval gets is a fresh allowance, which is read
-	// off the intents stamped with its own At (AttemptsUnder) and not off the
-	// item's count, which runs on.
-	s.WorkItems[i].SpentApprovalAt = nil
-	s.WorkItems[i].SpentApprovalBy = ""
-	reopenBump(&s.WorkItems[i])
-	return nil
+	w.SpentApprovalAt, w.SpentApprovalBy, w.RunsLeft, w.RunsKept = nil, "", nil, nil
+	if s.SchemaVersion >= 10 && (a.Class == Person || !shared) {
+		n := int(a.RunsPerTask.Effective())
+		if a.Class != Person && goesOn {
+			n = min(n, left)
+		}
+		w.RunsLeft = &n
+	}
+	reopenBump(w)
 }
 
 // reopenBump returns to review an item a bump blocked, when a person approves
@@ -876,7 +985,7 @@ func reopenBump(w *WorkItem) {
 }
 
 // applyCancel stops an item nothing is running: queued, failed, blocked, or
-// running under an attempt the caller read as over (Actor.EndedRuns) —
+// landing, or running under an attempt the caller read as over (Actor.EndedRuns) —
 // the moves CanMoveTo already allows into cancelled — land as cancelled with
 // the reason they were stopped for, recorded where an archive's outcome goes,
 // and a later work_item_archive takes the item out of the work list.
@@ -909,6 +1018,11 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 	switch w.Phase {
 	case PhaseQueued, PhaseFailed, PhaseBlocked:
 	case PhaseRunning, PhaseReview:
+		if it, open := openIntentOf(*s, w.ID); open && it.Kind == IntentLand {
+			// It may have merged. The landing stays open, so the daemon asks the
+			// host, merges nothing more and says done where it did.
+			break
+		}
 		// The attempt stays open: the daemon records how it ended, or abandons
 		// one that never started, and never starts a finished item's again.
 		if _, it, ok := s.RunningAttempt(w.ID); ok && slices.Contains(a.EndedRuns, it.RunID) {
@@ -933,7 +1047,7 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 	// nextAttempt could still launch under: the same clearing the daemon's own
 	// phase write to a Done phase does (applyUpsert).
 	w.Phase = PhaseCancelled
-	w.Approved = nil
+	s.revoke(&w)
 	w.Note = reason
 	s.WorkItems[i] = w
 	// The item is stopped for good, so a pause on it has nothing left to hold.
@@ -974,7 +1088,7 @@ func applyArchive(s *State, op ArchiveOp, a Actor) error {
 	if err := archivable(s.WorkItems, s.Intents, w); err != nil {
 		return err
 	}
-	s.Archived = append(s.Archived, Archived{ID: w.ID, Outcome: outcome, At: stamp(a.Now)})
+	s.Archived = append(s.Archived, s.archivedLine(w, outcome, stamp(a.Now)))
 	s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
 	dropHold(s, w.ID)
 	return nil
@@ -1144,7 +1258,8 @@ func applyGoalSet(s *State, op GoalOp, a Actor) error {
 
 // mayActForAPerson reports whether a class lands the ops a person's own word
 // carries: a person, and a session acting for the person whose credentials it
-// holds (D1225 as amended 2026-11-29). The daemon and the decision agent act
+// holds (D1225 as amended 2026-11-29), but for an item whose runs are used up
+// (RunsSpentError). The daemon and the decision agent act
 // with nobody watching, so neither approves work, sets the goal, or closes a
 // question a person has to answer — the daemon's own cycle never approves what
 // it filed (D1226), and the decision agent proposes rather than decides.

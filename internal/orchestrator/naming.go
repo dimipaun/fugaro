@@ -22,6 +22,7 @@ package orchestrator
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strings"
@@ -313,4 +314,25 @@ func ClaimPath(ref ItemRef) (string, error) {
 		return ClaimsRoot + "/" + budget.Key(ref.Item), nil
 	}
 	return ClaimsRoot + "/" + budget.Key(ref.Orchestrator) + "/" + budget.Key(ref.Item), nil
+}
+
+const (
+	// maxNameRunes is the longest name idRE accepts (validate.go): a derived name
+	// over it is one the state refuses on every cycle.
+	maxNameRunes = 64
+	// questionHashHex is how much of the digest of a long name is kept.
+	questionHashHex = 8
+)
+
+// mergeName is one name derived from an item's id and a suffix: the two joined
+// while they fit maxNameRunes, and otherwise cut to fit with a digest of the whole
+// behind, which keeps two long ids that share a prefix apart.
+func mergeName(itemID, suffix string) string {
+	name := itemID + suffix
+	if len(name) <= maxNameRunes {
+		return name
+	}
+	sum := sha256.Sum256([]byte(name))
+	tail := "-" + hex.EncodeToString(sum[:])[:questionHashHex]
+	return name[:maxNameRunes-len(tail)] + tail
 }

@@ -7,13 +7,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
-func TestFindingKeyMatchesTriage(t *testing.T) {
-	f := Finding{Severity: "nit", File: "a/b.go", Summary: "leaks"}
-	if got, want := FindingKey(f.File, f.Summary), findingKey(f); got != want {
-		t.Fatalf("FindingKey = %s, triage writes %s", got, want)
-	}
-}
-
 const testedSHA = "1111111111111111111111111111111111111111"
 
 func runnerTest(n int, edit func(*verify.Record)) verify.Record {

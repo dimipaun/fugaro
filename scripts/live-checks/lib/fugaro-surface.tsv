@@ -79,9 +79,6 @@ cmd	engines list
 cmd	engines rm
 cmd	engines set
 cmd	engines use
-cmd	escalation
-cmd	escalation ls
-cmd	escalation show
 cmd	estimate
 cmd	followups
 cmd	graph
@@ -148,11 +145,15 @@ cmd	orchestrator events
 cmd	orchestrator health
 cmd	orchestrator import
 cmd	orchestrator install
+cmd	orchestrator land
 cmd	orchestrator ls
 cmd	orchestrator patch
+cmd	orchestrator pause
+cmd	orchestrator resume
 cmd	orchestrator run
 cmd	orchestrator state
 cmd	orchestrator status
+cmd	orchestrator submit
 cmd	orchestrator unapprove
 cmd	orchestrator uninstall
 cmd	pair
@@ -734,22 +735,6 @@ flag	engines use	value		--config
 flag	engines use	value		--name
 flag	engines use	value		--project
 flag	engines use	value		--repo
-flag	escalation	bool	-h	--help
-flag	escalation	bool	-v	--verbose
-flag	escalation ls	bool		--json
-flag	escalation ls	bool	-h	--help
-flag	escalation ls	value		--config
-flag	escalation ls	value		--gcp-project
-flag	escalation ls	value		--name
-flag	escalation ls	value		--project
-flag	escalation ls	value		--region
-flag	escalation show	bool		--json
-flag	escalation show	bool	-h	--help
-flag	escalation show	value		--config
-flag	escalation show	value		--gcp-project
-flag	escalation show	value		--name
-flag	escalation show	value		--project
-flag	escalation show	value		--region
 flag	estimate	bool		--json
 flag	estimate	bool	-h	--help
 flag	estimate	value		--config
@@ -1126,6 +1111,15 @@ flag	orchestrator import	value		--region
 flag	orchestrator import	value	-f	--file
 flag	orchestrator install	bool	-h	--help
 flag	orchestrator install	value		--name
+flag	orchestrator land	bool		--backlog
+flag	orchestrator land	bool		--json
+flag	orchestrator land	bool	-h	--help
+flag	orchestrator land	value		--config
+flag	orchestrator land	value		--gcp-project
+flag	orchestrator land	value		--name
+flag	orchestrator land	value		--plan
+flag	orchestrator land	value		--project
+flag	orchestrator land	value		--region
 flag	orchestrator ls	bool		--json
 flag	orchestrator ls	bool	-h	--help
 flag	orchestrator ls	value		--config
@@ -1142,6 +1136,24 @@ flag	orchestrator patch	value		--plan
 flag	orchestrator patch	value		--project
 flag	orchestrator patch	value		--region
 flag	orchestrator patch	value	-f	--file
+flag	orchestrator pause	bool		--backlog
+flag	orchestrator pause	bool		--json
+flag	orchestrator pause	bool	-h	--help
+flag	orchestrator pause	value		--config
+flag	orchestrator pause	value		--gcp-project
+flag	orchestrator pause	value		--name
+flag	orchestrator pause	value		--plan
+flag	orchestrator pause	value		--project
+flag	orchestrator pause	value		--region
+flag	orchestrator resume	bool		--backlog
+flag	orchestrator resume	bool		--json
+flag	orchestrator resume	bool	-h	--help
+flag	orchestrator resume	value		--config
+flag	orchestrator resume	value		--gcp-project
+flag	orchestrator resume	value		--name
+flag	orchestrator resume	value		--plan
+flag	orchestrator resume	value		--project
+flag	orchestrator resume	value		--region
 flag	orchestrator run	bool		--all
 flag	orchestrator run	bool		--decide
 flag	orchestrator run	bool		--once
@@ -1168,6 +1180,13 @@ flag	orchestrator state	value		--project
 flag	orchestrator state	value		--region
 flag	orchestrator status	bool	-h	--help
 flag	orchestrator status	value		--name
+flag	orchestrator submit	bool		--json
+flag	orchestrator submit	bool	-h	--help
+flag	orchestrator submit	value		--config
+flag	orchestrator submit	value		--gcp-project
+flag	orchestrator submit	value		--project
+flag	orchestrator submit	value		--region
+flag	orchestrator submit	value		--repo
 flag	orchestrator unapprove	bool		--backlog
 flag	orchestrator unapprove	bool		--json
 flag	orchestrator unapprove	bool	-h	--help

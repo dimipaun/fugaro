@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8ca62`.
+As of 2027-01-01 (US Eastern), after release 0.54.0: read from `main` at `2005ce6d51`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -33,7 +33,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | catalog-downloads-mirror | 11/11 | owner-run Check 1170 (`TestLiveCatalogDownloadsMount`, its live test) and Check 1171; decisions D4070–D4077; docs/catalog-downloads-mirror |
 | cli-output-console-graph | not counted | owner Checks 311 and 313 (310 waived 2026-12-27), and Check 314 (run 2026-12-03, incomplete: T2 needs a viewer-only account) |
 | cloud-skills-plugins | 17/17 | owner-run Checks 1431 and 1432 (1430 passed); the hooks-from-`--plugin-dir` smoke is unproven; D4540–D4551 answered; released in 0.45.0; docs/cloud-skills-plugins |
-| compute-backend | not counted | owner Checks 57b and 124a; 124b to 124d cannot pass because every Batch launch is refused (AB9, D3021), so they want a waiver or a re-plan |
+| compute-backend | not counted | owner Checks 57b and 124a; 124b to 124d cannot pass because every Batch launch is refused (AB9, D3021), so they want a waiver or a re-plan; the missing pieces are #7807 (option C chosen 2027-01-01, docs/design/cloud-batch-launch.md) |
 | console-fixes | 34/37 | owner Check 871 after the build (Check 870 ran 2026-11-30: the owner accepted its timings for now, to be revisited as a separate task); owner decisions: the amended D3215, D3217, D3218, D3220, D3223, D3224, tension T1 and the reindex IAM question (O3, O4, O6, O7) |
 | console-fixes-dec | 40/40 | all tasks approved by the owner 2026-12-04 (docs/console-fixes-dec); feeds console 0.131.0 "Zwetschge" (owner 2026-12-08; no tag go; 0.130.0 "Zucchini" is released); FL8 merged (#4950); owner-run Checks 1010 and 1011 (1012 waived 2026-12-27) |
 | console-improvements | 46/46 | owner-run Checks 710 (re-record the Live and Graph goldens), 711 (read timings) and 712 (the wizard on a scratch project) |
@@ -44,7 +44,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | doctor-by-role | 5/5 | owner-run Check 1290, after `fugaro update` on 0.50.0 (#6660); decisions D5300–D5309; docs/doctor-by-role |
 | early-publish | 10/10 | owner-run Checks 1830 and 1831, after `fugaro update` on 0.53.0; D5500–D5503 answered; docs/early-publish |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
-| escalation-ladder-switch-on | 22/22 | owner-run Checks 540, 541 and 1450, and 231 reopened, after `fugaro update` on 0.52.0 (542 passed 2026-12-27); docs/escalation-ladder-switch-on |
+| escalation-ladder-switch-on | 22/22 | owner-run Check 1450, and 231 reopened, after `fugaro update` on 0.52.0 (542 passed 2026-12-27); docs/escalation-ladder-switch-on |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 and 1212 (1211 withdrawn, #7547); D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1351 and 1352, after `fugaro update` (1350 waived 2026-12-27); D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -58,7 +58,6 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | image-env | not counted | owner Check 291 |
 | image-setup-skill | not counted | owner Check 500 (501 waived 2026-12-27) |
 | in-run-targeted-verify | 8/8 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md); no release ships TV6 without fixes-after-0-41-0 T4 (D4185) |
-| issue-6687 | 7/7 | Check 1770 again, after `fugaro update` on 0.53.0 or later (carries #7447): a resume on a public repository ended at bootstrap on 0.52.0; docs/issue-6687 |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | job-launch-grant | 16/16 | owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed; 1452 waived 2026-12-27); CL3, DOC1 and DOC2 are on `main` (0.46.0); the rest is released in 0.45.0; docs/job-launch-grant |
 | keys-through-service | 17/17 | owner-run Check 50 again, after the release carrying #7356, which serves a switched Claude model through a provider; `R-entry-name` is a conditional amendment, not counted |
@@ -76,7 +75,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | more-fixes-after-0-41-0 | 9/9 | owner Checks 1240 to 1242, after `fugaro update`; D4240–D4243 and D4247 answered 2026-12-15; docs/more-fixes-after-0-41-0 |
 | more-fixes-after-0-45-1 | 20/20 | owner-run Checks 1550, 1551 and 1552; in the 0.46.0 list, not its gate; D4820–D4832 answered; docs/more-fixes-after-0-45-1 |
 | orchestrator-graph-estimates | 39/39 | the owner's confirmation of the decisions amended after review (O4) |
-| outer-loop-escalation | not counted | owner Checks 540 and 541, after `fugaro update` on 0.52.0; 542 passed 2026-12-27 |
+| orchestrator-reliability | 55/56 | owner-run OW2: Check 1880 passed 2027-01-01; Checks 1621 to 1625 after the release that carries slices 4 to 6 and `fugaro update`; docs/orchestrator-reliability |
 | periodic-reviews | 16/17 | owner-run R5 (Checks 136, 341, 342 and 343 passed) |
 | plain-env | 4/4 | owner-run Check 1860, after 0.54.0 and `fugaro update`; docs/superpowers/specs/2026-12-30-plain-env-design.md |
 | pool-management | 12/12 | owner-run Check 1740, after `fugaro update` on 0.50.0; D5120–D5136 answered; docs/pool-management |
@@ -124,13 +123,12 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| orchestrator-reliability | 25/56 | not started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
-| followup-trust | 8/11 merged on `integration/followup-trust` (C1, T1, T2, T4, T5, T6, T8, T9), not on `main`; planned 2026-12-30, picking an account added 2027-01-01, all tasks approved 2027-01-01; D5530–D5534 answered; owner-run Check 1850 before T3, 1851 and 1852 after its release; docs/followup-trust |
+| followup-trust | 9/11 merged on `integration/followup-trust` (all but T7 and I1), not on `main`; planned 2026-12-30, picking an account added 2027-01-01, all tasks approved 2027-01-01; D5530–D5534 answered; owner-run Check 1850 passed 2027-01-01, 1851 and 1852 after its release; docs/followup-trust |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
@@ -210,6 +208,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | issue-6658 | none (2/2; released in 0.49.0); docs/issue-6658 |
 | issue-6668 | none (2/2; Check 1710 passed 2026-12-25); docs/issue-6668 |
 | issue-6677 | none (3/3); docs/issue-6677 |
+| issue-6687 | none (7/7; Check 1770 passed 2027-01-01); docs/issue-6687 |
 | issues-5984-6464-6432 | none (19/19; Check 1600 passed 2026-12-24, push half waived; #6432 out, D4927); docs/issues-5984-6464-6432 |
 | issues-6115-6138-6154-5928 | none (15/15; Check 1590 passed 2026-12-24, run step waived); docs/issues-6115-6138-6154-5928 |
 | issues-resolved-on-update | none |
@@ -237,6 +236,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | onboarding-instructions | none (#7669; on `main`, not yet released); docs/superpowers/specs/2026-12-31-onboarding-instructions-design.md |
 | one-project-file | none (13/13; Checks 1380 and 1381 passed 2026-12-24); docs/one-project-file |
 | one-provider-key | none: owner live check PASSED 2026-12-08 on the installation `fugaro`: `fugaro update` then `fugaro creds ls` showed the project entry `provider-key--openrouter` and three repositories keeping their own differing OpenRouter value, named in one line; the equal-entry collapse is not observed live (no entry was equal), covered by its tests |
+| outer-loop-escalation | none (replaced by orchestrator-reliability; Check 542 passed 2026-12-27; Checks 540 and 541 retired) |
 | own-pool-grant | none (1/1; Check 1530 waived 2026-12-27); docs/own-pool-grant |
 | person-identity-header | none (2/2; Check 1500 waived 2026-12-27); docs/person-identity-header |
 | personal-pools-default | none (15/15; Check 1520 passed 2026-12-24); docs/personal-pools-default |
@@ -253,6 +253,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | project-workflow-secrets | none |
 | provider-price-catalog | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | provider-routes-onboarding | none (5/5; text-only tasks, no owner check) |
+| public-service-signing | none (#7696; on `main`, not yet released); docs/superpowers/specs/2027-01-01-public-service-signing-design.md |
 | read-project-settings | none (#7667; on `main`, not yet released); docs/superpowers/specs/2026-12-31-read-project-settings-design.md |
 | recipes | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | refuse-duplicate-task | none (#7585; released in 0.54.0); docs/superpowers/specs/2026-12-30-refuse-duplicate-task-design.md |
@@ -292,6 +293,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | update-progress | none (9/9; Check 1703 waived 2026-12-27); docs/update-progress |
 | update-summary | none (9/9; Check 1575 passed 2026-12-23); docs/update-summary |
 | upgrade | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
+| viewer-cloud-access | none (#7654; on `main`, not yet released); docs/superpowers/specs/2027-01-01-viewer-cloud-access-design.md |
 | vision-model | none (Checks 520 and 521 passed 2026-12-26, the reserved 522 waived 2026-12-27); docs/vision-model |
 | voice | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | watch-mine-default | none (#7571; released in 0.54.0); docs/superpowers/specs/2026-12-30-watch-mine-default-design.md |

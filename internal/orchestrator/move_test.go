@@ -12,7 +12,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
-	"github.com/dimipaun/fugaro/internal/rigor"
 )
 
 const (
@@ -1254,30 +1253,6 @@ func TestResidentCarryWaitsForATwinsRun(t *testing.T) {
 	}
 }
 
-// The ladder starts nothing for an item whose task another item is running.
-func TestTickLadderWaitsForATwinsRun(t *testing.T) {
-	now := o6Now()
-	w, its := spentOn(t, "wi-1", now, nil)
-	w.PlanTask = cg4PlanTask
-	for i := range its {
-		its[i].SpecDigest = orchestrator.SpecDigest(w)
-	}
-	for _, running := range []bool{false, true} {
-		items, intents := []orchestrator.WorkItem{w}, its
-		if running {
-			twin, it := o6OpenItem("twin", moveLiveRun, now, now)
-			twin.PlanTask = cg4PlanTask
-			items, intents = append(items, twin), append(intents[:len(intents):len(intents)], it)
-		}
-		h, l := ladderTick(t, stack(t, now, items, intents), now, moveNewRun)
-		h.reader.reports = []orchestrator.RunReport{{RunID: moveLiveRun, Started: true}}
-		l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
-		if h.step(); (len(l.launched) == 0) != running {
-			t.Errorf("twin running %v: the ladder launched %d", running, len(l.launched))
-		}
-	}
-}
-
 // An older release's command can write the plan's old node again: the item then
 // waits for the next update, and an empty node holds nothing.
 func TestTheOldQueuesPlanWrittenAgainAsksForAnUpdate(t *testing.T) {
@@ -1418,4 +1393,12 @@ func TestASucceededRunHoldsItsTwinInAnyPhase(t *testing.T) {
 			t.Errorf("beside a %s item whose run succeeded: started %v, item %s", phase, d.launcher.asked, w.Phase)
 		}
 	}
+}
+
+// stack is a node carrying the items and intents a test built.
+func stack(t *testing.T, now time.Time, items []orchestrator.WorkItem, intents []orchestrator.Intent) orchestrator.State {
+	t.Helper()
+	s := o6Node(t, now, items...)
+	s.Intents = intents
+	return s
 }

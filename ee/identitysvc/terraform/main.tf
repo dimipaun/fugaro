@@ -50,7 +50,7 @@ provider "google-beta" {
 }
 
 # Enabling an API is free and using it may be billed; nothing here disables one.
-# The project is the owner's and holds nothing else, so this root manages the APIs
+# The project is the owner's and holds only the join pages besides, so this root manages the APIs
 # it needs rather than leaving the runbook's reader a `gcloud services enable` to
 # remember.
 resource "google_project_service" "this" {

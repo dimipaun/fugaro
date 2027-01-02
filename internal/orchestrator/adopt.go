@@ -21,8 +21,8 @@
 // counted with the runs the daemon started (D2744) and the item meets the
 // plan's import on the same name instead of standing beside it (D2702, D2746).
 // What it does not write is an approval: only a person approves work (G4,
-// G15), so an adopted item is one nobody has read — the ladder will not merge
-// it (D2702), and the plan its run came from is named in one fact for the
+// G15), so an adopted item is one nobody has read and nothing merges it
+// (D2702), and the plan its run came from is named in one fact for the
 // session to import and take to that person (D2721, R5).
 //
 // Everything here is one pass over a node this release already knows how to
@@ -101,8 +101,8 @@ type RunInFlight struct {
 	// (task.TitleLine).
 	Title string
 	// Recipe is the recipe the run's loop came from, a name of the catalog
-	// (recipe.NameRE). It is what tells a ladder run in flight from a code
-	// change the project launched: the two recipes the ladder starts
+	// (recipe.NameRE). It is what tells a run of the old ladder from a code
+	// change the project launched: the two recipes it started
 	// (RecipeRebase, RecipeEscalate) are left where they are (codeChangeRuns).
 	Recipe string
 	// RigorTier is the expectation tier the run was dispatched at — one of
@@ -226,13 +226,12 @@ func Adopt(ctx context.Context, lister RunLister, node *Node) (int, error) {
 // that is neither the implement mode nor the empty one a spec that names none
 // carries is a run that is not a code change.
 //
-// The ladder's own runs are left the same way, and for the sharper reason: a
+// The old ladder's runs are left the same way, and for the sharper reason: a
 // rebase and the one stronger pass are runs of an item this node already
 // carries, and the id of one is the ledger's and never the item's
 // (Escalation.RunID, E12). A ladder run declares no mode, so it reads as an
 // implement run, and nothing claims its id — a second item for work that
-// already has one, sitting running with an intent no runner ever reports on and
-// no rung that could merge it. The claim (adoption.read) covers the ladder run
+// already has one, sitting running with an intent no runner ever reports on. The claim (adoption.read) covers the ladder run
 // whose move has landed; this covers the one a crash left with the launch and
 // not the ledger.
 //
@@ -258,11 +257,8 @@ func codeChangeRuns(found []RunInFlight) []RunInFlight {
 	return out
 }
 
-// ladderRecipe reports whether a run is one the escalation ladder started: rung
-// 0's rebase or the one stronger pass of rung 2, the two recipes this release's
-// ladder launches (ladderOuter). What it is for is adoption's own bound and not
-// the ladder's: a run of either is a run of an item already on the node, so
-// there is never an item for adoption to write.
+// ladderRecipe reports whether a run is one the old ladder started. It is a run of
+// an item already on the node, so there is never an item for adoption to write.
 func ladderRecipe(name string) bool { return name == RecipeRebase || name == RecipeEscalate }
 
 // adoptNow is the server's clock as adoption stamps with it (D1230). The store
@@ -427,8 +423,7 @@ func (a *adoption) take(r RunInFlight, now time.Time) bool {
 	next := p.state.Clone()
 	// A plan's node holds the plan's items and nothing derived from them: the
 	// item goes in alone, with no dependency to resolve (validate.go resolves
-	// depends_on inside the one state, F44) and no escalation (X1's Adopted
-	// mark is what the ladder reads).
+	// depends_on inside the one state, F44).
 	next.WorkItems = append(next.WorkItems, item)
 	next.Intents = append(next.Intents, intent)
 	if err := ValidateState(next); err != nil {
@@ -535,8 +530,7 @@ func (a *adoption) setFact(p *adoptPlan, key, value string) {
 // adoptedRun is the one item and the one intent adoption writes for a run.
 //
 // The item is the run (D2702): its id is the run id, it is running because the
-// run is, its plan task is the launch's, and it is marked adopted, which is
-// what the ladder reads before it merges anything (X1). It carries no approval:
+// run is, its plan task is the launch's, and it is marked adopted (X1). It carries no approval:
 // a person approves work, and an item nobody has read is not one.
 //
 // Its free text is clipped as every other writer of this document clips it
@@ -551,8 +545,7 @@ func (a *adoption) setFact(p *adoptPlan, key, value string) {
 // CountsOf read intents and nothing else, F54). Its approval stamp is the
 // adoption's own, because an intent commits under an approval and an adopted
 // run has none — nothing reads that field except against an approval the item
-// carries (approvalCovers, spentBy), and the item carries none, which is
-// exactly why the ladder leaves the item to a person.
+// carries (approvalCovers, spentBy), and the item carries none.
 func adoptedRun(r RunInFlight, now time.Time) (WorkItem, Intent) {
 	item := WorkItem{
 		ID:        r.RunID,

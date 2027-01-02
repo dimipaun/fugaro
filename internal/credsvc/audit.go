@@ -246,6 +246,13 @@ const (
 	// orchestrator daemon, which holds no run identity and is not a job of this
 	// installation (callerWithoutJobPurpose, repositoryOnlyPurpose).
 	PurposeMergeMint = "merge_mint"
+	// PurposeBitbucketMerge is one merge the service asked Bitbucket for, for the
+	// orchestrator daemon (D4981): the merge mint's line with the chosen Bitbucket
+	// token's name, written before the merge because a merge cannot be undone.
+	PurposeBitbucketMerge = "bitbucket_merge"
+	// PurposeBitbucketDraft is one pull request the service marked ready, or made
+	// a draft again, for the orchestrator daemon: the merge's line.
+	PurposeBitbucketDraft = "bitbucket_draft"
 	// PurposeWorkflowSecret is one of a repository's workflow secrets served to
 	// the job of the workflow that declares it (B3.2, G19): the act the
 	// workflow-secrets route answers when the job's own mount has been taken
@@ -521,7 +528,7 @@ const (
 func ValidPurpose(purpose string) bool {
 	switch purpose {
 	case PurposeForward, PurposeProbe, PurposeMint, PurposeReviewSign, PurposeReviewVerify, PurposeBitbucketRead, PurposeBitbucketFetch, PurposeGitHubRead,
-		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeLadderComment, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposeFollowUpTrust, PurposePersonProjects, PurposePersonVerify, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
+		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeBitbucketMerge, PurposeBitbucketDraft, PurposeWorkflowSecret, PurposeLabel, PurposeLadderComment, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposeFollowUpTrust, PurposePersonProjects, PurposePersonVerify, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
 		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken, PurposeActionsToken, PurposePersonActions,
 		PurposeStorageToken,
@@ -557,7 +564,7 @@ func credentialWithoutTier(purpose string) bool {
 	return purpose == PurposeMint || purpose == PurposeReviewSign ||
 		purpose == PurposeReviewVerify || purpose == PurposeBitbucketRead || purpose == PurposeBitbucketFetch ||
 		purpose == PurposeGitHubRead || purpose == PurposeGit ||
-		purpose == PurposeBitbucketAPI || purpose == PurposeMergeMint ||
+		purpose == PurposeBitbucketAPI || purpose == PurposeMergeMint || purpose == PurposeBitbucketMerge || purpose == PurposeBitbucketDraft ||
 		purpose == PurposeWorkflowSecret || purpose == PurposeLabel || purpose == PurposeLadderComment ||
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGit ||
@@ -596,7 +603,7 @@ func callerWithoutJobPurpose(purpose string) bool {
 		purpose == PurposePoolDesignate || purpose == PurposePauseCancel ||
 		purpose == PurposePauseRequest ||
 		purpose == PurposePauseResume ||
-		purpose == PurposeMergeMint || purpose == PurposeLabel || purpose == PurposeLadderComment ||
+		purpose == PurposeMergeMint || purpose == PurposeBitbucketMerge || purpose == PurposeBitbucketDraft || purpose == PurposeLabel || purpose == PurposeLadderComment ||
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGrant ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||
@@ -664,7 +671,7 @@ func credentiallessPurpose(purpose string) bool {
 // over several repositories, or no credential at all.
 func repositoryOnlyPurpose(purpose string) bool {
 	return purpose == PurposeBitbucketRead || purpose == PurposeBitbucketFetch || purpose == PurposeGitHubRead || purpose == PurposePersonActions ||
-		purpose == PurposeMergeMint || purpose == PurposeLabel || purpose == PurposeLadderComment ||
+		purpose == PurposeMergeMint || purpose == PurposeBitbucketMerge || purpose == PurposeBitbucketDraft || purpose == PurposeLabel || purpose == PurposeLadderComment ||
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||
 		purpose == PurposeBuildProxy || purpose == PurposePersonProjects

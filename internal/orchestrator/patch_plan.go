@@ -57,16 +57,18 @@ type PlanApproveItem struct {
 
 // applyPlanApprove approves the items the op lists, at the digests it carries.
 //
-// Five things leave an item unapproved, and none of them fails the patch: the
+// Six things leave an item unapproved, and none of them fails the patch: the
 // node may no longer carry it, it may not be an item of the node the op names,
-// it may already be finished or running (Approvable), or its spec may have moved since the person read
+// it may already be finished or running (Approvable), its runs may be used up
+// where no person sends the op (RunsSpentError), or its spec may have moved since the person read
 // it. That one is recorded as one fact naming the item, so that a person who
 // approved a plan whose re-import changed a task learns which task did not go
 // rather than finding out when it never launches (the shape D2740 gives the
 // same situation). The others are silent: an id the node does not carry is not
 // a question about the item, an item of another node is one this op was never
 // about, a finished item needs no approval and has nothing left to do, and the
-// caller names the running ones, which it reads off the state it sent.
+// caller names the running and the used-up ones, which it reads off the state it
+// sent.
 //
 // The op is all-or-nothing in the one direction that matters: nothing here
 // refuses the patch, so one item that cannot be approved cannot hold up the
@@ -85,8 +87,6 @@ func applyPlanApprove(s *State, op PlanApproveOp, a Actor) error {
 	if len(op.Items) == 0 {
 		return fmt.Errorf("%w: an approval of %s carries the items it approves", ErrInvalid, safetext.OneLine(node))
 	}
-	at := stamp(a.Now)
-	by := cleanLine(a.Name, MaxActorNameRunes)
 	for _, item := range op.Items {
 		i, ok := s.indexOf(item.ID)
 		if !ok {
@@ -107,19 +107,18 @@ func applyPlanApprove(s *State, op PlanApproveOp, a Actor) error {
 			// digest there is nothing here for the person to do.
 			continue
 		}
+		if a.Class != Person && needsOwner(*s, *w) != nil {
+			continue
+		}
 		if SpecDigest(*w) != item.Digest {
 			recordPlanApproveSkip(s, item.ID, a.Class)
 			continue
 		}
-		if Approvable(*s, *w) != nil {
+		// A list read before a split would end it, and its pieces go on by themselves.
+		if Approvable(*s, *w) != nil || s.split(*w) && !s.NeedsPerson(*w) {
 			continue
 		}
-		w.Approved = &Approval{By: by, At: at, SpecDigest: item.Digest, Attempts: ApprovalAttempts}
-		// The spent marker belongs to the approval it was spent on, so a new
-		// one clears it — applyApprove's rule, for the same reason.
-		w.SpentApprovalAt = nil
-		w.SpentApprovalBy = ""
-		reopenBump(w)
+		approve(s, w, a)
 	}
 	return nil
 }

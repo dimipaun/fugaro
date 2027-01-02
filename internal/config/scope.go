@@ -59,7 +59,6 @@ const (
 	whySecrets          = "a template may declare the names a shared workflow needs; the owner's workflow_secrets rule decides which repository may fetch each value"
 	whyFollowup         = "it decides whose comments steer a run with the repository's credentials"
 	whyRepoShape        = "it is the repository's own"
-	whyMerge            = "it is read from the repository's file at its base branch, never from the pull request it judges"
 	whyCredentialAccess = "it names a credential or pool the local config (never the project layer) allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them — the same reason agent.oauth_token is refused here"
 	whyRemoved          = "it was removed in 0.7.0 (" + MigrationDoc + ")"
 	whyGradeModel       = "the grades are retired: an engine's strength replaces them, so a repository's entry is dropped and named where it is written and refused on the default branch (D3298)"
@@ -121,9 +120,6 @@ var Scopes = []ScopeRow{
 	{Key: "git.pr.title_pattern", In: InProject | InRepo},
 	{Key: "git.pr.title_fallback_prefix", In: InProject | InRepo},
 	{Key: "readonly_paths", In: InRepo, Why: "the run reads it from the start commit of the repository's own file, so an agent's edit does not switch it off for the run that makes it"},
-	{Key: "merge.rules", In: InRepo, Why: whyMerge},
-	{Key: "merge.tests", In: InRepo, Why: whyMerge},
-	{Key: "merge.method", In: InRepo, Why: whyMerge},
 	{Key: "agent.auth", In: InProject | InRepo, Retired: InProject | InRepo, RetiredWhy: whyRetiredAuth},
 	// The model choice (B3, D3237) lost its repository half in release B (XB1):
 	// the project sets it for every repository of it, `--model` is the one

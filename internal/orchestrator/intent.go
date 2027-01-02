@@ -70,14 +70,6 @@ func startable(p Phase) bool {
 // direction that starts nothing.
 type crossPhases map[string]Phase
 
-// dependenciesDone reports whether every item this one depends on is done, read
-// off the one node the item is on. It is dependenciesMet with no reading of the
-// other orchestrators: what a caller that holds one — a cycle's plan — uses is
-// that function, and every other caller's items depend on their own node's.
-func dependenciesDone(s State, w WorkItem) bool {
-	return dependenciesMet(s, nil, w)
-}
-
 // dependenciesMet reports whether every item this one depends on is done: the
 // items of its own node read off s, and the items of other orchestrators read
 // off the phases a cycle resolved for this node's references (D3208). A
@@ -157,7 +149,7 @@ func WaitsFor(ctx context.Context, r CrossReader, nodes []State) func(State, Wor
 func approvalAttempts(s State, itemID string, at time.Time) ([]Intent, Digest, bool) {
 	var attempts []Intent
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(at) && !it.isBump() {
+		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(at) && it.ownRun() {
 			attempts = append(attempts, it)
 		}
 	}
@@ -168,29 +160,14 @@ func approvalAttempts(s State, itemID string, at time.Time) ([]Intent, Digest, b
 	return attempts, attempts[0].SpecDigest, true
 }
 
-// approvalAts is the approvals an item's intents name, each one once, in the
-// order the state carries them.
-func approvalAts(s State, itemID string) []time.Time {
-	var ats []time.Time
-	for _, it := range s.Intents {
-		if IntentItem(it.ID) != itemID || slices.ContainsFunc(ats, it.ApprovalAt.Equal) {
-			continue
-		}
-		ats = append(ats, it.ApprovalAt)
-	}
-	return ats
-}
-
 // normalRunsUnder is how many of an item's attempts under one approval are runs
 // of the spec that approval covers, which is the count ApprovalAttempts bounds
 // (G15, D2042). The person's approval pays for the item's own recipe; a run of
-// another recipe the ladder launched under the same approval — a rebase, the
-// one stronger pass — is the ladder's own, is counted by LadderRuns, and spends
-// nothing of theirs.
+// another recipe under the same approval spends nothing of theirs.
 func normalRunsUnder(s State, w WorkItem, approval Approval) int {
 	n := 0
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == w.ID && it.ApprovalAt.Equal(approval.At) && it.SpecDigest == approval.SpecDigest && !it.isBump() {
+		if IntentItem(it.ID) == w.ID && it.ApprovalAt.Equal(approval.At) && it.SpecDigest == approval.SpecDigest && it.ownRun() {
 			n++
 		}
 	}
@@ -200,12 +177,12 @@ func normalRunsUnder(s State, w WorkItem, approval Approval) int {
 // newestUnder is the newest attempt of one item recorded under one approval as
 // a run of one spec, which is the last word a run had on that work, and false
 // when the item carries none. An attempt under the same approval of another
-// digest — a run of another recipe the ladder launched — is not the item's own
+// digest — a run of another recipe — is not the item's own
 // attempt, so it is not the one either reader below is asking about.
 func newestUnder(s State, itemID string, at time.Time, digest Digest) (Intent, bool) {
 	newest, found := Intent{}, false
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) != itemID || !it.ApprovalAt.Equal(at) || it.SpecDigest != digest || it.isBump() {
+		if IntentItem(it.ID) != itemID || !it.ApprovalAt.Equal(at) || it.SpecDigest != digest || !it.ownRun() {
 			continue
 		}
 		if !found || IntentAttempt(it.ID) > IntentAttempt(newest.ID) {
@@ -216,11 +193,10 @@ func newestUnder(s State, itemID string, at time.Time, digest Digest) (Intent, b
 }
 
 // failedUnder reports whether the newest attempt the approval covers failed,
-// which is the only thing a retry answers, and the only thing the ladder starts
-// the item's own recipe over after (LadderLaunch). A refusal, a cancellation
+// which is the only thing a retry answers. A refusal, a cancellation
 // and a success are not failures, and an attempt that has not reported is not
 // one to retry either. An attempt under the same approval that the approval
-// does not cover — a run of another recipe the ladder launched — is not the
+// does not cover — a run of another recipe — is not the
 // item's own last attempt, so it neither answers a retry nor stops one.
 func failedUnder(s State, itemID string, at time.Time, digest Digest) bool {
 	newest, ok := newestUnder(s, itemID, at, digest)
@@ -229,14 +205,6 @@ func failedUnder(s State, itemID string, at time.Time, digest Digest) bool {
 
 // approvalCovers reports whether the standing approval is the one an intent
 // spent: recovery re-issues only what a person has not replaced.
-//
-// A ladder intent is covered here like any other attempt of the item's own
-// recipe: a rung 1 resume carries the At of the approval that covers it, which
-// is why a resume a person's approval still stands over is re-issued by
-// approvalCovers and one under an approval a retry spent is re-issued by
-// spentBy. Neither of them reads the ladder at all: what a crash left is an
-// attempt of an item the approval covers (D2042), and a daemon that re-issued
-// only the approval's own two would leave every rung 1 resume abandoned.
 func approvalCovers(w WorkItem, it Intent) bool {
 	a := w.Approved
 	return a != nil && a.At.Equal(it.ApprovalAt) && a.SpecDigest == it.SpecDigest
@@ -245,18 +213,15 @@ func approvalCovers(w WorkItem, it Intent) bool {
 // spentBy reports whether the item's spent marker names the approval this
 // intent spent. Committing a retry's intent clears Approved in the same write,
 // so "the approval still stands" alone would abandon every retry that crashed
-// before its task existed — and every rung 1 resume, which is committed under
-// an approval that is spent already (D2042, G15).
+// before its task existed.
 func spentBy(w WorkItem, it Intent) bool {
 	return w.SpentApprovalAt != nil && w.SpentApprovalAt.Equal(it.ApprovalAt)
 }
 
-// ladderCoveredAt is the At of the approval that covers the ladder's launch on
-// an item: the approval standing on it, or the one a retry spent, which the
-// item's marker names (D2042). It is false for an item with no approval to
-// spend — one nobody has approved, or one a finish cleared — and the ladder
-// launches nothing under it: its runs are the approval's to spend and it has
-// none of its own (G6, F21).
+// ladderCoveredAt is the At of the approval an item's runs are started under: the
+// one standing on it, or the one a retry spent, which the item's marker names
+// (D2042). It is false for an item with no approval to spend — one nobody has
+// approved, or one a finish cleared — and nothing starts for such an item.
 func ladderCoveredAt(w WorkItem) (time.Time, bool) {
 	if a := w.Approved; a != nil {
 		return a.At, true
@@ -267,9 +232,8 @@ func ladderCoveredAt(w WorkItem) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// ladderCoveredDigest is the digest that approval covers, read for the launch
-// the ladder is about to make: the one the approval carries while it stands,
-// and, once it is spent, the one the item's attempts under it ran.
+// ladderCoveredDigest is the digest that approval covers: the one it carries while
+// it stands and, once it is spent, the one the item's attempts under it ran.
 func ladderCoveredDigest(s State, w WorkItem, at time.Time) (Digest, bool) {
 	if a := w.Approved; a != nil {
 		return a.SpecDigest, true
@@ -285,29 +249,18 @@ func ladderCoveredDigest(s State, w WorkItem, at time.Time) (Digest, bool) {
 // which needs the newest attempt the approval covers to have failed.
 //
 // What the allowance counts is the approval's own runs and nothing beside them
-// (G15): a run of another recipe the ladder launched under the same At — a
-// rebase, the one stronger pass — is the ladder's, and a person's two attempts
-// are still theirs to spend. A rung 1 resume is not planned here at all
-// (LadderLaunch): the ladder's executor asks for that one, and what this
-// function reads is what a person's approval plans by itself.
+// (G15): a run of another recipe under the same At leaves a person's two attempts
+// theirs to spend.
 //
-// The write that records the attempt does not count that way yet, so a retry
-// this plans over a ladder run recorded under the approval is one it refuses
-// (TestRetryOverALadderRunIsRefusedByTheWriteSide, and the gap this task
-// reports): patch.go's commitIntent spends the allowance by every attempt
-// recorded under it, whatever recipe ran it (AttemptsUnder). What the write
-// side owes is this count, and until it holds it the item waits — the direction
-// that starts nothing rather than the one that spends a person's attempt on a
-// run the ladder launched.
+// The task's limit counts wider: every run of any kind takes one (runsLeft),
+// and with none left nothing starts here, whatever the two attempts say.
 //
 // other is what this cycle resolved the item's cross references to (D3208), and
 // nil for a caller that holds no such reading: an item depending on another
 // orchestrator's work then waits, which is the direction a plan that cannot see
 // the far end fails in.
 //
-// A held item is skipped here, by the ladder — its launches (ladderLaunchable),
-// the rung that merges and the one that splits (merge, split) — and by the
-// stalled merge (stalledLand): the hold is the pause a person or a session puts
+// A held item is skipped here, by the next-move step and by the landing step: the hold is the pause a person or a session puts
 // on one item (HoldFactKey), and a plan that launched under it would be
 // launching exactly what the pause is for. Nothing else about the
 // item changes — the approval keeps standing, the phase stays where the loop
@@ -331,7 +284,7 @@ func nextAttempt(s State, other crossPhases, w WorkItem) (Action, bool) {
 		return Action{}, false
 	}
 	under := normalRunsUnder(s, w, *approval)
-	if under >= approval.Attempts {
+	if under >= approval.Attempts || runsLeft(s, w) == 0 {
 		// The allowance is spent. What opens another one is a person, and the
 		// daemon cannot approve anything on their behalf.
 		return Action{}, false
@@ -361,6 +314,10 @@ func nextAttempt(s State, other crossPhases, w WorkItem) (Action, bool) {
 		// is not one, and neither is a run a person stopped.
 		return Action{}, false
 	}
+	if _, moves := other[movesKey]; moves && counted(w) && w.Phase != PhaseQueued {
+		// The next-move step has it. One that is queued was put back by a person.
+		return Action{}, false
+	}
 	action.Kind = ActionRetry
 	return action, true
 }
@@ -376,7 +333,8 @@ func nextAttempt(s State, other crossPhases, w WorkItem) (Action, bool) {
 // under it, and so is a finished item, whatever its spec and whichever approval
 // the attempt spent. Each leaves the note that says which of the three it was.
 func recovery(s State, view RunView, w WorkItem, it Intent, now time.Time) (Action, bool) {
-	if view.Run(it.RunID).Started {
+	if it.Kind == IntentLand || view.Run(it.RunID).Started {
+		// A landing starts no run: the landing step takes it up again itself.
 		return Action{}, false
 	}
 	if now.Sub(it.At) < ClaimTTL {
@@ -491,7 +449,7 @@ func openAttempt(s State, itemID, intentID, runID string) (WorkItem, Intent, err
 	if !open || it.ID != intentID || it.RunID != runID {
 		return WorkItem{}, Intent{}, fmt.Errorf("%w: %q carries no attempt recorded as %q under run %q", ErrInvalid, safetext.OneLine(itemID), safetext.OneLine(intentID), safetext.OneLine(runID))
 	}
-	if w.Phase.Done() || SpecDigest(w) != it.SpecDigest || !(approvalCovers(w, it) || spentBy(w, it)) {
+	if it.Kind == IntentLand || w.Phase.Done() || SpecDigest(w) != it.SpecDigest || !(approvalCovers(w, it) || spentBy(w, it)) {
 		return WorkItem{}, Intent{}, fmt.Errorf("%w: the attempt %q of %q is not one to start", ErrInvalid, safetext.OneLine(it.ID), safetext.OneLine(itemID))
 	}
 	return w, it, nil

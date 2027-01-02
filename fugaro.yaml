@@ -64,6 +64,12 @@ security:
     - { name: own-init-flow, match: "internal/initflow/**", category: guards }
     - { name: own-classifier, match: "internal/orchestrator/**", category: guards }
     - { name: own-console-main, match: "console/src/main/**", category: guards }
+    - { name: own-git-host-adapters, match: "internal/gitprov/**", category: guards }
+    - { name: own-published-project-policy, match: "internal/projectpolicy/**", category: guards }
+    - { name: own-identity-wire-formats, match: "internal/identitywire/**", category: guards }
+    - { name: own-orchestrator-commands, match: "internal/cli/orchestrator*.go", category: guards }
+    - { name: own-review-artifact, match: "internal/runner/reviewartifact.go", category: guards }
+    - { name: own-merge-judge, match: "internal/runner/merge*.go", category: guards }
     - { name: own-terraform, match: "deploy/terraform/**", category: targets }
     - { name: own-infra-runner, match: "internal/infra/**", category: targets }
     - { name: own-images, match: "images/**", category: infrastructure }

@@ -446,6 +446,7 @@ func policyWithoutJudgedMembers(p *projectpolicy.Policy) projectpolicy.Policy {
 	out.Credentials = nil
 	out.Orchestrator = nil
 	out.OrchestratorEnabled = nil
+	out.LandingPolicy, out.RunsPerTask = "", 0 // judged among the caps
 	return out
 }
 

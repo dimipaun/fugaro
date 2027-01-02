@@ -793,6 +793,15 @@ Run by the owner. No agent runs any step.
 | 1624 | A pull request that is not ready moves on with nobody acting | OW2 |
 | 1625 | An agent is a client of the daemon; only a person's word lands | OW2 |
 
+## Before `main`
+
+What the targeted tests of the tasks do not cover:
+
+- `go run ./scripts/ci-readmap`
+- `npm run check` in `website/`
+- `go test ./internal/cli/ -run TestWriterConformanceTheOwnerWritesTheKey -count=1` (about 10 minutes)
+- `go test -race ./internal/orchestrator/ -run Land -count=1`
+
 ## After a deploy
 
 `fugaro update`. It deploys the credentials service, then raises the state to version 8 (ST0), closes an open breaker question (BR4) and drops the ladder's settings (MV8).
@@ -801,6 +810,25 @@ Permissions only the owner can grant on the host. `fugaro update` and `doctor` n
 
 - **GitHub:** read access to checks, commit statuses and **administration** for the Fugaro App (LD11, F30). Without them nothing lands on GitHub.
 - **Bitbucket:** the permission to merge, if the credential lacks it (U3, LD5).
+
+For the release notes:
+
+- **Landing is on by default** (`signed-sensitive`), also where the key was never published. To stay manual, set `landing_policy` before `fugaro update`.
+- A pull request whose rigor is `critical` always waits for a person, under every `landing_policy`.
+- `landing_policy` decides what merges. `merge:` in `fugaro.yaml` and `escalation.merge_rules` no longer do.
+- `escalation.cost_ceiling` is gone: `orchestrator_runs_per_task` and the budget caps limit a task now.
+- `escalation.ready_drafts: false` is gone: the daemon may make a draft ready when it lands it. `landing_policy: manual` stops that.
+- A `fugaro.yaml` that still has `merge:` loads, and `fugaro validate` says to delete it.
+- An item that failed under 0.54.0 with its approval used up stays stopped until a person approves it again. `state` and `watch` say so.
+- A `security:` row may not take the name of one of Fugaro's seven new rows, such as `git-host-adapters` and `merge-judge`.
+- Once `orchestrator_runs_per_task` or `landing_policy` is set, a CLI of 0.54.0 or earlier on that machine refuses its local file.
+- A run that is cancelled, or succeeds and names no pull request, stops its item for a person when other items depend on it: cancel the item to let them start, or approve it to run again.
+- On GitHub the judge reads the log of a failed Actions check, where the App is granted the optional Actions: Read. Without it nothing else changes.
+- A release bump counts toward a task's runs.
+- A follow-up waits while its host cannot be read.
+- A check that reads `action_required` or `stale` is held, not failed.
+- A pull request goes to a person when the daemon did not start its run, or the run is from before state version 10.
+- Fugaro closes no pull request after a restart or a split. A person is told once.
 
 ## Considered and declined
 

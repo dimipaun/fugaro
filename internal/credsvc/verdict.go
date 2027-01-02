@@ -65,6 +65,9 @@ const signAlgorithm = "HMAC-SHA-256"
 // other.
 const frameVersion = "v1"
 
+// taskFrameVersion is the frame that also covers the digest of the run's task.
+const taskFrameVersion = "v2"
+
 // digestRE is the shape of the digest a sign call carries: the lowercase hex of
 // the 32 bytes of a SHA-256. The digest is the one field of the request and it
 // is held to this shape before anything is read or written: a frame built over
@@ -82,6 +85,9 @@ type SignRequest struct {
 type SignResponse struct {
 	Alg       string `json:"alg"`
 	Signature string `json:"signature"`
+	// TaskSignature covers the same digest and the run's task digest. It is
+	// absent where the run's identity states no task digest.
+	TaskSignature string `json:"task_signature,omitempty"`
 }
 
 // signFrame builds the message a verdict's signature is taken over (D1073):
@@ -100,7 +106,10 @@ type SignResponse struct {
 // It is written once so that it has one spelling: the verify route (C3.9f)
 // recomputes these bytes, and a second spelling of the frame in that handler
 // would be a signature this service makes and refuses to read.
-func signFrame(slug, run, digest string) ([]byte, error) {
+//
+// A task digest makes it the v2 frame, one line longer: that digest is the
+// identity's own at the sign and the caller's expectation at the verify.
+func signFrame(slug, run, digest, taskDigest string) ([]byte, error) {
 	switch {
 	case !token.ValidSegment(slug):
 		return nil, errors.New("the run identity's repository is not a usable frame field")
@@ -108,6 +117,11 @@ func signFrame(slug, run, digest string) ([]byte, error) {
 		return nil, errors.New("the run identity's run id is not a usable frame field")
 	case !digestRE.MatchString(digest):
 		return nil, errors.New("the digest is not the 64 lowercase hex characters of a SHA-256")
+	case taskDigest != "" && !token.ValidTaskDigest(taskDigest):
+		return nil, errors.New("the task digest is not sha256: and 64 lowercase hex characters")
+	}
+	if taskDigest != "" {
+		return []byte(taskFrameVersion + "\n" + slug + "\n" + run + "\n" + digest + "\n" + taskDigest), nil
 	}
 	return []byte(frameVersion + "\n" + slug + "\n" + run + "\n" + digest), nil
 }
@@ -321,7 +335,11 @@ func (s *Server) sign(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
 		return
 	}
-	frame, err := signFrame(id.Slug, id.Run, signReq.Digest)
+	frame, err := signFrame(id.Slug, id.Run, signReq.Digest, "")
+	var taskFrame []byte
+	if err == nil && id.TaskDigest != "" {
+		taskFrame, err = signFrame(id.Slug, id.Run, signReq.Digest, id.TaskDigest)
+	}
 	if err != nil {
 		// The digest was held to its shape above and the slug and the run are
 		// the verified identity's own, so this is unreachable through a served
@@ -352,9 +370,13 @@ func (s *Server) sign(ctx context.Context, w http.ResponseWriter, r *http.Reques
 			"the one-signature mark could not be taken, so the service signed nothing")
 		return
 	}
-	body, err := json.Marshal(SignResponse{Alg: signAlgorithm, Signature: hex.EncodeToString(frameMAC(key, frame))})
+	ans := SignResponse{Alg: signAlgorithm, Signature: hex.EncodeToString(frameMAC(key, frame))}
+	if taskFrame != nil {
+		ans.TaskSignature = hex.EncodeToString(frameMAC(key, taskFrame))
+	}
+	body, err := json.Marshal(ans)
 	if err != nil {
-		// Unreachable: the answer is two strings, and a body the service
+		// Unreachable: the answer is strings only, and a body the service
 		// cannot build is refused rather than answered with half of itself.
 		s.log.Error("credsvc: the sign route's answer could not be built", "error", err)
 		s.refuseCall(ctx, w, id, purpose, name, "", StatusUnavailable, ErrorStateUnavailable, signUnauditedRefusal)
@@ -433,6 +455,9 @@ type VerifyRequest struct {
 	Signature  string `json:"signature"`
 	Run        string `json:"run"`
 	Repository string `json:"repository"`
+	// TaskDigest asks about SignResponse.TaskSignature instead: whether the run
+	// that signed this digest was launched with this task.
+	TaskDigest string `json:"task_digest,omitempty"`
 }
 
 // VerifyResponse is the verify route's answer (§5.3): ONE refusal bit and
@@ -481,6 +506,8 @@ func readVerifyRequest(body []byte) (VerifyRequest, error) {
 		return VerifyRequest{}, errors.New("the call's repository is not a usable frame field")
 	case !token.ValidSegment(req.Run):
 		return VerifyRequest{}, errors.New("the call's run is not a usable frame field")
+	case req.TaskDigest != "" && !token.ValidTaskDigest(req.TaskDigest):
+		return VerifyRequest{}, errors.New("the call's task digest is not sha256: and 64 lowercase hex characters")
 	}
 	return req, nil
 }
@@ -514,10 +541,10 @@ func signatureMatches(want []byte, presented string) bool {
 	return verifyEqual(want, got)
 }
 
-// auditVerify writes one verify line: the verifier as its caller and the
-// review-signing key as its credential, and NEITHER a run nor a job (§5.5) —
-// a verifier holds no run identity and is not a job of this installation, so
-// there is nothing else the line could say. It does not go through
+// auditVerify writes one verify line: the verifier or the orchestrator as its
+// caller and the review-signing key as its credential, and NEITHER a run nor a
+// job (§5.5) — neither caller holds a run identity or is a job of this
+// installation, so there is nothing else the line could say. It does not go through
 // Identity.Audit because there is no Identity: the verify path is answered
 // ahead of Verify, which is the only thing that builds one.
 func (s *Server) auditVerify(ctx context.Context, caller, purpose, credential, status string) error {
@@ -605,6 +632,15 @@ func (s *Server) verify(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return
 	}
 	caller, err := s.cfg.Auth.VerifyVerifier(ctx, tok)
+	if errors.Is(err, ErrUnverifiedJob) {
+		// The daemon checks a review before it lands on it: admitted here as
+		// the orchestrator, so the verifier list never has to hold its account.
+		if o, oerr := s.cfg.Auth.VerifyOrchestrator(ctx, tok); oerr == nil {
+			caller, err = o, nil
+		} else if !errors.Is(oerr, ErrUnverifiedJob) {
+			err = oerr
+		}
+	}
 	if err != nil {
 		s.refuseVerifier(w, err)
 		return
@@ -633,7 +669,7 @@ func (s *Server) verify(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		s.refuseVerify(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
 		return
 	}
-	frame, err := signFrame(req.Repository, req.Run, req.Digest)
+	frame, err := signFrame(req.Repository, req.Run, req.Digest, req.TaskDigest)
 	if err != nil {
 		// Every field was held to its shape by readVerifyRequest above, so this
 		// is unreachable through a served call — and it is answered rather than

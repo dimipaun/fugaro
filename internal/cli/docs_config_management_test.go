@@ -533,8 +533,8 @@ const (
 // #7640 retires `stages.*.claude_account`, so its eight named rows leave the
 // allowlist for the accounts family.
 const (
-	cfmRegistryRows   = 637
-	cfmAllowlistNamed = 144
+	cfmRegistryRows   = 625
+	cfmAllowlistNamed = 140
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {
@@ -847,6 +847,11 @@ func TestDocsConfigManagementRelativeCitationsResolve(t *testing.T) {
 // `escalation.merge_rules`.
 //
 // Phone access adds one row and one named: `mobile.enabled`.
+//
+// Retiring the merge rules takes their three rows out, all named.
+//
+// MV8 of docs/orchestrator-reliability/ takes the eleven `escalation.*` rows out,
+// three named and eight by prefix.
 //
 // It counts through the same predicate the write path uses, so the test and the
 // command cannot disagree about what "the allowlist carries" means: the three

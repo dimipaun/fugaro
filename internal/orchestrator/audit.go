@@ -75,7 +75,7 @@ type Entry struct {
 	Text       string    `json:"text,omitempty"`
 	// Actor is empty on a line an earlier release wrote.
 	Actor string `json:"actor,omitempty"`
-	// RunID is the run a ladder rung 0 or rung 2 line started.
+	// RunID is the run a line of the old ladder started (LadderRunLines).
 	RunID string `json:"run_id,omitempty"`
 }
 
@@ -141,6 +141,17 @@ func ReadAudit(ctx context.Context, db Reader, agentID string, since time.Durati
 		}
 	}
 	return AuditRead{Entries: kept, Since: cut}, nil
+}
+
+// Logged reports whether the log holds the one event of subject and transition.
+func Logged(ctx context.Context, db Reader, agentID, subject, transition string) (bool, error) {
+	path, err := PathAudit(agentID)
+	if err != nil {
+		return false, err
+	}
+	var e Entry
+	_, err = db.Get(ctx, path+"/"+EntryID(subject, transition), &e)
+	return e.ID != "", err
 }
 
 // SortEntries puts a log in the order it is read in, in place: the server's

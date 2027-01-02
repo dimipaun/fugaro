@@ -1,4 +1,4 @@
-// The long-run triage rule: what the daemon decides about a run that has
+// The long-run triage rule: what `fugaro runs watch` says about a run that has
 // outlived its threshold, as pure code (O14a, BF2; D1244-D1247, G12).
 //
 // A run can outlive its usefulness without failing. The rule reads three
@@ -6,15 +6,12 @@
 // answers it, and the open findings the runner finalized with — and answers
 // one of four outcomes: escalate to a person, recommend only, merge as-is, or
 // restart as smaller work. It decides and does nothing else: no clock, no
-// store, no provider call and no model. The daemon's tick gathers the three
-// readings and acts on the answer (O14b), which is what makes the same run
-// triaged twice the same decision, and what lets the whole merge gate be
-// tested without a cloud, a repository or a waiting period.
+// store, no provider call and no model. Nothing acts on the answer: the daemon
+// moves and lands by its own steps.
 //
 // Two properties carry the weight. The four outcomes are tried in one fixed
 // order — escalate, then recommend-only, then merge-as-is, then restart — so a
-// run two of the readings cover is decided by rule rather than by the order a
-// tick happens to check. And an input the rule cannot read is never evidence
+// run two of the readings cover is decided by rule. And an input the rule cannot read is never evidence
 // against the run: it takes recommend-only, which merges, cancels and restarts
 // nothing, and names the input it could not read. The merge is the one outcome
 // that lands work without a person, so it is taken only on positive evidence
@@ -241,8 +238,7 @@ type Progress struct {
 }
 
 // TriageInput is everything the rule reads, and everything it is given: the
-// age thresholds belong to the caller (the escalation ladder's per-mode
-// table), so the rule knows no hours of its own and takes no clock.
+// age thresholds belong to the caller (TriageAfter), so the rule knows no hours of its own and takes no clock.
 type TriageInput struct {
 	// Record is the run's own record. The job's service account writes it, so
 	// the paths in it are the run's own account of what it changed and the
@@ -270,11 +266,6 @@ type TriageInput struct {
 	// patience with it. The rule reads no clock of its own (D1230).
 	Elapsed   time.Duration
 	Threshold time.Duration
-	// State and Item are the daemon's own, which the cycle sets over whatever
-	// the reader answered: the merge gate reads the item's upstreams off them
-	// and never off the record (D4943).
-	State State
-	Item  WorkItem
 }
 
 // TriageOutcome is what the rule decided and everything a print or an audit
@@ -435,11 +426,6 @@ func triageMergeAsIs(in TriageInput) (TriageOutcome, bool) {
 	if blocksALanding(in.Findings.List) {
 		return TriageOutcome{}, false
 	}
-	// A held run is only waiting, so it answers here rather than falling
-	// through to a restart.
-	if open, unbumped := upstreamHolds(in.State, in.Item); len(open)+len(unbumped) > 0 {
-		return recommendOnly(ReasonMergeRefused, ""), true
-	}
 	return TriageOutcome{
 		Kind: MergeAsIs,
 		Reasons: []TriageReason{
@@ -595,13 +581,3 @@ func recommendOnly(reason TriageReason, unreadable UnreadableInput) TriageOutcom
 func restart(reason TriageReason) TriageOutcome {
 	return TriageOutcome{Kind: Restart, Reasons: []TriageReason{reason}, WithoutAPerson: true}
 }
-
-// triageTransition is the audit transition every triage is appended under. It
-// is a name the log's own rule accepts, which is what EntryID needs.
-const triageTransition = "triage"
-
-// TriageAuditID is the audit id of one run's triage, `<run>:triage` (D1247).
-// It is derived, so a tick that triages the same run again appends one line
-// rather than one per tick, and the line that survives is what the daemon
-// decided.
-func TriageAuditID(run string) string { return EntryID(run, triageTransition) }

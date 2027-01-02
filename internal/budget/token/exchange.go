@@ -217,7 +217,8 @@ func claimsOfPayload(p map[string]any) Claims {
 	extra, _ := p["claims"].(map[string]any)
 	c := Claims{Slug: claimString(extra, "fs"), Run: claimString(extra, "fr"), FP: claimString(extra, "fp"), RB: claimString(extra, "rb"),
 		Branch: claimString(extra, ClaimBranch), Workflow: claimString(extra, ClaimWorkflow),
-		Purpose: claimString(extra, ClaimPurpose), ProfileJob: claimString(extra, ClaimProfileJob)}
+		Purpose: claimString(extra, ClaimPurpose), ProfileJob: claimString(extra, ClaimProfileJob),
+		TaskDigest: claimString(extra, ClaimTaskDigest)}
 	if fx, ok := claimInt(extra, "fx"); ok {
 		c.FX = time.UnixMilli(fx).UTC()
 	}
