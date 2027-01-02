@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -39,29 +38,13 @@ import (
 // such file or directory" because 114035's PrepareWorkdir had removed
 // <workdir>/gcp under it.
 //
-// The two runs are a goroutine and a second process of this binary: the lock
-// is the kernel's between processes, so the exclusion between two of them is
-// what the test has to be made of. TestMain dispatches the second one
-// (main_test.go), and the first one is held inside terraform by the rig's own
-// wrapper.
+// The two runs are goroutines of this process, and the first one is held inside
+// terraform by the rig's own wrapper.
 
 // planMarker is what faketerraform puts in every plan file it writes with -out=
 // (its own PlanMarker, which is the fake's main package's and so is not
 // importable from here).
 const planMarker = "fake-terraform-plan\n"
-
-// convergeChildEnv marks the re-executed test binary as the other fugaro update
-// process; convergeChildHome carries the XDG homes it must work in past
-// TestMain's own, and convergeChildJSON makes it read its answer as one object.
-// asJSON is off for the first update of a pair, which applies at this terminal
-// and confirms its steps, and on for the second, which reaches no stage to
-// confirm.
-const (
-	convergeChildEnv  = "FUGARO_TEST_CONVERGE_CHILD"
-	convergeChildHome = "FUGARO_TEST_CONVERGE_CHILD_XDG_"
-	convergeChildJSON = "FUGARO_TEST_CONVERGE_CHILD_JSON"
-	convergeChildWait = "FUGARO_TEST_CONVERGE_CHILD_WAIT"
-)
 
 // lockedBuffer is a bytes.Buffer a run keeps writing while the test reads it:
 // the update that waits prints a liveness line for as long as it waits, and the
@@ -109,98 +92,26 @@ func updateInProcess(asJSON bool, extra ...string) (string, string, error) {
 	return out.String(), errOut.String(), err
 }
 
-// runConvergeChild is the other process, whose exit code is the command's. It
-// is main_test.go's TestMain that reaches it, for the reason stated there.
-func runConvergeChild() int {
-	// TestMain gave the child TestMain's own three directories; the rig's are
-	// the ones the other update is working in, and the two have to be the same
-	// installation for the test to mean anything.
-	for _, k := range []string{"XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"} {
-		if v := os.Getenv(convergeChildHome + k); v != "" {
-			os.Setenv(k, v)
-		}
-	}
-	var extra []string
-	if os.Getenv(convergeChildWait) != "" {
-		updateLeaseWait = testLeaseWait
-		extra = append(extra, "--wait")
-	}
-	out, errOut, err := updateInProcess(os.Getenv(convergeChildJSON) != "", extra...)
-	fmt.Fprint(os.Stdout, out)
-	fmt.Fprint(os.Stderr, errOut)
-	if err != nil {
-		// The line cmd/fugaro/main.go prints for a failure its account did not:
-		// without it the second process would say nothing at all, and the test
-		// would be checking a refusal nobody ever sees.
-		PrintFailure(os.Stderr, err)
-	}
-	return ExitCode(err)
-}
-
 // runningUpdate is one `fugaro update` a test started and can watch while it
-// runs, in this process or in its own.
+// runs.
 type runningUpdate struct {
 	out, errOut *lockedBuffer
 	done        chan error
-	cmd         *exec.Cmd // nil for the run in this process
 }
 
-// startUpdate starts `fugaro update` in a goroutine, in this process.
+// startUpdate starts `fugaro update` in a goroutine.
 func startUpdate(asJSON bool, extra ...string) *runningUpdate {
 	u := &runningUpdate{out: &lockedBuffer{}, errOut: &lockedBuffer{}, done: make(chan error, 1)}
 	go func() { u.done <- updateInto(u.out, u.errOut, asJSON, extra...) }()
 	return u
 }
 
-// startChild starts the other fugaro update process, in the rig's installation
-// and with its output captured, and returns it still running. A second process
-// is what the kernel's workdir lock is between, and it is also what the failure
-// of 2026-11-09 was made of: two invocations of the binary, not two runs of one.
-func startChild(t *testing.T, asJSON bool) *runningUpdate {
-	t.Helper()
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(os.Args[0])
-	cmd.Dir = wd
-	cmd.Env = append(os.Environ(), convergeChildEnv+"=1")
-	if asJSON {
-		cmd.Env = append(cmd.Env, convergeChildJSON+"=1")
-	}
-	cmd.Env = append(cmd.Env, convergeChildWait+"=1")
-	for _, k := range []string{"XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"} {
-		cmd.Env = append(cmd.Env, convergeChildHome+k+"="+os.Getenv(k))
-	}
-	u := &runningUpdate{out: &lockedBuffer{}, errOut: &lockedBuffer{}, done: make(chan error, 1), cmd: cmd}
-	cmd.Stdout, cmd.Stderr = u.out, u.errOut
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("starting the other update: %v", err)
-	}
-	go func() {
-		err := cmd.Wait()
-		var exit *exec.ExitError
-		if err != nil && !errors.As(err, &exit) {
-			u.done <- err
-			return
-		}
-		u.done <- nil
-	}()
-	return u
-}
-
 // wait waits for the run to end and returns what it printed, its exit code and
-// the command's error. The child's own error is its exit status, which is the
-// code; the run in this process has no exit status, so its code is the one the
-// command's error carries.
+// the command's error.
 func (u *runningUpdate) wait(t *testing.T) (string, string, int, error) {
 	t.Helper()
 	err := <-u.done
-	code := ExitCode(err)
-	if u.cmd != nil {
-		code = u.cmd.ProcessState.ExitCode()
-	}
-	return u.out.String(), u.errOut.String(), code, err
+	return u.out.String(), u.errOut.String(), ExitCode(err), err
 }
 
 // waitFor polls both of the run's streams until they hold want, and returns
@@ -311,10 +222,7 @@ var testLeaseWait = infra.UpdateLeaseWait{
 }
 
 // setLeaseWait is the wait this process's own runs use, restored when the test
-// ends. Both processes of a pair have to run with it: the child is handed the
-// same numbers through convergeChildWait, because a child waiting for a minute
-// to say it is waiting, and expiring a lease five minutes after the holder
-// renewed it, are both the test failing rather than the run.
+// ends.
 func setLeaseWait(t *testing.T, w infra.UpdateLeaseWait) {
 	t.Helper()
 	old := updateLeaseWait
@@ -383,10 +291,7 @@ func otherMachine(t *testing.T, r *initRig, holder infra.UpdateLeaseHolder) *inf
 // (NU2, NU3).
 //
 // The second update is what waits, so it is the one that is watched: its
-// liveness lines have to be seen before the first one is let go, and the run
-// that waits is this process's own because the wait the test shortens is this
-// process's (setLeaseWait) — a child would wait by D3465's minutes, and the
-// test would be the one that timed out.
+// liveness lines have to be seen before the first one is let go.
 func TestSecondUpdateWaitsThenSkips(t *testing.T) {
 	r := updateRig(t)
 	// An installation that has applied: the state object a fingerprint names
