@@ -31,6 +31,9 @@ import (
 // maxCandidates bounds what a refused name prints; `user accounts` prints all.
 const maxCandidates = 20
 
+// maxShownName is how much of a handle or display name a list prints.
+const maxShownName = 60
+
 const passAccountID = ": pass the account ID"
 
 // userAccountsDoc is `fugaro user accounts --json`.
@@ -461,7 +464,8 @@ func (l hostAccounts) print(w io.Writer, accounts []creds.PersonCheckAccount, la
 	fmt.Fprintf(w, "%s accounts, from %s:\n", l.host, l.repo)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for i, a := range accounts {
-		cells := []string{safetext.Field(a.ID), safetext.Field(a.Handle), safetext.Field(a.Name)}
+		// People choose their own names, and one that wraps can pass for another row.
+		cells := []string{safetext.Field(a.ID), cutRunes(safetext.Field(a.Handle), maxShownName), cutRunes(safetext.Field(a.Name), maxShownName)}
 		if first != nil {
 			cells = slices.Insert(cells, 0, first(i))
 		}

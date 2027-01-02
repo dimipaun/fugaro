@@ -219,8 +219,8 @@ func TestUserLinkRefusals(t *testing.T) {
 		})
 	}
 
-	for _, args := range [][]string{{"link", linkAna, "--github", "1001", "--bitbucket", linkBBID2, "--repo", "acme/app", "--ask", "--project", "p; rm"}, {"unlink", linkBob}} {
-		t.Run("an agent's session, "+args[0], func(t *testing.T) {
+	for _, args := range [][]string{{"link", linkAna, "--github", "1001", "--bitbucket", linkBBID2, "--repo", "acme/app", "--ask", "--project", "p; rm"}, {"unlink", linkBob}, {"unlink", linkBob, "--config", "/etc/p.yaml"}} {
+		t.Run("an agent's session, "+strings.Join(args, " "), func(t *testing.T) {
 			db := linkRig(t, rows)
 			t.Setenv("CLAUDECODE", "1")
 			_, _, err := userCommand(t, args...)

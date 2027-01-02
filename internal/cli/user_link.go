@@ -167,10 +167,7 @@ func userLinkAgentRefusal(cmd *cobra.Command, o cloudOptions, line string) error
 	if m == "" {
 		return nil
 	}
-	if o.project != "" {
-		line += " --project " + shellword.Quote(o.project)
-	}
-	return userErr("nothing was written: a person links accounts, at their own terminal. Run: %s user %s. %s", selfCommand(), line, initflow.AgentRefusal(m))
+	return userErr("nothing was written: a person links accounts, at their own terminal. Run: %s user %s%s. %s", selfCommand(), line, selectionArg(cmd, o), initflow.AgentRefusal(m))
 }
 
 // userLinkOpen opens the project's database with userPair's checks. It leaves
