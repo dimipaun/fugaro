@@ -6,30 +6,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 )
 
-// SealKey is the installation's seal-key fact as the block carries it
-// (batch-run-identity R13): the Cloud KMS key version's name and that version's
-// public key, which is the whole of what `fugaro update` records in the
-// installation's `batch:` block. The private half never leaves Cloud KMS.
-//
-// **Nothing on Batch wraps to it** (BR1, D3101 as amended): a Batch launch
-// carries its run's identity as the ticket of the credentials service that
-// creates the job (internal/credsvc's launch_start.go), and the seal it does not carry is
-// the budget token's, which is refused below rather than wrapped. So this type
-// is the shape of the option BRS's batch.go declares (Options.SealKey) and no
-// more: no launch of this backend reads either half.
-//
-// Both halves are strings because that is what the block carries (the setting
-// is a written value, not a parsed one) and this type only carries it: how a
-// public key is spelled in the block is the key-release contract's business,
-// not this seam's.
-type SealKey struct {
-	// VersionName is the Cloud KMS key version the block names, as a full
-	// resource name.
-	VersionName string
-	// PublicKey is that version's public key, in the block's own spelling.
-	PublicKey string
-}
-
 // sealedVars is what a launch's secret entries become in the job's variables:
 // none, or the refusal of the launch.
 //

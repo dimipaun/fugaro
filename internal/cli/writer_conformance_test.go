@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"slices"
@@ -689,11 +690,14 @@ func TestWriterConformanceEveryRowHasAWriterOrALabel(t *testing.T) {
 // A labelled row is not run: the label and its reason are the fact that stands
 // in for a writer (T5), so it can never pass and its line leaves the file only
 // when a family registers the command that writes the key.
-func writerMeasured(t *testing.T) map[string]writerLine {
+func writerMeasured(t *testing.T, mine func(key string) bool) map[string]writerLine {
 	t.Helper()
 	out := map[string]writerLine{}
 	for _, row := range settings.Rows() {
 		key := writerProbeKey(row.Key)
+		if !mine(key) {
+			continue
+		}
 		w, ok := settings.WriterOf(key)
 		switch {
 		case !ok:
@@ -716,12 +720,29 @@ func writerMeasured(t *testing.T) map[string]writerLine {
 // fails, and a line whose row a running command now writes fails — that last one
 // is the strictness I1 adds, and it is what makes the file shrink: a line is
 // deleted by the change that makes it untrue rather than left to rot.
+//
+// It is four tests, so that CI can spread the commands over its legs.
 func TestWriterConformanceTheOwnerWritesTheKey(t *testing.T) {
-	measured := writerMeasured(t)
 	if *updateWriterGaps {
-		writerGoldenWrite(t, measured)
+		writerGoldenWrite(t, writerMeasured(t, func(string) bool { return true }))
 		return
 	}
+	writerConformancePart(t, 0)
+}
+
+func TestWriterConformanceTheOwnerWritesTheKey2(t *testing.T) { writerConformancePart(t, 1) }
+func TestWriterConformanceTheOwnerWritesTheKey3(t *testing.T) { writerConformancePart(t, 2) }
+func TestWriterConformanceTheOwnerWritesTheKey4(t *testing.T) { writerConformancePart(t, 3) }
+
+// writerConformancePart compares one quarter of the keys with the golden. The
+// part is a key's own, so two rows that probe one key are measured together.
+func writerConformancePart(t *testing.T, part uint32) {
+	t.Helper()
+	if *updateWriterGaps {
+		t.Skip("the first part writes the whole golden")
+	}
+	mine := func(key string) bool { return crc32.ChecksumIEEE([]byte(key))%4 == part }
+	measured := writerMeasured(t, mine)
 	recorded := writerGolden(t)
 	for key, line := range measured {
 		got, ok := recorded[key]
@@ -736,7 +757,7 @@ func TestWriterConformanceTheOwnerWritesTheKey(t *testing.T) {
 		}
 	}
 	for key, line := range recorded {
-		if _, ok := measured[key]; ok {
+		if _, ok := measured[key]; ok || !mine(key) {
 			continue
 		}
 		t.Errorf("%s is recorded as %s and a command writes it today: delete its line — a golden line that passes fails this test (I1)",

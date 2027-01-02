@@ -311,6 +311,26 @@ func TestBreakerRestoreAndSave(t *testing.T) {
 	}
 }
 
+// TestBreakerOfThePlatformLeftIsDropped: a daemon that changed platform drops
+// the old one's open breaker, from the store as well.
+func TestBreakerOfThePlatformLeftIsDropped(t *testing.T) {
+	ctx := context.Background()
+	for now, left := range map[orchestrator.Dependency]orchestrator.Dependency{"": orchestrator.DepCloudBatch, orchestrator.DepCloudBatch: orchestrator.DepCloudRun} {
+		own := now
+		if own == "" {
+			own = orchestrator.DepCloudRun
+		}
+		store := &memBreakers{}
+		_ = store.SaveBreakers(ctx, orchestrator.BreakerSet{string(left): {State: "open"}, string(own): {State: "open"}})
+		b := &orchestrator.Breakers{Store: store, Compute: now}
+		b.Restore(ctx)
+		b.Save(ctx)
+		if set, err := store.LoadBreakers(ctx); err != nil || len(set) != 1 || set[string(own)].State != "open" {
+			t.Errorf("on %s: stored %v (%v), want its own breaker alone", own, set, err)
+		}
+	}
+}
+
 // TestBreakerResetNotReplayed: a request applied before a restart is not
 // applied again, one older than the incident never is, and a stored dependency
 // this release does not know is dropped.

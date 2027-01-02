@@ -245,6 +245,12 @@ func (b *Breakers) Restore(ctx context.Context) {
 		if state != DepOpen && state != DepHalfOpen || !slices.Contains(dependencies, Dependency(name)) {
 			continue
 		}
+		// The platform this daemon left gets no more calls, so nothing would
+		// close its breaker.
+		if d := Dependency(name); (d == DepCloudRun || d == DepCloudBatch) && d != b.compute() {
+			b.dirty = true
+			continue
+		}
 		e := b.entry(Dependency(name))
 		if e.State != DepClosed {
 			continue

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"google.golang.org/api/googleapi"
@@ -128,6 +129,13 @@ func (s *Server) publishedBatch(ctx context.Context) (batchDoc, error) {
 	}
 	if project, ok := installationProject(s); !ok || doc.Name != project {
 		return doc, errors.New("the document is not this installation's")
+	}
+	// A VM boots from the image, so a document that names another project's
+	// must not reach a run; the CLI's readers hold the same three (internal/cli/sharedcfg.go).
+	for field, name := range map[string]string{"boot_image": doc.Batch.BootImage, "network": doc.Batch.Network, "subnetwork": doc.Batch.Subnetwork} {
+		if name != "" && !strings.HasPrefix(name, "projects/"+s.cfg.GCPProject+"/") {
+			return doc, fmt.Errorf("batch.%s %q is not project %s's", field, name, s.cfg.GCPProject)
+		}
 	}
 	return doc, nil
 }
