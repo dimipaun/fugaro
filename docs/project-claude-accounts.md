@@ -1,6 +1,6 @@
 # Project Claude accounts: named OAuth tokens for the whole project
 
-Status: **0.9.0, released.** The released Fugaro is 0.54.0, and 0.9.0 is the first release any of this page works on:
+Status: **0.9.0, released.** The released Fugaro is 0.55.0, and 0.9.0 is the first release any of this page works on:
 an earlier binary reads none of it. `fugaro update` is the whole upgrade. The page is kept out
 of the docs hub on the site until the hub lists it. The original design is
 [project-named-oauth-tokens/spec.md](project-named-oauth-tokens/spec.md); where it describes a job
