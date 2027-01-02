@@ -161,6 +161,70 @@ func TestUpdateAddsTheFirstCatalogAfterALostRace(t *testing.T) {
 	}
 }
 
+// A node with no images and a file behind it: what another machine took out of
+// the project config is not brought back, and an own new entry lands (#7869).
+func TestMergeIntoANodeWithNoImages(t *testing.T) {
+	entry := func(name string) config.Entry {
+		return config.Entry{Name: name, Source: config.Source{Kind: "image", Image: "example.com/" + name + ":1"}}
+	}
+	catalog := func(names ...string) *config.Catalog {
+		c := &config.Catalog{}
+		for _, n := range names {
+			c.Entries = append(c.Entries, entry(n))
+		}
+		return c
+	}
+	base := publishedKeys{ImageCatalog: catalog("old"), RepoImages: map[string]string{"github/acme/old": "old"}}
+	merge := func(lc *localcfg.Config) *localcfg.Config {
+		out, _ := mergeImageKeys(lc, &projectpolicy.Policy{}, base, publishedKeys{}, true, true)
+		return out
+	}
+	out := merge(&localcfg.Config{ImageCatalog: catalog("old"), RepoImages: map[string]string{"github/acme/old": "old"}})
+	if out.ImageCatalog != nil || len(out.RepoImages) != 0 {
+		t.Errorf("the removed images are back: %+v, %v", out.ImageCatalog, out.RepoImages)
+	}
+	out = merge(&localcfg.Config{ImageCatalog: catalog("old", "new")})
+	if got := catalogNames(&projectpolicy.Policy{ImageCatalog: out.ImageCatalog}); !slices.Equal(got, []string{"new"}) {
+		t.Errorf("merged %v, want new alone", got)
+	}
+}
+
+// A file that records no project config generation gets one from this update's
+// own publish, and the images land in the same run, not the next (#7869).
+func TestUpdateAddsTheFirstCatalogWithNoGenerationRecorded(t *testing.T) {
+	w := newImageWorld(t, mineCatalog+mineImages, func(node map[string]any) {
+		for _, k := range []string{"repo_images", "image_catalog", "image_egress"} {
+			delete(node, k)
+		}
+	})
+	w.shareDocument(t)
+	w.edit(t, func(b []byte) ([]byte, error) {
+		return yamledit.RemoveKey(b, []string{"project_config_generation"})
+	})
+	w.record(t, generationOld)
+	w.run(t, "update")
+	p := convergeNode(t, w.convergeRig)
+	if !slices.Equal(catalogNames(p), []string{"mine"}) || p.RepoImages["github/acme/mine"] != "mine" {
+		t.Errorf("published %v, %v", catalogNames(p), p.RepoImages)
+	}
+}
+
+// The same file behind a policy that holds images the project config lacks:
+// the update stops, and takes none of them away (#7869).
+func TestUpdateWithNoGenerationRecordedKeepsPublishedImages(t *testing.T) {
+	w := newImageWorld(t, mineCatalog+mineImages, nil)
+	w.shareDocument(t)
+	w.edit(t, func(b []byte) ([]byte, error) {
+		return yamledit.RemoveKey(b, []string{"project_config_generation"})
+	})
+	w.record(t, generationOld)
+	_, _, err := executeStdin(t, "", "update")
+	p := convergeNode(t, w.convergeRig)
+	if err == nil || !slices.Equal(catalogNames(p), []string{"theirs"}) || p.RepoImages["github/acme/other"] != "theirs" {
+		t.Errorf("update: %v; published %v, %v", err, catalogNames(p), p.RepoImages)
+	}
+}
+
 // The batch stage writes its block into the config the run holds, so what a
 // later publish merges reaches the engine too (#7841).
 func TestBatchStageKeepsTheRunOnOneConfig(t *testing.T) {

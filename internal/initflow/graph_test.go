@@ -236,7 +236,7 @@ func TestWarnedDoneStageIsDrawnWarned(t *testing.T) {
 	var out bytes.Buffer
 	stages := fakes(&log, Preflight, Installation)
 	f := stages[1].(*fake)
-	f.outWarned, f.unchanged, f.outDetail = true, true, "left for fugaro apply"
+	f.outWarned, f.unchanged, f.outDetail = true, true, "left for another fugaro update"
 	opts := yesOpts()
 	opts.Out = &out
 	opts.SummaryOnly = true
@@ -244,7 +244,7 @@ func TestWarnedDoneStageIsDrawnWarned(t *testing.T) {
 	if _, err := Run(context.Background(), stages, opts); err != nil {
 		t.Fatal(err)
 	}
-	if o := opts.Report.Summary(); o.Warned != 1 || !strings.Contains(out.String(), "left for fugaro apply") {
+	if o := opts.Report.Summary(); o.Warned != 1 || !strings.Contains(out.String(), "left for another fugaro update") {
 		t.Errorf("Summary is %+v:\n%s", o, out.String())
 	}
 }

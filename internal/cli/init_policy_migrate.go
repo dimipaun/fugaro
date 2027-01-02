@@ -2210,8 +2210,8 @@ func nodeAllowRepos(raw []byte) []string {
 // node is never written, and nothing else stops. It names update because
 // `fugaro apply` runs recorded steps only, and this one may have no record.
 const (
-	policyMovedLine = "the published policy changed during this update, so yours was not published; run fugaro update again"
-	policyMovedTodo = "run `fugaro update` again: your policy change is not published"
+	policyMovedLine = "the published policy changed during this update, so this update did not write it; run fugaro update again"
+	policyMovedTodo = "run `fugaro update` again: the policy was not written"
 )
 
 // policyOwedError marks a refusal of the policy write that an update with a
@@ -2525,6 +2525,7 @@ func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
 // and says in one line when a coding agent's session cannot (D4103).
 func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) {
 	before, _ := s.e.lc.Marshal()
+	unrecorded := s.e.lc.ProjectConfigGeneration == ""
 	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), s.e.lc, projectPublishOptions{Warn: s.e.r.warn, Out: s.e.r.w, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead, RosterUnread: s.e.r.rosterUnread})
 	if err != nil {
 		return false, err
@@ -2534,12 +2535,18 @@ func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) 
 	}
 	if res.Moved {
 		s.e.r.warn(pinMovedLine)
+		s.e.r.owe(pinMovedTodo)
 	}
 	if res.Written {
 		fmt.Fprintf(s.e.r.stageDetail(), "published the project config to %s/%s\n", s.e.lc.BucketURL(), infra.ProjectConfigObject)
 	}
 	s.docChecked = false
-	if after, _ := s.e.lc.Marshal(); projectKeysMoved(before, after) {
+	// A plan made with no generation recorded could not merge the image maps. Made
+	// again over a node that holds images, it would read as removed each one the
+	// config just published lacks.
+	recorded := unrecorded && s.e.lc.ProjectConfigGeneration != "" && s.m != nil && s.m.node != nil &&
+		s.m.node.ImageCatalog == nil && len(s.m.node.RepoImages) == 0 && len(s.m.node.ImageMap) == 0
+	if after, _ := s.e.lc.Marshal(); recorded || projectKeysMoved(before, after) {
 		s.forget()
 	}
 	s.takeMergedEngines(res.Merged)

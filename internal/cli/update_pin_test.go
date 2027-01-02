@@ -195,6 +195,9 @@ func TestMidRunPublishOnAMovedBucketWritesNothing(t *testing.T) {
 	if !moved {
 		t.Fatalf("the converge did not publish the changed key:\n%s", all)
 	}
+	if _, todo, _ := strings.Cut(all, "To do"); !strings.Contains(todo, pinMovedTodo) {
+		t.Errorf("the owed publish is not in the To do list:\n%s", all)
+	}
 	if !strings.Contains(all, pinMovedLine) {
 		t.Errorf("the moved bucket is not named:\n%s", all)
 	}
