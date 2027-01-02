@@ -1307,6 +1307,7 @@ probe account carries predefined grants only).
 | 1760 | **A run picks the cheaper model of a coder's list, and its follow-up keeps it** ([`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md), its **Check 1760**, U1): after `brew upgrade` to the release carrying it, the record's `model_choices.coder` names the cheaper model with both estimates, then `kept` | See "Check 1760" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two small paid runs, $5 each at most. **OWNER-RUN, PASSED 2026-12-27.** |
 | 1870 | **A person with no gcloud signs in, runs, and is refused once removed** ([sign-in spec](superpowers/specs/2026-12-31-login-without-gcloud-design.md)): after the release carrying it and `fugaro update`, with the computer page and the identity service deployed | See "Check 1870" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**: `bash scripts/live-checks/check1870.sh`; **no agent runs any step of it** | One paid run, cancelled after about 15 minutes. **OWNER-RUN, NOT RUN.** |
 | 1860 | **A plain `env:` value reaches a run's build command** ([plain env spec](superpowers/specs/2026-12-30-plain-env-design.md), #7549): after the release carrying it, `fugaro update` and the job image's rebuild | See "Check 1860" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small paid run. **OWNER-RUN, NOT RUN.** |
+| 1850 | **A Bitbucket access token may read a repository's default reviewers** ([`docs/followup-trust/`](followup-trust/implementation-plan.md), its **Check 1850**, task **O1**): one set on the repository and one inherited from its project | See "Check 1850" below; **you** run it, at your own terminal: `bash scripts/live-checks/check-1850-bitbucket-people.sh edgeappinc/fugarosandbox`; **no agent runs any step of it** | No run, reads only. **OWNER-RUN, PASSED 2027-01-01.** |
 | 1840 | **A senior review loads the skill its craft lists** ([`docs/craft-skills/`](craft-skills/implementation-plan.md), its **Check 1840**, task **O1**; U1 to U3): with `edge-review` listed on `senior-review`, the `review` stage loads it, changes no file and returns a verdict | See "Check 1840" below; **you** run it, at your own terminal, on EdgeServer, which is on **`belong`**: the one exception to "never `belong`", by plan **O1**; **no script**, and **no agent runs any step of it** | One paid run, capped by the project's per-run cap: check it with `fugaro budget show` first. **OWNER-RUN, NOT RUN.** |
 | 1831 | **A dependent item starts while its upstream runs, and says when its version is superseded** ([`docs/early-publish/`](early-publish/implementation-plan.md), its **Check 1831**, U2): on the live daemon, B starts on A's early version, shows the note after A publishes another, and the bump takes the released version | See "Check 1831" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two paid runs and a bump. **OWNER-RUN, NOT RUN.** |
 | 1830 | **A run publishes while its agent works** ([`docs/early-publish/`](early-publish/implementation-plan.md), its **Check 1830**, U1): a second run starts on the version before the first ends, the secret is in no log or transcript, and the job does not run out of memory | See "Check 1830" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two paid runs. **OWNER-RUN, NOT RUN.** |
@@ -31859,3 +31860,15 @@ rm -f ~/check1860-run.txt
 **Restore.** The script cancels the run and signs the computer out. Step 3 removes the person. If the script stops before that, they stay on the project and an unused link stays open: run its `undo` lines on your own machine. Close the run's draft pull request by hand.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Its own proof is `scripts/live-checks/check1870_test.sh`, run by `go test ./scripts`.
+
+## Check 1850: a Bitbucket access token may read a repository's default reviewers (run by you; **PASSED 2027-01-01**)
+
+[`docs/followup-trust/`](followup-trust/implementation-plan.md) task **O1**, which has the setup and what passes. It reads only, and prints no name and no token.
+
+```sh
+bash scripts/live-checks/check-1850-bitbucket-people.sh edgeappinc/fugarosandbox
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+**Result 2027-01-01: PASSED** (owner-run, repository access token), in two runs with one person: `kinds` was `["repository"]`, then `["project"]`, each with status 200. The script printed INCOMPLETE both times, because it wants both kinds in one answer.
