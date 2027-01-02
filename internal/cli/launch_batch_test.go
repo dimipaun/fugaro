@@ -280,6 +280,7 @@ func TestABatchLaunchGoesThroughTheRoute(t *testing.T) {
 		{"a docker entry, no checkout", "[docker], services: [postgres]", false, true, []string{"postgres"}},
 		{"a docker entry, in the checkout", "[docker], services: [postgres]", true, true, []string{"postgres"}},
 		{"an entry with no daemon", "[node]", false, false, nil},
+		{"a docker entry built from source, on the default's image", "SOURCE", false, false, []string{"redis"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newBatchLaunchWorld(t)
@@ -320,14 +321,30 @@ func TestABatchLaunchGoesThroughTheRoute(t *testing.T) {
 	}
 }
 
-// batchCatalog is a catalog whose mapped entry carries tags.
+// batchCatalog is a catalog whose mapped entry carries tags, or is built from a
+// source beside a default of another kind.
 func batchCatalog(t *testing.T, tags string) *config.Catalog {
 	t.Helper()
+	doc := "entries:\n  - { name: " + projectJobMappedEntry + ", source: { kind: image, image: ghcr.io/acme/x:1 }, tags: " + tags + " }\n"
+	if tags == "SOURCE" {
+		doc = "entries:\n" +
+			"  - { name: " + projectJobMappedEntry + ", source: { kind: inline }, tags: [docker], services: [postgres] }\n" +
+			"  - { name: stock, default: true, source: { kind: image, image: ghcr.io/acme/stock:1 }, tags: [node], services: [redis] }\n"
+	}
 	var c config.Catalog
-	if err := yaml.Unmarshal([]byte("entries:\n  - { name: "+projectJobMappedEntry+", source: { kind: image, image: ghcr.io/acme/x:1 }, tags: "+tags+" }\n"), &c); err != nil {
+	if err := yaml.Unmarshal([]byte(doc), &c); err != nil {
 		t.Fatal(err)
 	}
 	return &c
+}
+
+// A bad ask after a probe that passed is not an old service's: the ordinary line.
+func TestABatchBadAskAfterTheProbeNamesNoUpdate(t *testing.T) {
+	w := newBatchLaunchWorld(t)
+	w.route.start = func() (int, []byte) { return routeRefusal(identitywire.LaunchBadAsk) }
+	if err := w.launch(t); err == nil || strings.Contains(err.Error(), "update") || !strings.Contains(err.Error(), "refused the launch") {
+		t.Errorf("err = %v, want the ordinary refusal", err)
+	}
 }
 
 // A service behind this release refuses the backend field at the probe.

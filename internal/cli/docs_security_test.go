@@ -1162,7 +1162,7 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 // are pinned, because each is one a reader takes a reach from:
 //
 //   - who starts a Batch run: the credentials service, as `fugaro-batch-job`;
-//     a launcher reads, lists and deletes Fugaro-named jobs and creates none
+//     a launcher reads, lists and deletes any Batch job and creates none
 //     (docs/design/cloud-batch-launch.md);
 //   - the run's identity, which is a ticket Batch prints, worth nothing
 //     without the VM of the job the service recorded (D3115, D3108, D3114);
@@ -1170,7 +1170,6 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 //     counted as the database role and the two Secret Manager bindings, and
 //     which the link's two join wherever Batch is provisioned (D3102 as
 //     amended, BR5) — one permission each, never unconditioned;
-//   - that no live project has proven it yet (Check 831).
 //
 // The bans are the halves that keep the two old claims from coming back in a
 // reworded form, and the last two pins are the launcher plan's own words for
@@ -1181,8 +1180,11 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 	for _, want := range []string{
 		// Who starts a Batch run, and as whom (docs/design/cloud-batch-launch.md).
 		"**Who can launch, and what that reaches.** A launcher asks the credentials service, as on Cloud Run, and picks neither the image, the command nor the environment",
-		"can **read, list and delete** jobs and create none, **narrowed by a condition to Fugaro-shaped job names**, and a launcher may act as no run account",
-		"it creates and deletes Fugaro-named Batch jobs, acts as `fugaro-batch-job`, and reads each job-shape Cloud Run job",
+		"can **read, list and delete any Batch job in the project**, another launcher's and one that is not Fugaro's included; it creates none, and a launcher may act as no run account",
+		"it can create and delete any Batch job in the project, acts as `fugaro-batch-job`, and reads each job-shape Cloud Run job",
+		"**Only Fugaro's code keeps both to Fugaro-named jobs, not IAM:**",
+		"the account also holds create and delete of Batch jobs, and may act as `fugaro-batch-job`",
+		"which only the credentials service holds",
 		"a compromised service could start VMs with any image as that account",
 		"**The IAM boundary is one account, `fugaro-batch-job`, for every Batch VM.**",
 		// The identity: the ticket, what it is worth, and the VM that claims it.
@@ -1193,7 +1195,7 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 		"the reaper can read it back with `gcloud batch jobs describe`",
 		"a **claim the run makes with its own VM's identity token**",
 		"that token's **signed** claims — the instance's id, name, project and zone",
-		"`batch.jobs.get`, under the same Fugaro job-name condition the launchers carry, and `compute.instances.get`, the cross-check on the claims (D3102 as amended, Check 830)",
+		"`batch.jobs.get`, and `compute.instances.get`, the cross-check on the claims (D3102 as amended, Check 830)",
 		"a job re-created under a name whose registered id is another job's",
 		"a claim whose record names a job and carries **no** attestation (D3108, D3114)",
 		"a claim from `fugaro-batch-job` on a record that names no job",
@@ -1202,10 +1204,9 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 		"refused where the published `batch:` block's opt-in fact is absent or withdrawn",
 		"**and an operator's `fugaro backends use cloud-batch` is what writes that fact, so an installation no operator has opted in is refused every launch**",
 		"**The limit:** the VM is tied to its job by the `batch-job-uid` label, which a hand-made VM can carry, so a project owner or editor who can create a VM as `fugaro-batch-job` and holds the run's ticket could pass; no Fugaro role can, because only the credentials service may act as that account.",
-		"**Not yet proven on a live project:** Check 831 is the owner's",
 		// The service's project-level roles, as the compute root writes them.
 		"**Two more join them wherever the installation has Batch provisioned, and each is one permission of its own (D3102 as amended, BR5):**",
-		"`fugaroBatchLinkJob`, carrying `batch.jobs.get` alone, bound under the same Fugaro job-name condition the launchers' Batch role carries and never unconditioned",
+		"`fugaroBatchLinkJob`, carrying `batch.jobs.get` alone",
 		"`fugaroBatchLinkInstance`, carrying `compute.instances.get` alone",
 		"the re-apply that takes Batch back takes them back and leaves the roles themselves standing (R16)",
 		// The launcher plan's own sentence for what a launcher may do (D3121).
@@ -1219,6 +1220,7 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 	for _, never := range []string{
 		"`roles/batch.jobsEditor` on the **project**",
 		"On Batch a launcher needs `roles/batch.jobsEditor`",
+		"job-name condition",
 		"the only project-level role it holds that is not a Secret Manager one",
 	} {
 		if strings.Contains(s, never) {

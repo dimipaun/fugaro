@@ -131,15 +131,6 @@ func errLaunchRouteAbsent() error {
 	return userErr("this installation can't take launches yet: run %s update", selfCommand())
 }
 
-// routeRefusal is routeRefusalErr, in the words of this launch's backend. A
-// service behind this release refuses the backend field itself as a bad ask.
-func (e *cloudEnv) routeRefusal(typOrReason string) error {
-	if e.onBatch() && typOrReason == identitywire.LaunchBadAsk {
-		return userErr("the credentials service refused a Cloud Batch launch; nothing started: run %s update, then launch again", selfCommand())
-	}
-	return routeRefusalErr(typOrReason)
-}
-
 // routeBackend is the ask's backend: empty is Cloud Run.
 func (e *cloudEnv) routeBackend() string {
 	if e.onBatch() {
@@ -198,8 +189,11 @@ func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.S
 	switch {
 	case kind == lrAbsent:
 		return errLaunchRouteAbsent()
+	case kind == lrRefused && typ == identitywire.LaunchBadAsk && e.onBatch():
+		// A service behind this release refuses the backend field itself.
+		return userErr("the credentials service refused a Cloud Batch launch; nothing started: run %s update, then launch again", selfCommand())
 	case kind == lrRefused:
-		return e.routeRefusal(typ)
+		return routeRefusalErr(typ)
 	case kind == lrOK && ans.Admitted:
 		return nil
 	}
@@ -229,9 +223,9 @@ func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.S
 		return ref, identitywire.RefusalNotServed, errLaunchRouteAbsent()
 	case kind == lrRefused:
 		if typ == identitywire.LaunchRejectedForbidden {
-			return ref, identitywire.LaunchRejected, e.startRefused(http.StatusForbidden, e.routeRefusal(typ))
+			return ref, identitywire.LaunchRejected, e.startRefused(http.StatusForbidden, routeRefusalErr(typ))
 		}
-		return ref, typ, e.routeRefusal(typ)
+		return ref, typ, routeRefusalErr(typ)
 	}
 	unusable := errors.New("the credentials service's answer is unusable")
 	if we, werr := credsvc.ReadWireError(status, body); werr == nil {
