@@ -1363,6 +1363,7 @@ func TestOnlyAWritingRunReadsReviewers(t *testing.T) {
 	}
 	for name, id := range map[string]Identity{
 		"a person":                      {Person: true, ReadOnly: true},
+		"the orchestrator":              {Person: true, ReadOnly: true, Orchestrator: true},
 		"an operator's clone":           {Person: true, ReadOnly: true, Clone: true},
 		"a build or the review job":     {ReadOnly: true},
 		"a read-only run with a branch": {Run: "run-r", Branch: runBranch, ReadOnly: true},

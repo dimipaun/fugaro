@@ -119,7 +119,6 @@ func hostTrustService(t *testing.T, provider, carolID, token string, host http.H
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := &creds.RTDBStore{DB: client}
 	srv, err := credsvc.NewServer(credsvc.Config{
 		Auth: hostCaller{id: credsvc.Identity{
 			Slug: slug, Repo: repo, Run: svcRunID, Project: "aurora", Branch: "fugaro/" + svcRunID,
@@ -130,7 +129,7 @@ func hostTrustService(t *testing.T, provider, carolID, token string, host http.H
 		Policy:        credsvc.RTDBPolicy{DB: client},
 		Kills:         credsvc.RTDBKills{DB: client},
 		FollowUpTrust: credsvc.RTDBAccess{DB: client},
-		State:         store, Slips: store, DB: client, Probes: client,
+		State:         &creds.RTDBStore{DB: client}, Slips: &creds.RTDBStore{DB: client}, DB: client, Probes: client,
 		Client: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Host != "api.bitbucket.org" {
 				return nil, fmt.Errorf("the service called %s", r.URL.Host)
