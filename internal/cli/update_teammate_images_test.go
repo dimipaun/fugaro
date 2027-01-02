@@ -209,6 +209,22 @@ func TestUpdateAddsTheFirstCatalogWithNoGenerationRecorded(t *testing.T) {
 	}
 }
 
+// The same file behind a policy that holds images the project config lacks:
+// the update stops, and takes none of them away (#7869).
+func TestUpdateWithNoGenerationRecordedKeepsPublishedImages(t *testing.T) {
+	w := newImageWorld(t, mineCatalog+mineImages, nil)
+	w.shareDocument(t)
+	w.edit(t, func(b []byte) ([]byte, error) {
+		return yamledit.RemoveKey(b, []string{"project_config_generation"})
+	})
+	w.record(t, generationOld)
+	_, _, err := executeStdin(t, "", "update")
+	p := convergeNode(t, w.convergeRig)
+	if err == nil || !slices.Equal(catalogNames(p), []string{"theirs"}) || p.RepoImages["github/acme/other"] != "theirs" {
+		t.Errorf("update: %v; published %v, %v", err, catalogNames(p), p.RepoImages)
+	}
+}
+
 // The batch stage writes its block into the config the run holds, so what a
 // later publish merges reaches the engine too (#7841).
 func TestBatchStageKeepsTheRunOnOneConfig(t *testing.T) {

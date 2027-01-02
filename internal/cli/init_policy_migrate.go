@@ -2541,8 +2541,11 @@ func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) 
 		fmt.Fprintf(s.e.r.stageDetail(), "published the project config to %s/%s\n", s.e.lc.BucketURL(), infra.ProjectConfigObject)
 	}
 	s.docChecked = false
-	// A plan made with no generation recorded could not merge the image maps.
-	recorded := unrecorded && s.e.lc.ProjectConfigGeneration != ""
+	// A plan made with no generation recorded could not merge the image maps. Made
+	// again over a node that holds images, it would read as removed each one the
+	// config just published lacks.
+	recorded := unrecorded && s.e.lc.ProjectConfigGeneration != "" && s.m != nil && s.m.node != nil &&
+		s.m.node.ImageCatalog == nil && len(s.m.node.RepoImages) == 0 && len(s.m.node.ImageMap) == 0
 	if after, _ := s.e.lc.Marshal(); recorded || projectKeysMoved(before, after) {
 		s.forget()
 	}
