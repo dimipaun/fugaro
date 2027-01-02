@@ -840,7 +840,7 @@ func batchLauncherRole(project string) string {
 }
 
 // doctorBatchRunAccounts reads the one account a Batch run's VM runs as: that it
-// exists, that the batch block names it, the two project roles it needs, and
+// exists, the two project roles it needs, and
 // whether the credentials service, which creates the job, may act as it.
 func doctorBatchRunAccounts(ctx context.Context, lc *localcfg.Config, c *crm.Service) []doctorCheck {
 	const id = "batch-run-accounts"
@@ -861,22 +861,9 @@ func doctorBatchRunAccounts(ctx context.Context, lc *localcfg.Config, c *crm.Ser
 	if err != nil {
 		return []doctorCheck{batchUnchecked(id, "the batch job account", batchReadFix, err, lc)}
 	}
-	out := []doctorCheck{doctorBatchBlockAccount(lc, id, account)}
+	out := []doctorCheck{{ID: id, OK: true}}
 	out = append(out, doctorBatchRunAccountRoles(ctx, lc, c, "serviceAccount:"+account)...)
 	return append(out, doctorBatchActAs(ctx, lc, svc, account))
-}
-
-// doctorBatchBlockAccount holds the published block to the batch job account: a
-// writer of the runs bucket could otherwise name another identity of the project,
-// the reaper's say, as the one a run's VM runs as. An empty service_account is the
-// job-definition check's finding.
-func doctorBatchBlockAccount(lc *localcfg.Config, id, account string) doctorCheck {
-	if lc.Batch.ServiceAccount == "" || lc.Batch.ServiceAccount == account {
-		return doctorCheck{ID: id, OK: true}
-	}
-	return batchRootProblem(lc, id,
-		fmt.Sprintf("the batch block's service_account is %s, not the batch job account %s", lc.Batch.ServiceAccount, account),
-		"run fugaro update in "+lc.GCPProject+", which writes it")
 }
 
 // doctorBatchRunAccountRoles reads the two project roles the batch job

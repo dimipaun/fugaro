@@ -213,14 +213,6 @@ type Options struct {
 	// it stands in for runs, filled in by the credentials service. Empty is a
 	// backend opened to watch or cancel: Launch refuses it.
 	Image string
-	// Secrets maps an environment variable name to a Secret Manager secret
-	// name -- never a value. Nothing is mounted from it (BR11, D3104): a Batch
-	// job carries no secret, and a run's credentials come from the credentials
-	// service alone. The field stays because the block that carries it does
-	// (R10: a block mid-upgrade is read, not refused), and what it is read for
-	// is checkSecrets' shape check, which refuses a value that reached either
-	// slot of the map before anything is created (secrets.go, design §1.6, C10).
-	Secrets map[string]string
 	// SealKey is the installation's budget seal key as a sealed launch needs
 	// it (batch-run-identity R13, F3): the key version's name and that
 	// version's public key, exactly what `fugaro update` records in the
@@ -345,9 +337,6 @@ func CheckOptions(o *Options) error {
 		return errors.New("the Batch backend needs the Fugaro project's name (the job env's FUGARO_PROJECT)")
 	case o.Timeouts == nil:
 		return errors.New("the Batch backend needs a source for the workflow timeouts")
-	}
-	if err := checkSecrets(o.Secrets); err != nil {
-		return err
 	}
 	return checkVM(o)
 }

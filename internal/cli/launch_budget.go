@@ -106,23 +106,6 @@ func budgetSignerOn(lc *localcfg.Config) error {
 	return nil
 }
 
-// budgetMintOn reports whether this launch gives the run a budget identity: it
-// always does, on an installation that has a database, and an installation that
-// has none is refused instead (budgetBackendOn).
-//
-// Both readings that made this a decision of its own are gone (AB4, F7); the
-// name stays because it is the question a launch asks — sealGate judges by it
-// whether the image this launch starts can read what it is given, and `doctor`
-// reads it to say whether this installation's launches carry an identity — and
-// what it answers is budgetBackendOn's own answer, which is now the whole
-// condition: the database decides, and the local mode and the published policy,
-// which used to be able to change it, do not. The context the policy read
-// needed is gone with it; the signature keeps it, and the readers that already
-// pass one.
-func (e *cloudEnv) budgetMintOn(context.Context) (bool, error) {
-	return budgetBackendOn(e.lc)
-}
-
 // projectPolicyRead is the CLI's read of the project's policy with the
 // operator's own credentials: the read the CLI decides by (Readiness's D11
 // gate, the launch gate, and in the ask's own ingredients). A project whose

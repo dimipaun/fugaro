@@ -157,13 +157,13 @@ func (b *Backend) timeout(spec backend.LaunchSpec) (time.Duration, error) {
 // the tasks that change what a run is told about itself each own a file
 // (batch-run-identity): the
 // task's environment (env.go, BR8, which asks seal.go, BR1, what a secret
-// entry becomes) and the secrets the VM mounts (secrets.go, BR11). What
+// entry becomes). What
 // remains here is the shape of the job: the labels, the container's own recipe
 // and the fields that are the same for every run. The split changes nothing a
 // job built today contains, byte for byte (`TestTheSplitBuildsTheSameJob`),
 // and the order the pieces are asked in is the order this function has always
 // asked them in: the machine type and the docker recipe before the
-// environment, the environment before the secrets it is checked against.
+// environment.
 func (b *Backend) jobDefinition(spec backend.LaunchSpec, id, full string, timeout time.Duration) (*batch.Job, error) {
 	labels, err := Labels(spec.Repo.Slug, spec.Workflow, spec.RunID)
 	if err != nil {
@@ -226,7 +226,7 @@ func (b *Backend) jobDefinition(spec backend.LaunchSpec, id, full string, timeou
 	// Batch. maxRunDuration bounds a task once it is running; nothing bounds
 	// the queue, which is the reaper's queue deadline (design §1.4).
 	// The environment's variables are the whole of it: a Batch job mounts no
-	// secret (secrets.go, D3104), so the run's credentials arrive from the
+	// secret (D3104), so the run's credentials arrive from the
 	// credentials service and nowhere else -- the launcher refuses a launch the
 	// service does not serve, before the mint, so no job is ever built for one.
 	env := &batch.Environment{Variables: vars}

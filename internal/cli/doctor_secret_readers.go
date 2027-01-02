@@ -465,22 +465,16 @@ func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
 // about one: it is Fugaro's own retired account, and `fugaro update` — whose
 // retirement lists and deletes the jobs and their accounts — is what removes a
 // grant left on it. The installation's own named accounts (the credentials
-// service, the coordinator, the voice, licence and workspace accounts) carry a
-// readable name with no hash and never match, so a grant on one of them is not
-// read as a retirement's.
-//
-// The Batch block's own account is excluded: it is the operator's, it may carry
-// any name, and the sweep already reports a grant to it as a finding of its own.
+// service, the coordinator, the Batch job account, the voice, licence and
+// workspace accounts) carry a readable name with no hash and never match, so a
+// grant on one of them is not read as a retirement's.
 func retiredJobAccountMember(lc *localcfg.Config, member string) bool {
 	id, ok := strings.CutPrefix(member, "serviceAccount:")
 	if !ok {
 		return false
 	}
 	id, ok = strings.CutSuffix(id, "@"+lc.GCPProject+".iam.gserviceaccount.com")
-	if !ok || !retiredJobAccountIDRE.MatchString(id) {
-		return false
-	}
-	return lc.Batch == nil || lc.Batch.ServiceAccount != id+"@"+lc.GCPProject+".iam.gserviceaccount.com"
+	return ok && retiredJobAccountIDRE.MatchString(id)
 }
 
 // retiredJobAccountIDRE is the shape every job account Fugaro derived carries:

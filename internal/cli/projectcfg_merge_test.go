@@ -30,12 +30,10 @@ const testLogView = "projects/fugaro-belong/locations/us-east5/buckets/fugaro-ru
 const (
 	projRunsBucket = "fugaro-runs-fugaro-belong"
 	projBatch      = `batch:
-    image: us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1
     machine_type: e2-standard-4
     boot_image: projects/fugaro-belong/global/images/family/fugaro-base-1
     network: projects/fugaro-belong/global/networks/fugaro-runs
     subnetwork: projects/fugaro-belong/regions/us-east5/subnetworks/fugaro-runs
-    service_account: fugaro-batch@fugaro-belong.iam.gserviceaccount.com
     opt_in: in
 `
 	projProjectKeys = `version: 3
@@ -536,11 +534,8 @@ func TestProjectDocumentKeepsEveryAnchorCheck(t *testing.T) {
 		{"registry in another region", "registry_host: us-east5-docker.pkg.dev/fugaro-belong", "registry_host: us-west1-docker.pkg.dev/fugaro-belong"},
 		{"foreign base image", "us-east5-docker.pkg.dev/fugaro-belong/fugaro-base/fugaro-base:0.3.1", "evil.example/x:1"},
 		{"foreign log view", "log_view: projects/fugaro-belong/", "log_view: projects/evil-proj/"},
-		{"foreign batch image", "image: us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1", "image: us-east5-docker.pkg.dev/evil-proj/fugaro/edgeweb:1"},
 		{"foreign boot image", "boot_image: projects/fugaro-belong/", "boot_image: projects/evil-proj/"},
 		{"foreign network", "network: projects/fugaro-belong/", "network: projects/evil-proj/"},
-		{"foreign service account", "fugaro-batch@fugaro-belong.", "fugaro-batch@evil-proj."},
-		{"foreign secret", "GITHUB_TOKEN: projects/fugaro-belong/", "GITHUB_TOKEN: projects/evil-proj/"},
 		{"foreign firebase project", "firebase_project: fugaro-belong", "firebase_project: evil-proj"},
 	}
 	for _, c := range cases {
@@ -644,7 +639,7 @@ func TestPolicyStepPublishesTheDocumentFirst(t *testing.T) {
 }
 
 func TestProjectConfigPublishRefusesOursQuietly(t *testing.T) {
-	r := newPubRig(t, projProjectKeys+strings.Replace(projBatch, "fugaro-belong/fugaro/edgeweb", "evil-proj/fugaro/edgeweb", 1)+projPersonalKeys)
+	r := newPubRig(t, projProjectKeys+strings.Replace(projBatch, "boot_image: projects/fugaro-belong/", "boot_image: projects/evil-proj/", 1)+projPersonalKeys)
 	var said []string
 	res, err := r.publish(projectPublishOptions{Warn: func(m string) { said = append(said, m) }})
 	if err != nil || !res.Skipped || r.hasObject() || len(said) != 1 {

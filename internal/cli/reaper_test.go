@@ -73,8 +73,7 @@ func newReaperRigFor(t *testing.T, withBatch bool, project string) *reaperRig {
 		"endpoints: { batch: " + rig.bf.URL + "/, no_auth: true }\n"
 	if withBatch {
 		cfg += "batch:\n" +
-			"  image: us-east5-docker.pkg.dev/" + project + "/fugaro/fugaro:1\n" +
-			"  service_account: fugaro-batch@" + project + ".iam.gserviceaccount.com\n"
+			"  machine_type: e2-standard-4\n"
 	}
 	cfg += "repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
 	path := filepath.Join(dir, "project.yaml")

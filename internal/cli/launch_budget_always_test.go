@@ -3,7 +3,6 @@ package cli
 //fugaro:labels launch
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -101,9 +100,7 @@ func TestEveryLaunchAsks(t *testing.T) {
 // can skip: it is where the run's identity comes from.
 //
 // The refusal is a launch's own, before anything is written (no task, no
-// object, no execution), and it is budgetMintOn's answer too — the function the
-// seal gate and `doctor` read, so the gate, the pre-check and the mint cannot
-// disagree about which installations launch.
+// object, no execution).
 //
 // Mutation (run, restored): give budgetBackendOn the old early return for a
 // mode that is not off — the "a mode and no database" case launches and fails.
@@ -147,12 +144,6 @@ func TestALaunchWithNoDatabaseIsRefusedWithTheFix(t *testing.T) {
 				if storedTask(t, f.cloudFixture) {
 					t.Error("the refused launch stored a task: the refusal is before anything of the launch is written")
 				}
-			}
-			// The same answer from the function a launch, the seal gate and
-			// doctor decide by.
-			on, err := memEnv(t, f.cloudFixture).budgetMintOn(context.Background())
-			if on || err == nil || !strings.Contains(err.Error(), "no budget database") {
-				t.Fatalf("budgetMintOn = (%v, %v), want no mint and the refusal that names the database", on, err)
 			}
 		})
 	}

@@ -413,9 +413,12 @@ func (e *projectConflictError) Error() string {
 // removed its entries, so the two sides merge entry by entry; the result never holds an empty map, which
 // would take every machine's entries off the policy node.
 func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool, read map[string]bool, pull bool) ([]byte, error) {
-	// A retired block one side still holds, or changed, is no conflict.
+	// A retired key one side still holds, or changed, is no conflict.
 	for _, side := range []*[]byte{&base, &ours, &theirs} {
 		cut, _, err := withoutTopLevel(*side, retiredProjectKey)
+		if err == nil {
+			cut, err = withoutRetiredBatchFacts(cut)
+		}
 		if err != nil {
 			return nil, userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
 		}
@@ -789,7 +792,7 @@ func projectConflictLine(c configmerge.Conflict, hideBase bool) string {
 
 // projectOurs is this machine's side of the merge: the project half of its
 // file, as written (R2). The converge's own edits (R19) are made to those bytes:
-// the registry host it derives, the retired batch.secrets, and the opt-in fact
+// the registry host it derives, the batch block's retired facts, and the opt-in fact
 // a writer of it passes. The top-level keys of the base this release does not
 // know are carried at the end, so a key a newer release wrote is never read as
 // a deletion here (R16). A config with no file (a job's) is marshalled.
@@ -826,12 +829,9 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 		}
 	}
 	if b, ok := top["batch"]; ok && b.Kind == yaml.MappingNode {
-		// The Secret Manager mounts are retired (R10): a teammate's bootstrap
-		// must never be handed one.
-		if pairAt(b, "secrets") >= 0 {
-			if data, err = cutKey(data, []string{"batch", "secrets"}); err != nil {
-				return nil, err
-			}
+		// A teammate's file must never be handed a retired fact (R10).
+		if data, err = withoutRetiredBatchFacts(data); err != nil {
+			return nil, err
 		}
 		if optIn != "" {
 			if data, err = yamledit.SetScalar(data, []string{"batch", "opt_in"}, optIn); err != nil {
@@ -851,6 +851,24 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 		return nil, err
 	}
 	return withBaseUnknownKeys(data, base), nil
+}
+
+// withoutRetiredBatchFacts cuts the keys the batch block no longer carries.
+func withoutRetiredBatchFacts(doc []byte) ([]byte, error) {
+	b := projectKeyNodes(doc)["batch"]
+	if b == nil || b.Kind != yaml.MappingNode {
+		return doc, nil
+	}
+	for _, fact := range localcfg.RetiredBatchFacts {
+		if pairAt(b, fact) < 0 {
+			continue
+		}
+		var err error
+		if doc, err = cutKey(doc, []string{"batch", fact}); err != nil {
+			return nil, err
+		}
+	}
+	return doc, nil
 }
 
 // retiredProjectKey is a top-level key no publish carries, from this file or

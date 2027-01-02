@@ -934,9 +934,9 @@ func TestInitBaseRepublishesSharedConfig(t *testing.T) {
 	if _, err := os.Stat(sharedObjectPath(dir)); !os.IsNotExist(err) {
 		t.Fatalf("--plan-only published: %v", err)
 	}
-	if opens != 0 {
-		t.Fatalf("--plan-only published %d times", opens/2)
-	}
+	// The --plan-only run reads the published Batch opt-in, which is no publish.
+	optInReads := opens
+	opens = 0
 	// The --plan-only run above asks nothing (it plans and returns); only the
 	// run that really writes the config needs the terminal.
 	fakeTerminal(t)
@@ -947,8 +947,8 @@ func TestInitBaseRepublishesSharedConfig(t *testing.T) {
 	// One publish from the installation stage's config write (before the
 	// images exist) and exactly one from the images stage's record of them:
 	// the base-image write adds one republish, not a second.
-	if opens != 4 {
-		t.Errorf("update --base published %d times, want 2 (installation stage, then images stage)", opens/2)
+	if opens-optInReads != 4 {
+		t.Errorf("update --base opened the bucket %d times to publish, want 4 (twice each: installation stage, then images stage)", opens-optInReads)
 	}
 	data, err := os.ReadFile(sharedObjectPath(dir))
 	if err != nil {

@@ -19,9 +19,7 @@ func (e *cloudEnv) onBatch() bool { return launchBackend(e.be) == backend.CloudB
 // and no execution behind (BR11, D3104, D3107).
 //
 // **It refuses a repository the credentials service does not serve** (BR11). A
-// Batch job mounts nothing: `batch.secrets` was a job's Secret Manager mounts,
-// and BR11 took the mount away with the rest of the code half of R10
-// (internal/backend/batch/secrets.go), so a run there holds a model credential
+// Batch job mounts nothing, so a run there holds a model credential
 // only where the credentials service carries its calls -- the same switch a
 // Cloud Run run's job is judged by (credentialsServiceLaunchEnv, D146/D147).
 // A launch the service does not serve would therefore start a Task whose first

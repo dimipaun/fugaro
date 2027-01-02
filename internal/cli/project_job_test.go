@@ -131,8 +131,7 @@ func newProjectJobFixture(t *testing.T) *projectJobFixture {
 // whose local mode is mode: "enforce" is what a real enforcing installation
 // runs, so a launch takes the budget precheck path as well
 // (budgetBackendOn, launch_budget.go). The mode does not decide whether a
-// launch mints a budget token: a published policy turns minting on whatever
-// the mode says (budgetMintOn), and this fixture publishes one — so a test
+// launch mints a budget token: every launch does (budgetBackendOn) — so a test
 // must not read the mode as "minting is on here, and off there".
 func newProjectJobFixtureMode(t *testing.T, mode string) *projectJobFixture {
 	t.Helper()

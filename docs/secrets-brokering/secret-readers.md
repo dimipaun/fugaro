@@ -76,10 +76,8 @@ of a caller class in the service) is a cost this plan's release path pays elsewh
 launch on `backend: cloud-batch` needs instead is the service, and one whose repository the service
 does not serve is refused by the launcher before the run starts, with the fix that changes that
 (`internal/cli/launch_batch.go`, BR11): a run whose model credential nothing mounts and no address
-carries would otherwise fail at its first model call. The `batch.secrets` key outlives the mount as a
-config fact alone — an installation whose block still carries it is read rather than refused until its
-next `fugaro update` removes the key (R10) — and what is left of the map in the binary is
-`checkSecrets`' shape check, which reads no Secret Manager value and is therefore not a reader either.
+carries would otherwise fail at its first model call. The `batch.secrets` key is gone: a
+block that still carries it loads without it until the next `fugaro update` removes it (R10).
 **E23 has left with it** (BR15, D3104, D3107): doctor's `batch-secrets` gate read the ownership label
 of the secrets such a block named, and with nothing mounted the block names nothing a check has to
 hold — `fugaroSecretReaderMembers` no longer lists the Batch VM account beside it, because Fugaro
