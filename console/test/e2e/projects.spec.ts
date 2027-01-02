@@ -110,6 +110,7 @@ import { CLI_VERSION_BUILT_AGAINST, MODELS_LIST_CLI_FLOOR } from '../../src/shar
 import { inRangeCliStub } from '../support/cliStub'
 import type { CliStub } from '../support/cliStub'
 import { expectGolden, expectGrounded } from '../support/goldens'
+import { focusConfirm } from '../support/confirmFocus'
 import { launchConsole } from '../support/launch'
 
 // The console's own directory, from this file's location: `test/e2e/x.spec.ts`
@@ -1105,6 +1106,7 @@ async function confirmWindow(app: ElectronApplication): Promise<Page> {
     )
     .toBe('there')
   if (found === null) throw new Error('the confirmation window went away between the poll and this line')
+  await focusConfirm(app)
   return found
 }
 
@@ -1301,9 +1303,8 @@ test.describe('the Projects view in the dashboard', () => {
    * group is collapsed when the panel paints (spec section 4), so a row is behind
    * a click on its own heading -- and a click on a row's pencil needs the row on
    * screen. A click on a `<summary>` is a toggle, though, and a group another
-   * case already opened stays open: the panel is redrawn by its own read and not
-   * by a settings write, so a second case in this file meets the Runs section as
-   * the first one left it, and a blind second click would put it away again --
+   * case already opened stays open until a write's re-read redraws the panel
+   * (`settingsRedrawn`), and a blind second click would put it away again --
    * a row inside a closed `<details>` has no client rects, so Playwright calls it
    * invisible and the pencil click behind it times out. The click happens only
    * when the group is really closed. */
@@ -1315,6 +1316,13 @@ test.describe('the Projects view in the dashboard', () => {
     if (!opened) {
       await group.locator('summary.projects-settings-group-title').click()
     }
+  }
+
+  /** settingsRedrawn waits for the redraw a write's re-read ends in. It closes
+   * every group, so a case that left before it would close the next one's. The
+   * row's outcome line is there from the press and goes only with that redraw. */
+  async function settingsRedrawn(): Promise<void> {
+    await expect(page.locator(`${THE_PROJECTS} span.projects-settings-editor-outcome`)).toHaveCount(0)
   }
 
   test('answers the tab in the frame it was opened in, and reads one command', async () => {
@@ -1550,6 +1558,7 @@ test.describe('the Projects view in the dashboard', () => {
     await expect
       .poll(() => settingsReads(spawnLog), { message: 'the write never re-read the settings section' })
       .toBe(reads + 2)
+    await settingsRedrawn()
   })
 
   test('asks for the tick on a widening, and writes the argv the ticked window showed', async () => {
@@ -1594,6 +1603,7 @@ test.describe('the Projects view in the dashboard', () => {
     expect(stubWrites(cli).at(-1)).toBe(shown.join(' '))
     await expect.poll(() => settingsWrites(spawnLog).length).toBeGreaterThan(1)
     expect(settingsWrites(spawnLog).at(-1)).toEqual(shown)
+    await settingsRedrawn()
   })
 
   test('spawns no write when the window is cancelled', async () => {
