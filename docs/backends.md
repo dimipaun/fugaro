@@ -70,7 +70,7 @@ What it writes, and where each field comes from:
 
 A field you have already written **wins**: the merge is field by field, over the effective block (the local file's or the published one), and a block already equal to what the stage would write is not written at all. So a re-run changes nothing, and a hand-edited `machine_type` or `socket_gid` is kept.
 
-The block names no image, account or secret: the credentials service takes a run's image from the deployed Cloud Run job, and its VM runs as `fugaro-batch-job` ([design](design/cloud-batch-launch.md)). A block that still carries `image`, `service_account`, `secrets` or `seal_key` loads without them, and on an opted-in installation `fugaro update` removes them.
+The block names no image, account or secret: the credentials service takes a run's image from the deployed Cloud Run job, and its VM runs as `fugaro-batch-job` ([design](design/cloud-batch-launch.md)). A block that still carries `image`, `service_account`, `secrets` or `seal_key` loads without them, and `fugaro update` removes them where Batch is in use.
 
 ## The conformance suite
 

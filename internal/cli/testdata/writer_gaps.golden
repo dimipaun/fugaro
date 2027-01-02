@@ -314,9 +314,9 @@ model_routing.conformance.match	label:plumbing
 name	label:plumbing
 node_removals.craft_credentials	open:writer-unproven
 node_removals.crafts	open:writer-unproven
-node_removals.images	open:writer-unproven
+node_removals.images	open:no-writer
 node_removals.pools	open:writer-unproven
-node_removals.repo_images	open:writer-unproven
+node_removals.repo_images	open:no-writer
 orchestrator.decision_model_per_class	open:writer-unproven
 orchestrator_daemon	label:plumbing
 orchestrator_enabled	open:writer-unproven

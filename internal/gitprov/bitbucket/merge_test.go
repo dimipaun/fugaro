@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -24,9 +25,18 @@ type mergeHost struct {
 	answer string
 	drop   bool // the connection is cut with no answer to the merge
 
+	// mu guards what the handler writes: a cut connection gives the client
+	// no happens-before with the handler that cut it.
+	mu     sync.Mutex
 	calls  []string
 	puts   []string
 	merges int
+}
+
+func (h *mergeHost) merged() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.merges
 }
 
 func landable() *mergeHost {
@@ -36,6 +46,8 @@ func landable() *mergeHost {
 }
 
 func (h *mergeHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.calls = append(h.calls, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/2.0"))
 	reply := func(status int, body string) {
 		w.WriteHeader(status)
@@ -195,8 +207,8 @@ func TestBitbucketMergeAsksOnce(t *testing.T) {
 			if got != tc.want || (err != nil) != (tc.reason != "") || tc.reason != "" && (!errors.As(err, &mr) || mr.Reason != tc.reason) {
 				t.Errorf("merge = %q, %v; want %q %s", got, err, tc.want, tc.reason)
 			}
-			if h.merges != tc.merges {
-				t.Errorf("Bitbucket was asked to merge %d times, want %d", h.merges, tc.merges)
+			if n := h.merged(); n != tc.merges {
+				t.Errorf("Bitbucket was asked to merge %d times, want %d", n, tc.merges)
 			}
 		})
 	}

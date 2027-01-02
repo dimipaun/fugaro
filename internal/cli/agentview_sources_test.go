@@ -278,6 +278,7 @@ func TestConfigReadsGoThroughTheSeam(t *testing.T) {
 // configRawAllow is every raw file call on a path named like a config path
 // outside the seam, with the file it really touches.
 var configRawAllow = map[string]string{
+	"update_escalation.go:removeLocalEscalation":        "cuts the retired block and writes every other byte back; loadView would drop the keys it must keep",
 	"update_grades_migrate.go:gradesRefusal":            "reads the raw file only to see whether the retired grades key can be cut; writes nothing",
 	"init_install.go:splitOneFile":                      "reads the file to split its local keys out and writes it back through the seam; steers nothing",
 	"init_layer_stage.go:writeEffort":                   "writes the local layer file, not the project config; the efforts go through writeCraftEfforts",

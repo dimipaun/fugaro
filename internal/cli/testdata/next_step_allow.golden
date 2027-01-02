@@ -61,7 +61,6 @@ doctor.go	then fugaro project policy publish
 doctor.go	then fugaro update
 doctor.go	with fugaro image refresh
 doctor_batch.go	fugaro update writes it
-doctor_batch.go	run accounts (fugaro update
 doctor_batch.go	run fugaro update
 doctor_brokering.go	run for this: where fugaro update
 doctor_brokering.go	run fugaro update
@@ -251,6 +250,7 @@ update_job_model_migrate.go	run fugaro update
 update_layer_routing.go	run fugaro update
 update_marker_version.go	next fugaro update
 update_mobile_choice.go	run fugaro update
+update_pin.go	run fugaro update
 update_profile_keys.go	run fugaro update
 update_rename_profiles.go	run fugaro update
 update_repo_records.go	run fugaro update
@@ -269,6 +269,7 @@ user.go	fugaro update applies this
 user.go	next fugaro update
 user.go	next steps: fugaro update
 user.go	run fugaro update
+user_accounts.go	run fugaro update
 user_grant.go	next fugaro update
 user_grant.go	run fugaro update
 user_ls.go	next fugaro update

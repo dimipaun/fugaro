@@ -421,6 +421,7 @@ var noLogCommands = map[string]string{
 	"budget history":       "hidden; reads the budget ledger for a job step",
 	"credentials":          "hidden; a bare call prints help, and its serve child handles tokens",
 	"credentials serve":    "hidden; the credentials service runs forever and handles tokens",
+	"escalation":           "hidden; the retired name, which only refuses",
 	"exec":                 "hidden; the job's entrypoint, in a cloud container",
 	"image gate":           "hidden; a Cloud Build step",
 	"image git-credential": "hidden; prints a git token on stdout for Cloud Build",
