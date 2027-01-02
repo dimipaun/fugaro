@@ -86,13 +86,6 @@ type ticketAsked struct {
 type launchService struct {
 	*httptest.Server
 	answers map[string]ticketAnswer
-	// onAsk, when set, answers a call from the ask itself and not from the
-	// path's table: a route whose answer depends on what the caller sent. The
-	// strict decoder of a service of the release behind refuses the body field
-	// by field, and the body the launcher actually built is the only way to
-	// state that answer. It answers EVERY call, unknown paths included, and
-	// falls back to the table when it is nil.
-	onAsk func(ticketAsked) ticketAnswer
 
 	mu    sync.Mutex
 	calls []ticketAsked
@@ -130,11 +123,8 @@ func (s *launchService) handle(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.calls = append(s.calls, asked)
 	ans, known := s.answers[r.URL.Path]
-	onAsk := s.onAsk
 	s.mu.Unlock()
-	if onAsk != nil {
-		ans = onAsk(asked)
-	} else if !known {
+	if !known {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -162,6 +152,10 @@ var ticketRefused = ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"
 var ticketIdentityRefused = ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalIdentityRefused + `","message":"` + ticketRecordReason + `"}`}
 
 const ticketRecordReason = "this run is another caller's record, and a run's ticket is re-issued to the caller on the record alone: a new attempt takes a new run id"
+
+// testAskAccount is the account an ask names: the string is carried to the
+// service and judged there, and these tests never sign as it.
+const testAskAccount = "launch-account@proj-1234.iam.gserviceaccount.com"
 
 // ticketAskOf reads one recorded call as this contract's ask.
 func ticketAskOf(t *testing.T, a ticketAsked) identitywire.TicketRequest {
@@ -260,7 +254,7 @@ func (r *ticketLaunchRig) launch(t *testing.T) (map[string]string, error) {
 func (r *ticketLaunchRig) ask(t *testing.T) (*launchTicket, error) {
 	t.Helper()
 	job := &launchProjectJob{Name: gcp.ProfileJobName("standard", projectJobMappedEntry), ProfileJob: true, Timeout: time.Hour}
-	return r.env.launchTicketFor(context.Background(), appSlug, r.spec, batchAskAccount, variantOf(t, r.spec), job, false, time.Now())
+	return r.env.launchTicketFor(context.Background(), appSlug, r.spec, testAskAccount, job, false, time.Now())
 }
 
 // bucketObjects is every object in the fixture's runs bucket but the ones its
@@ -560,7 +554,7 @@ func TestTicketCarriesPurposeAndJob(t *testing.T) {
 	} {
 		spec := *r.spec
 		arm.mut(&spec)
-		readOnly, err := r.env.launchTicketRequest(context.Background(), appSlug, &spec, account, &launchProjectJob{Name: gcp.ProfileJobName("standard", projectJobMappedEntry), Profile: "standard", Timeout: time.Hour}, "")
+		readOnly, err := r.env.launchTicketRequest(context.Background(), appSlug, &spec, account, &launchProjectJob{Name: gcp.ProfileJobName("standard", projectJobMappedEntry), Profile: "standard", Timeout: time.Hour})
 		if err != nil {
 			t.Fatalf("%s asks for no ticket: %v", arm.name, err)
 		}
@@ -605,7 +599,7 @@ func TestTicketAskNamesTheProfileJobItLandsOn(t *testing.T) {
 		{&launchProjectJob{Name: gcp.ProfileJobName("standard", projectJobMappedEntry), ProfileJob: true, Profile: "standard", Timeout: time.Hour}, gcp.ProfileJobName("standard", projectJobMappedEntry)},
 		{&launchProjectJob{Name: "per-account", Timeout: time.Hour}, ""},
 	} {
-		req, err := r.env.launchTicketRequest(context.Background(), appSlug, r.spec, account, arm.job, "")
+		req, err := r.env.launchTicketRequest(context.Background(), appSlug, r.spec, account, arm.job)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -681,7 +675,7 @@ func TestLaunchTicketUnknownRefusalCodeStillRefuses(t *testing.T) {
 func TestLaunchTicketLocalPlacement(t *testing.T) {
 	r := servedTicketWorld(t, releaseIdentity, ticketAnswers(time.Now().Add(30*time.Minute)))
 	job := &launchProjectJob{Name: gcp.ProfileJobName("standard", projectJobMappedEntry), ProfileJob: true, Timeout: time.Hour}
-	if _, err := r.env.launchTicketFor(withLocalPlacement(context.Background()), appSlug, r.spec, batchAskAccount, variantOf(t, r.spec), job, false, time.Now()); err != nil {
+	if _, err := r.env.launchTicketFor(withLocalPlacement(context.Background()), appSlug, r.spec, testAskAccount, job, false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	asked := r.svc.asked()
@@ -690,14 +684,6 @@ func TestLaunchTicketLocalPlacement(t *testing.T) {
 	}
 	if req := ticketAskOf(t, asked[0]); req.Account != "" || req.Job != "" || req.ProfileJob != job.Name {
 		t.Fatalf("a local ask names account %q, job %q, profile job %q", req.Account, req.Job, req.ProfileJob)
-	}
-
-	batch := newBatchLaunchWorld(t, batchAnswers(time.Now().Add(30*time.Minute)))
-	if _, err := batch.env.launchTicketFor(withLocalPlacement(context.Background()), appSlug, batch.spec, batchAskAccount, variantOf(t, batch.spec), job, false, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if got := batch.svc.asked(); len(got) != 1 || ticketAskOf(t, got[0]).Job != "" {
-		t.Fatalf("a Batch installation's local ask names a job: %+v", got)
 	}
 }
 
@@ -719,7 +705,7 @@ func TestLaunchTicketOlderServiceFallsBack(t *testing.T) {
 	older := ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalIdentityRefused + `","message":"json: unknown field \"placement\""}`}
 	r := servedTicketWorld(t, releaseIdentity, map[string]ticketAnswer{identitywire.TicketPath: older})
 	job := &launchProjectJob{Name: gcp.ProfileJobName("standard", projectJobMappedEntry), ProfileJob: true, Timeout: time.Hour}
-	_, err := r.env.launchTicketFor(withLocalPlacement(context.Background()), appSlug, r.spec, batchAskAccount, variantOf(t, r.spec), job, false, time.Now())
+	_, err := r.env.launchTicketFor(withLocalPlacement(context.Background()), appSlug, r.spec, testAskAccount, job, false, time.Now())
 	if !errors.Is(err, errLocalTicketUnsupported) || !errors.Is(err, errLaunchTicketRefused) {
 		t.Fatalf("an older service's refusal is not typed: %v", err)
 	}
@@ -731,37 +717,44 @@ func TestLaunchTicketOlderServiceFallsBack(t *testing.T) {
 	}
 }
 
-// resumeLaunch is a resume on the Batch world: what the launch did, in order,
-// each step marked where it held no launch claim.
+// resumeLaunch is a resume on this machine, where a launch still asks its own
+// ticket: what it did, in order, each step marked where it held no launch claim.
 type resumeLaunch struct {
-	*batchLaunchWorld
-	events  []string
-	grants  []credsvc.SlipGrantRequest
-	refuse  error // of the grant
-	answers map[string]ticketAnswer
+	*localWorld
+	env    *cloudEnv
+	spec   *task.Spec
+	events []string
+	grants int
+	refuse error // of the grant
+	answer ticketAnswer
 }
 
 const pausedID = "20260926-100000-beef"
 
 func newResumeLaunch(t *testing.T, contexts ...string) *resumeLaunch {
 	t.Helper()
-	r := &resumeLaunch{answers: batchAnswers(time.Now().Add(30 * time.Minute))}
-	r.batchLaunchWorld = newBatchLaunchWorld(t, nil)
-	projectJobCheckoutYAML(t, cascadeLaunchYAML)
+	r := &resumeLaunch{localWorld: newLocalWorld(t), answer: ticketAnswers(time.Now().Add(30 * time.Minute))[identitywire.TicketPath]}
+	r.env = fileEnv(t, r.f)
+	r.spec = raceSpec(t, r.env)
 	r.spec.Resumes, r.spec.ContextRepos = pausedID, contexts
 	r.env.personResume = true
-	r.svc.onAsk = func(a ticketAsked) ticketAnswer {
-		r.step(map[string]string{identitywire.TicketPath: "ticket", identitywire.JobPath: "register"}[a.Path])
-		return r.answers[a.Path]
+	launchAskTicket = func(_ context.Context, _ *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
+		r.step("ticket")
+		r.asked = append(r.asked, req)
+		var ans identitywire.TicketResponse
+		return ans, json.Unmarshal([]byte(r.answer.Body), &ans)
 	}
-	prev := slipGrant
 	slipGrant = func(_ context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
 		r.step("grant")
-		r.grants = append(r.grants, req)
+		r.grants++
 		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, r.refuse
 	}
-	t.Cleanup(func() { slipGrant = prev })
 	return r
+}
+
+func (r *resumeLaunch) launch() error {
+	_, err := launchRun(context.Background(), r.env, appSlug, r.spec, time.Now())
+	return err
 }
 
 func (r *resumeLaunch) step(name string) {
@@ -776,48 +769,33 @@ func (r *resumeLaunch) claimed() bool {
 	return err == nil
 }
 
-// startedNothing holds a refused resume to no job and no claim.
+// startedNothing holds a refused resume to no container, no cloud launch and no
+// claim.
 func (r *resumeLaunch) startedNothing(t *testing.T) {
 	t.Helper()
-	if n := len(r.bf.Creates()); n != 0 || r.claimed() {
-		t.Errorf("a refused resume created %d jobs; its claim is held: %v", n, r.claimed())
+	if len(r.d.argv)+len(r.route.reqs) != 0 || r.claimed() {
+		t.Errorf("a refused resume started %d containers and made %d route calls; its claim is held: %v", len(r.d.argv), len(r.route.reqs), r.claimed())
 	}
-}
-
-func (r *resumeLaunch) ticketAsk(t *testing.T) identitywire.TicketRequest {
-	t.Helper()
-	for _, a := range r.svc.asked() {
-		if a.Path == identitywire.TicketPath {
-			return ticketAskOf(t, a)
-		}
-	}
-	t.Fatal("no ticket was asked for")
-	return identitywire.TicketRequest{}
 }
 
 func TestATicketResumeClaimsThenAsksItsGrantFirst(t *testing.T) {
 	for name, tc := range map[string]struct {
 		contexts []string
-		person   bool
 		resumes  string
 		want     string
 	}{
-		"context repositories, a person":    {[]string{"acme/lib"}, true, pausedID, "grant ticket register"},
-		"context repositories, the daemon":  {[]string{"acme/lib"}, false, pausedID, "grant ticket register"},
-		"no context repository, a person":   {nil, true, "", "ticket grant register"},
-		"no context repository, the daemon": {nil, false, pausedID, "ticket grant register"},
+		"context repositories":  {[]string{"acme/lib"}, pausedID, "grant ticket"},
+		"no context repository": {nil, "", "ticket grant"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newResumeLaunch(t, tc.contexts...)
-			r.env.personResume = tc.person
-			if _, err := r.launch(t); err != nil {
-				t.Fatal(err)
+			if err := r.launch(); err != nil {
+				t.Fatalf("%v\n%s", err, r.warned.String())
 			}
-			if got := strings.Join(r.events, " "); got != tc.want {
-				t.Errorf("the resume did %q, want %q", got, tc.want)
+			if got := strings.Join(r.events, " "); got != tc.want || len(r.d.argv) != 1 {
+				t.Fatalf("the resume did %q and started %d containers, want %q and one", got, len(r.d.argv), tc.want)
 			}
-			ask := r.ticketAsk(t)
-			if ask.Resumes != tc.resumes || len(ask.ContextRepos) != len(tc.contexts) {
+			if ask := r.asked[0]; ask.Resumes != tc.resumes || len(ask.ContextRepos) != len(tc.contexts) {
 				t.Errorf("the ask names resumes %q and %v, want %q and the task's list", ask.Resumes, ask.ContextRepos, tc.resumes)
 			}
 		})
@@ -825,100 +803,45 @@ func TestATicketResumeClaimsThenAsksItsGrantFirst(t *testing.T) {
 	t.Run("not a resume", func(t *testing.T) {
 		r := newResumeLaunch(t, "acme/lib")
 		r.spec.Resumes, r.env.personResume = "", false
-		if _, err := r.launch(t); err != nil {
+		if err := r.launch(); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := strings.Join(r.events, " "), "ticket (no claim) grant register"; got != want {
+		if got, want := strings.Join(r.events, " "), "ticket (no claim) grant"; got != want {
 			t.Errorf("the launch did %q, want %q", got, want)
 		}
 	})
 }
 
-// Any refusal, a failed ask too, starts nothing and lets the claim go.
+// A cancel that lands before the grant, and an answer that is no ticket, start
+// nothing and let the claim go.
 func TestATicketResumeRefusedReleasesItsClaim(t *testing.T) {
-	reason := func(code, message string) ticketAnswer {
-		return ticketAnswer{Status: http.StatusBadRequest, Body: `{"error":"` + code + `","message":"` + credsvc.RequestRefusedPrefix + message + `"}`}
-	}
+	cancelled := errors.New("the pause was cancelled")
 	for name, tc := range map[string]struct {
 		contexts []string
-		spoil    func(*resumeLaunch)
-		want     []string
-		short    bool
+		refuse   error
+		answer   string
+		want     string
+		events   string
 	}{
-		"the grant": {[]string{"acme/lib"}, func(r *resumeLaunch) { r.refuse = errors.New("the pause was cancelled") }, []string{"the pause was cancelled"}, false},
-		"the ticket": {[]string{"acme/lib"}, func(r *resumeLaunch) {
-			r.answers[identitywire.TicketPath] = reason(identitywire.RefusalIdentityRefused, "the pause is not held by this run")
-		}, []string{"the pause is not held by this run"}, false},
-		"an answer that is none": {[]string{"acme/lib"}, func(r *resumeLaunch) {
-			r.answers[identitywire.TicketPath] = ticketAnswer{Body: "{}"}
-		}, nil, false},
-		"another caller's ticket": {nil, func(r *resumeLaunch) {
-			r.answers[identitywire.TicketPath] = reason(identitywire.RefusalRecordTaken, ticketRecordReason)
-		}, []string{"this run is another caller's record;", "`fugaro cancel " + pausedID + "`"}, true},
-		"the service could not judge it": {[]string{"acme/lib"}, func(r *resumeLaunch) {
-			r.answers[identitywire.TicketPath] = ticketAnswer{Status: http.StatusServiceUnavailable, Body: `{"error":"` + credsvc.ErrorStateUnavailable + `","message":"no"}`}
-		}, []string{"could not be judged just now", "`fugaro resume " + task.ShortRun(pausedID) + "`"}, true},
+		"the grant":              {[]string{"acme/lib"}, cancelled, "", "the pause was cancelled", "grant"},
+		"the grant, last":        {nil, cancelled, "", "the pause was cancelled", "ticket grant"},
+		"an answer that is none": {[]string{"acme/lib"}, nil, "{}", "ticket", "grant ticket"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newResumeLaunch(t, tc.contexts...)
-			tc.spoil(r)
-			_, err := r.launch(t)
-			if err == nil {
-				t.Fatal("a refused resume went through")
+			r.refuse = tc.refuse
+			if tc.answer != "" {
+				r.answer.Body = tc.answer
 			}
-			for _, w := range tc.want {
-				if !strings.Contains(err.Error(), w) {
-					t.Errorf("the refusal %q does not say %q", err, w)
-				}
+			if err := r.launch(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("the refused resume is answered %v, want %q", err, tc.want)
 			}
-			if strings.Contains(err.Error(), "Batch opt-in") {
-				t.Errorf("a resume's refusal is blamed on the opt-in: %v", err)
-			}
-			if tc.short {
-				wantShortLine(t, err)
-				if !errors.Is(err, errLaunchTicketRefused) {
-					t.Errorf("the refusal lost its kind: %v", err)
-				}
+			if got := strings.Join(r.events, " "); got != tc.events {
+				t.Errorf("the resume did %q, want %q", got, tc.events)
 			}
 			r.startedNothing(t)
 		})
 	}
-	// A cancel of the pause is refused by then, so the line names the run.
-	t.Run("a ticket already claimed", func(t *testing.T) {
-		r := newResumeLaunch(t)
-		r.answers[identitywire.TicketPath] = reason(identitywire.RefusalRecordTaken, credsvc.TicketClaimed+", and more")
-		_, err := r.launch(t)
-		if err == nil || !strings.Contains(err.Error(), "already resumed as") || !strings.Contains(err.Error(), "`fugaro cancel "+r.spec.RunID+"`") {
-			t.Fatalf("the refusal says %v, want the run that started", err)
-		}
-		wantShortLine(t, err)
-	})
-	t.Run("the registration", func(t *testing.T) {
-		r := newResumeLaunch(t, "acme/lib")
-		r.answers[identitywire.JobPath] = reason(identitywire.RefusalIdentityRefused, "this run has no record")
-		_, err := r.launch(t)
-		if err == nil || !strings.Contains(err.Error(), "pause may be cancelled") || !strings.Contains(err.Error(), "fugaro resume "+pausedID) {
-			t.Fatalf("the refused registration says %v, want the pause and the retry", err)
-		}
-		wantShortLine(t, err)
-		if r.claimed() {
-			t.Error("the claim is still held")
-		}
-	})
-}
-
-// A cancel that lands before the grant: the plain resume holds a ticket by then,
-// and starts nothing with it.
-func TestACancelledPlainResumeStartsNothingOnATicket(t *testing.T) {
-	r := newResumeLaunch(t)
-	r.refuse = errors.New("the pause was cancelled")
-	if _, err := r.launch(t); err == nil || !strings.Contains(err.Error(), "the pause was cancelled") {
-		t.Fatalf("the resume of a cancelled pause is answered %v", err)
-	}
-	if got := strings.Join(r.events, " "); got != "ticket grant" {
-		t.Errorf("the resume did %q, want the grant last", got)
-	}
-	r.startedNothing(t)
 }
 
 // The second launcher takes no ticket: one would kill the first's.
@@ -926,18 +849,22 @@ func TestTwoTicketLaunchersOfOneResumeStartOneRun(t *testing.T) {
 	for name, contexts := range map[string][]string{"context repositories": {"acme/lib"}, "none": nil} {
 		t.Run(name, func(t *testing.T) {
 			r := newResumeLaunch(t, contexts...)
+			r.env.lc.LocalRuns.MaxJobs = 2
 			setHooks(t, func() {
 				launchHooks.beforeClaim = nil
-				if _, err := r.launch(t); err != nil {
+				first := fileEnv(t, r.f)
+				// Another machine's: this one's launch lock is held.
+				t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+				first.personResume = true
+				if _, err := launchRun(context.Background(), first, appSlug, r.spec, time.Now()); err != nil {
 					t.Errorf("the first launcher: %v", err)
 				}
 			}, nil, nil)
-			creates, err := r.launch(t)
-			if err != nil || len(creates) != 1 {
-				t.Errorf("the second launcher is answered %v and %d jobs were created, want 1", err, len(creates))
+			if err := r.launch(); err != nil {
+				t.Errorf("the second launcher is answered %v", err)
 			}
-			if n := strings.Count(strings.Join(r.events, " "), "ticket"); n != 1 || len(r.grants) != 1 {
-				t.Errorf("%d tickets and %d grants were asked for, want one each: %v", n, len(r.grants), r.events)
+			if n := len(r.d.argv); n != 1 || len(r.asked) != 1 || r.grants != 1 {
+				t.Errorf("%d containers, %d tickets and %d grants, want one each: %v", n, len(r.asked), r.grants, r.events)
 			}
 		})
 	}

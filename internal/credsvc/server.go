@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/batch"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -332,11 +333,9 @@ func servedRoute(r *http.Request) bool {
 	switch r.URL.Path {
 	case MessagesPath, CountTokensPath, CredentialReadyPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, SignPath, VerifyPath, GitHubReadPath, PersonActionsTokenPath, MergeMintPath, BitbucketMergePath, BitbucketDraftPath, LabelPath, LadderCommentPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath, RunProjectsPath, FollowUpTrustPath, PersonProjectsPath, PersonVerifyPath:
 		return true
-	// The six identity routes (C1, R2): a run's identity is issued here, with
-	// every one of them answered ahead of the shared parse below. The
-	// registration (BR17) is the sixth: the launcher's second call, made after
-	// the create returned and before the run claims.
-	case identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath, identitywire.ProbePath, identitywire.SessionPath, identitywire.JobPath, identitywire.LaunchPath:
+	// The identity routes (C1, R2): a run's identity is issued here, with
+	// every one of them answered ahead of the shared parse below.
+	case identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath, identitywire.ProbePath, identitywire.SessionPath, identitywire.LaunchPath:
 		return true
 	}
 	return false
@@ -508,6 +507,9 @@ type Config struct {
 	// Cloud Run; the deployment wires the Cloud Run backend on the service's own
 	// account, which holds the job-runner role.
 	Backend backend.Backend
+	// OpenBatch opens Cloud Batch for one launch, in this deployment's own project
+	// and region whatever the options say. nil serves no Batch launch.
+	OpenBatch func(context.Context, batch.Options) (*batch.Backend, error)
 	// GCPProject is the GCP project this installation's job service accounts
 	// live in, spelled by the deployment (the same value AuthConfig.GCPProject
 	// carries). It is what the ticket route holds an ask's account domain to
@@ -1021,7 +1023,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// "no admin endpoint" is kept by there being nothing to reach rather
 		// than by a check inside a handler.
 		s.refuse(w, http.StatusNotFound, "not_found",
-			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+CredentialReadyPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+ActionsTokenPath+", "+SignPath+", "+VerifyPath+", "+GitHubReadPath+", "+PersonActionsTokenPath+", "+MergeMintPath+", "+BitbucketMergePath+", "+BitbucketDraftPath+", "+LabelPath+", "+LadderCommentPath+", "+IssuePath+", "+PersonActPath+", "+PersonCheckPath+", "+SettleMintPath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+PersonalPoolListPath+", "+PersonalPoolRmPath+", "+PersonalPoolEditPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+RunProjectsPath+", "+FollowUpTrustPath+", "+PersonProjectsPath+", "+PersonVerifyPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+", "+identitywire.SessionPath+", "+identitywire.JobPath+" and "+identitywire.LaunchPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
+			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+CredentialReadyPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+ActionsTokenPath+", "+SignPath+", "+VerifyPath+", "+GitHubReadPath+", "+PersonActionsTokenPath+", "+MergeMintPath+", "+BitbucketMergePath+", "+BitbucketDraftPath+", "+LabelPath+", "+LadderCommentPath+", "+IssuePath+", "+PersonActPath+", "+PersonCheckPath+", "+SettleMintPath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+PersonalPoolListPath+", "+PersonalPoolRmPath+", "+PersonalPoolEditPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+RunProjectsPath+", "+FollowUpTrustPath+", "+PersonProjectsPath+", "+PersonVerifyPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+", "+identitywire.SessionPath+" and "+identitywire.LaunchPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
 		return
 	}
 	// The scope this call is served under (R1, C1), asked once and before any
@@ -2013,12 +2015,12 @@ func (s *Server) verifySlipOfCall(ctx context.Context, r *http.Request, id Ident
 // learns it.
 func (s *Server) refuseIdentity(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	var ended *RunEnded
-	var local *localRefusal
+	var audited *auditedRefusal
 	switch {
-	case errors.As(err, &local):
+	case errors.As(err, &audited):
 		// Both identities are verified, so the refusal is audited.
 		purpose, credential := routeAct(r.URL.Path)
-		s.refuseCall(ctx, w, local.id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity, err.Error())
+		s.refuseCall(ctx, w, audited.id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity, err.Error())
 	case errors.As(err, &ended):
 		s.forgetRun(ctx, ended.Slug, ended.Run)
 		s.endEndedRunsSlip(ctx, r, ended)

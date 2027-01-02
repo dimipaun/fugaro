@@ -119,9 +119,8 @@ func (b *Backend) jobVariables(spec backend.LaunchSpec, full, socket string) (ma
 		return nil, fmt.Errorf("launching %s: %w", full, err)
 	}
 	// A plain entry is the job's: this backend applies it into the task's
-	// variables, which are the run's environment. A secret one is the seal's,
-	// and the helper below is where it is refused today and wrapped later on
-	// (seal.go, BR1).
+	// variables, which are the run's environment. A secret one is refused
+	// (seal.go).
 	var sealed []backend.EnvVar
 	for _, kv := range extra {
 		if kv.Secret {
@@ -130,7 +129,7 @@ func (b *Backend) jobVariables(spec backend.LaunchSpec, full, socket string) (ma
 		}
 		vars[kv.Name] = kv.Value
 	}
-	wrapped, err := b.sealedVars(full, sealed)
+	wrapped, err := b.sealedVars(sealed)
 	if err != nil {
 		return nil, err
 	}

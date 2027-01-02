@@ -125,6 +125,7 @@ type Run struct {
 	// serviceImages are the images the serving revisions of a service run, by
 	// short name (SetServiceImages).
 	serviceImages map[string][]string
+	serviceEnv    map[string]map[string]string
 	// servicePolicies is what services:getIamPolicy answers, by short name
 	// (SetServicePolicy); a service with none is a 404.
 	servicePolicies map[string][]Binding
@@ -277,6 +278,16 @@ func (f *Run) SetServiceImages(name string, images ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.serviceImages[name] = images
+}
+
+// SetServiceEnv makes the service exist with env in its template's container.
+func (f *Run) SetServiceEnv(name string, env map[string]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.serviceEnv == nil {
+		f.serviceEnv = map[string]map[string]string{}
+	}
+	f.serviceEnv[name] = env
 }
 
 // SetJobPolicy sets job name's IAM policy: who may start it, as
@@ -790,7 +801,8 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 			return
 		}
 		uri, hasURI := f.serviceURIs[name]
-		if !hasURI && len(images) == 0 {
+		env, hasEnv := f.serviceEnv[name]
+		if !hasURI && !hasEnv && len(images) == 0 {
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "Service not found.")
 			return
 		}
@@ -810,6 +822,16 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 			}
 			body["template"] = map[string]any{"containers": []any{map[string]any{"image": images[0]}}}
 			body["traffic"] = traffic
+		}
+		if hasEnv {
+			c := map[string]any{"env": []any{}}
+			if len(images) > 0 {
+				c["image"] = images[0]
+			}
+			for k, v := range env {
+				c["env"] = append(c["env"].([]any), map[string]any{"name": k, "value": v})
+			}
+			body["template"] = map[string]any{"containers": []any{c}}
 		}
 		writeJSON(w, http.StatusOK, body)
 	case r.Method == http.MethodPost && strings.HasSuffix(p, ":testIamPermissions"):

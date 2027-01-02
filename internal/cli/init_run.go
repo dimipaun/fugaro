@@ -488,7 +488,11 @@ type initRun struct {
 	// parsed document with its generation and bytes, this machine's file as it
 	// was before the overlay, a failed read the door refuses, and whether the
 	// bucket holds no document yet.
-	pin          *configPin
+	pin *configPin
+	// pubBatch is the published project config's word on Batch, as an update
+	// pinned it or setup and apply read it; nil is a run that read none or a
+	// project with none published.
+	pubBatch     *publishedBatch
 	agentPub     *localcfg.Config
 	agentFile    *localcfg.Config
 	agentData    []byte
@@ -1446,6 +1450,8 @@ func runInit(r *initRun) error {
 				r.warn("the published access lists were not taken: " + oneLineCLI(err.Error()))
 			}
 		}
+	} else if old != nil && !o.printVars && !o.configOnly && !o.forget {
+		r.readBatchOptIn(cmd.Context(), lc)
 	}
 	spec, err := installOptions(o, lc)
 	if err != nil {

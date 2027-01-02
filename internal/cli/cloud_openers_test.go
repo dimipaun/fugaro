@@ -17,7 +17,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -76,20 +75,16 @@ func newBatchRig(t *testing.T, gid int) *batchRig {
 // entry pointed at the run fake (which the tests that open it need).
 func (r *batchRig) openers(runOpts gcp.Options) map[string]backend.Opener {
 	openers := cloudOpeners(r.lc, runOpts)
-	// Nothing fills the backend's job accounts yet (batch/account.go), so the rig
-	// records the account of the profile job every launch stands in for (J5d-a).
-	openers[backend.CloudBatch] = func(ctx context.Context) (backend.Backend, error) {
-		o := batchOptions(r.lc)
-		o.JobAccounts = map[string]string{backendtest.Job: identitywire.ProfileJobAccountID + "@" + r.lc.GCPProject + ".iam.gserviceaccount.com"}
-		return batch.New(ctx, o)
-	}
 	return openers
 }
 
 // batchBackend is the Batch backend this rig opens.
 func (r *batchRig) batchBackend(t *testing.T) backend.Backend {
 	t.Helper()
-	be, err := backend.Open(context.Background(), backend.CloudBatch, r.openers(gcp.Options{}))
+	// The launch's image comes from the deployed job, which the service reads.
+	o := batchOptions(r.lc)
+	o.Image = r.lc.Batch.Image
+	be, err := batch.New(context.Background(), o)
 	if err != nil {
 		t.Fatalf("opening the Batch backend the rig's config describes: %v", err)
 	}
@@ -183,12 +178,10 @@ func TestBatchOptionsAreTheProjectConfigs(t *testing.T) {
 		{"GCPProject", o.GCPProject, "proj-1234"},
 		{"Region", o.Region, "us-east5"},
 		{"FugaroProject", o.FugaroProject, "aurora"},
-		{"Image", o.Image, "us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro:1"},
 		{"MachineType", o.MachineType, "e2-standard-4"},
 		{"BootImage", o.BootImage, "projects/proj-1234/global/images/family/fugaro-base"},
 		{"Network", o.Network, "projects/proj-1234/global/networks/fugaro"},
 		{"Subnetwork", o.Subnetwork, "projects/proj-1234/regions/us-east5/subnetworks/fugaro"},
-		{"ServiceAccount", o.ServiceAccount, "fugaro-runs@proj-1234.iam.gserviceaccount.com"},
 		{"LogView", o.LogView, rig.lc.LogView},
 		{"Endpoints.Batch", o.Endpoints.Batch, rig.bf.URL + "/"},
 		{"Endpoints.Logging", o.Endpoints.Logging, rig.lf.URL + "/"},
@@ -217,7 +210,7 @@ func TestBatchOptionsAreTheProjectConfigs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := batchOptions(plain); o.Image != "" || o.ServiceAccount != "" || o.Network != "" || o.Docker.SocketGID != 0 {
+	if o := batchOptions(plain); o.Image != "" || o.Network != "" || o.Docker.SocketGID != 0 {
 		t.Errorf("an unprovisioned installation's options = %+v, want only its own identity", o)
 	}
 }

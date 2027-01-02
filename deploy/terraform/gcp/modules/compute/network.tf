@@ -29,9 +29,9 @@
 # Targeted by SERVICE ACCOUNT rather than by a network tag: the tag would have
 # to be written by the launcher when it creates the job (Task 7), and a rule
 # that silently matches nothing is worse than no rule. Every Batch job this
-# backend creates runs as one of var.run_accounts (batch/run.go's
+# backend creates runs as the batch job account (batch/run.go's
 # AllocationPolicy.ServiceAccount), so the target set is exactly the runs'
-# VMs, and the preload builder VM -- which boots as one of them too -- is
+# VMs, and the preload builder VM -- named by its own account -- is
 # covered as well, which is right: it needs no inbound traffic either (its
 # startup script's output is read over the Compute API, not the network).
 #
@@ -51,7 +51,7 @@
 # reaching them; (b) the metadata server is link-local and is not subject to
 # VPC firewall rules, so a run VM still reads its own metadata (which is how
 # it gets its service account's token) -- that is by design, not a gap; (c)
-# instances on the network that do not run as one of var.run_accounts are
+# instances on the network that do not run as the batch job account are
 # not covered, the project's other VMs being the project's own business; (d)
 # the run VM's own Docker host remains the trust boundary inside the VM
 # (design §2.x): anything that reaches the host's daemon controls the host.
@@ -67,9 +67,9 @@ resource "google_compute_firewall" "run_deny_ingress" {
   }
 
   source_ranges           = ["0.0.0.0/0"]
-  target_service_accounts = [for a in var.run_accounts : trimprefix(a, "serviceAccount:")]
+  target_service_accounts = [local.batch_job_email, local.preload_email]
 
-  depends_on = [google_project_service.this]
+  depends_on = [google_project_service.this, google_service_account.batch_job, google_service_account.preload]
 }
 
 resource "google_compute_router" "this" {

@@ -1,5 +1,9 @@
 # A run on Cloud Batch gets its identity
 
+**Changed on 2027-01-01 by [cloud-batch-launch](../design/cloud-batch-launch.md): the credentials service, not the
+launcher, creates and registers the Batch job, and its VM runs as `fugaro-batch-job`. That replaces D3105. The
+VM-attested claim below stands.**
+
 **Status: amended on 2026-11-21 by LM19 of
 [launcher-does-not-mint](../launcher-does-not-mint/README.md); plan only, and nothing here is
 approved.** The release this plan was written around — the key to a sealed budget token — has been

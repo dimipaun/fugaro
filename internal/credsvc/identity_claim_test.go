@@ -199,6 +199,8 @@ type claimFixture struct {
 	*svc
 	issuance *claimIssuance
 	iam      *gcpfake.IAMCredentials
+	// account is the one claimCall calls as, or "" for the fixture's own job.
+	account string
 }
 
 // newClaimFixture is the fixture. operators is the roster's operator list the
@@ -220,6 +222,7 @@ func newClaimFixture(t *testing.T, operators ...string) *claimFixture {
 			FirebaseProject:  testFirebase,
 			Audience:         testAudience,
 			GCPProject:       testFirebase,
+			BatchOn:          true,
 			Keys:             s.keys,
 			JobKeys:          s.jobKeys,
 			Outcomes:         RTDBOutcomes{DB: s.db},
@@ -309,7 +312,11 @@ func (f *claimFixture) issued(t *testing.T, mutate ...func(*identitywire.Record)
 // no run identity — a claim is the run's first call and carries none.
 func (f *claimFixture) claimCall(t *testing.T, body string, mutate ...func(*http.Request)) (*http.Response, []byte) {
 	t.Helper()
-	return f.call(t, f.server.identityClaim, identitywire.ClaimPath, body, f.jobToken(), mutate...)
+	tok := f.jobToken()
+	if f.account != "" {
+		tok = f.jobToken(func(c map[string]any) { c["email"] = f.account })
+	}
+	return f.call(t, f.server.identityClaim, identitywire.ClaimPath, body, tok, mutate...)
 }
 
 // claimOK claims a ticket and answers what the service answered, failing the

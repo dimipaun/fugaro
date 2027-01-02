@@ -141,6 +141,66 @@ run "one_profile_job_account" {
     condition     = length(google_cloud_run_v2_service_iam_member.profile_job_invoker[0].condition) == 0
     error_message = "the invoker bit is the whole of the grant, with no condition to narrow it"
   }
+  assert {
+    condition     = length(google_project_iam_custom_role.job_reader) == 0
+    error_message = "without the Batch opt-in the root must plan no job reader"
+  }
+}
+
+run "the_batch_opt_in_lets_the_service_read_a_job" {
+  command = plan
+
+  variables {
+    credentials_service = {
+      account_id       = "fugaro-credentials"
+      service          = "fugaro-credentials"
+      image            = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-credentials:0.15.0@sha256:9f2c7b1e4d6a8305c1b7e9f2a4d6c8b0e3f5a7c9d1b3e5f7a9c1e3d5b7f9a1c3"
+      bundle_secret    = "fugaro-project-aurora-creds-bundle-6b0e9a4c7d21f358"
+      firebase_project = "aurora-fp"
+      rtdb_url         = "https://aurora-fp-default-rtdb.firebaseio.com"
+      job_accounts = [{
+        provider = "bitbucket"
+        repo     = "owner/repo-a"
+        workflow = "web"
+      }]
+      batch_on = true
+    }
+  }
+
+  assert {
+    condition = (
+      one(google_project_iam_custom_role.job_reader[*].role_id) == "fugaroJobReader" &&
+      one(google_project_iam_custom_role.job_reader[*].permissions) == toset(["run.jobs.get"])
+    )
+    error_message = "with the Batch opt-in the root must create the job reader, which holds run.jobs.get and nothing else"
+  }
+}
+
+# A deleted custom role cannot be created again for weeks, so opting back in would fail.
+run "an_opt_out_keeps_the_job_reader_role" {
+  command = plan
+
+  variables {
+    credentials_service = {
+      account_id       = "fugaro-credentials"
+      service          = "fugaro-credentials"
+      image            = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-credentials:0.15.0@sha256:9f2c7b1e4d6a8305c1b7e9f2a4d6c8b0e3f5a7c9d1b3e5f7a9c1e3d5b7f9a1c3"
+      bundle_secret    = "fugaro-project-aurora-creds-bundle-6b0e9a4c7d21f358"
+      firebase_project = "aurora-fp"
+      rtdb_url         = "https://aurora-fp-default-rtdb.firebaseio.com"
+      job_accounts = [{
+        provider = "bitbucket"
+        repo     = "owner/repo-a"
+        workflow = "web"
+      }]
+      batch_role = true
+    }
+  }
+
+  assert {
+    condition     = length(google_project_iam_custom_role.job_reader) == 1
+    error_message = "an installation that opted out must keep the job reader role, which opting in again binds"
+  }
 }
 
 run "the_account_is_not_conditional_on_the_service" {
@@ -168,6 +228,7 @@ run "profile_job_launch_grant" {
   variables {
     service_account = "fugaro-profile-job@proj-1234.iam.gserviceaccount.com"
     launch_member   = "serviceAccount:fugaro-credentials@proj-1234.iam.gserviceaccount.com"
+    read_member     = "serviceAccount:fugaro-credentials@proj-1234.iam.gserviceaccount.com"
     job = {
       profile        = "web"
       entry          = "default"
@@ -191,6 +252,14 @@ run "profile_job_launch_grant" {
       one(google_cloud_run_v2_job_iam_member.launch[*].name) == "fugaro-p-web-default-0a1b2c3d"
     )
     error_message = "the job-shape job must bind fugaroJobRunner to the credentials service's account, on that job"
+  }
+  assert {
+    condition = (
+      one(google_cloud_run_v2_job_iam_member.read[*].member) == "serviceAccount:fugaro-credentials@proj-1234.iam.gserviceaccount.com" &&
+      one(google_cloud_run_v2_job_iam_member.read[*].role) == "projects/proj-1234/roles/fugaroJobReader" &&
+      one(google_cloud_run_v2_job_iam_member.read[*].name) == "fugaro-p-web-default-0a1b2c3d"
+    )
+    error_message = "with the Batch opt-in, the credentials service must read the job, on that job"
   }
 }
 
@@ -220,7 +289,7 @@ run "profile_job_without_the_service_has_no_grant" {
   }
 
   assert {
-    condition     = length(google_cloud_run_v2_job_iam_member.launch) == 0
+    condition     = length(google_cloud_run_v2_job_iam_member.launch) == 0 && length(google_cloud_run_v2_job_iam_member.read) == 0
     error_message = "with no credentials service the job must carry no binding at all"
   }
 }

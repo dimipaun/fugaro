@@ -236,7 +236,7 @@ var computeBackendSymbols = map[string][]string{
 	},
 	"internal/infra/compute.go": {
 		"ComputeNames", "ComputeSpec", "ComputeVars", "ComputeServiceAgents",
-		"ComputeCover", "ComputeWorkdir", "ComputeOutputs", "JobRunAccounts",
+		"ComputeCover", "ComputeWorkdir", "ComputeOutputs", "ComputeRemovals",
 		"RunSchedulerJob", "PreloadedImage", "propagating",
 	},
 	"deploy/terraform/gcp/modules/compute/iam.tf": {
@@ -1800,7 +1800,7 @@ func TestDocsComputeBackendQueueDeadlineKeepsLaunchJSON(t *testing.T) {
 	// The code fact the argument rests on: launch.json is the launcher's write,
 	// made after the create returns, so it is not the job's record.
 	run := readDoc(t, "internal/cli/run.go")
-	launch := strings.Index(run, "env.be.Launch(lctx, lspec)")
+	launch := strings.Index(run, "env.launchViaRoute(rctx,")
 	write := strings.Index(run, "s.WriteLaunch(hctx, l)")
 	if launch < 0 || write < 0 || write < launch {
 		t.Fatalf("internal/cli/run.go no longer launches and then writes launch.json (%d, %d): the design's argument that a QUEUED job's run survives the reaper's delete rests on that order", launch, write)

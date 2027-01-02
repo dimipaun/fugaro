@@ -26,7 +26,7 @@ func TestPersonAccountsHoldTheirRolesGrantsAlone(t *testing.T) {
 	}{
 		{project, "projects/proj-1/roles/fugaroLauncher", true, false},
 		{project, "projects/proj-1/roles/" + ViewerRole, false, true},
-		{project, "roles/batch.jobsEditor", true, false},
+		{project, "projects/proj-1/roles/" + BatchLauncherRole, true, false},
 		{project, "roles/firebasedatabase.viewer", true, true},
 		{project, "roles/datastore.viewer", true, true},
 		{project, "roles/serviceusage.serviceUsageConsumer", true, true},
@@ -53,7 +53,7 @@ func TestPersonAccountsHoldTheirRolesGrantsAlone(t *testing.T) {
 			{"serviceAccount:" + PersonAccount(PersonOperatorAccountID, "other-2"), false},
 		} {
 			after := map[string]any{"member": m.member, "role": c.role, "bucket": "fugaro-runs-proj-1"}
-			if acct := grantAccountFor(c.typ, c.role); acct != "" {
+			if acct := grantAccountFor(c.typ, c.role, m.member); acct != "" {
 				after["service_account_id"] = acct
 			}
 			withCondFor(after, c.typ, c.role, true)
@@ -72,7 +72,7 @@ func TestPersonAccountsHoldTheirRolesGrantsAlone(t *testing.T) {
 }
 
 // The public service lends tokens of the two shared accounts and of no other,
-// and the operators' account acts as a run's account and as no other.
+// and the operators' account acts as no account.
 func TestPersonAccountImpersonation(t *testing.T) {
 	const typ = "google_service_account_iam_member"
 	sa := func(id string) string {
@@ -93,7 +93,7 @@ func TestPersonAccountImpersonation(t *testing.T) {
 		{"mint for a job account", mobile, DeployerTokenCreatorRole, job, false},
 		{"mint in another project", mobile, DeployerTokenCreatorRole, "projects/other-2/serviceAccounts/" + PersonAccount(PersonOperatorAccountID, "other-2"), false},
 		{"a person mints for the operators' account", "user:me@example.com", DeployerTokenCreatorRole, sa(PersonOperatorAccountID), false},
-		{"the operators act as a job account", operator, actAs, job, true},
+		{"the operators act as a job account", operator, actAs, job, false},
 		{"the operators act as the preload account", operator, actAs, sa("fugaro-preload"), false},
 		{"the operators act as the deployer", operator, actAs, sa(DeployerAccountID), false},
 		{"the viewers act as a job account", viewer, actAs, job, false},

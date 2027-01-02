@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	artifactregistry "google.golang.org/api/artifactregistry/v1"
 	crm "google.golang.org/api/cloudresourcemanager/v1"
 	scheduler "google.golang.org/api/cloudscheduler/v1"
 	compute "google.golang.org/api/compute/v1"
@@ -19,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/batch"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/place"
@@ -60,30 +60,19 @@ import (
 //     (§1.5). The sink is installation Terraform, so it reaches a project only
 //     when that apply runs there, and an installation from before the Batch arm
 //     routes only Cloud Run's lines (docs/gcp-setup.md).
-//   - The launchers' roles/batch.jobsEditor grant, which the compute module
-//     narrows with a Condition to Fugaro-shaped job names
-//     (gcp.LauncherJobsCondition): a launcher without it cannot start a run.
-//   - The RUN accounts' own three grants (Task 10 step 2): each holds
-//     roles/batch.agentReporter and roles/logging.logWriter on the project --
-//     without the first a job's VM never reports task state and the job never
-//     reaches a terminal state -- and the launchers hold
-//     roles/iam.serviceAccountUser on the account the job runs as, which is
-//     what creating a job that names a custom account takes. The account the
-//     batch block names is checked to BE one of those accounts (step 4): a
-//     published block is written to the runs bucket, and a writer with
-//     objectAdmin there could otherwise name the reaper's account or the
-//     deployer's, which on an installation whose launcher holds actAs is a
-//     confused deputy.
+//   - The launchers' Batch role: a launcher without it can neither watch nor
+//     cancel a run.
+//   - The batch job account, the one account a job's VM runs as: that it exists,
+//     holds roles/batch.agentReporter and roles/logging.logWriter, and may be
+//     acted as by the credentials service, which creates the job. The batch block
+//     must name it: the block is published, and a writer of it could otherwise
+//     name another identity of the project.
 //   - The reaper's invocation (Task 10 step 2): its account, the five
 //     permissions of its custom role, the Cloud Run job that runs `fugaro
 //     reaper` as that account and the Scheduler job that starts it. A Batch
 //     run whose VM outlives its job leaks, and the reaper is the one thing
 //     that sweeps one -- an installation enabled without it is the leak §3.4
 //     is about.
-//   - The job image's repository (Task 10 step 5, fifth entry): a
-//     pull-through repository of the project serves whatever its upstream's
-//     owner published, so a job image out of one is a stranger's code running
-//     as the installation's own run account.
 //   - The block's OPT-IN fact (BR7, R3, D3110): a launch on this backend
 //     proceeds only where the published block says the installation is opted
 //     in, and the fact has three states -- absent, `in`, `withdrawn` -- of
@@ -95,9 +84,8 @@ import (
 //     amended): the claim is served only to a VM of the job the record names,
 //     and the read that decides it is the service's, on the project's Batch
 //     jobs. The check reads whether the account holds a role whose permissions
-//     include batch.jobs.get, which is the half of the grant the compute root
-//     applies; the read's second permission and the condition on the binding
-//     are named by Check 830 (O1) and are not guessed here.
+//     include batch.jobs.get, and batch.jobs.create to start the job at all. The
+//     conditions on the bindings are not read here.
 //
 // A read that cannot be made is a warning that says so and never a pass (the
 // same rule doctor's other cloud checks follow), and a test configuration
@@ -150,7 +138,6 @@ func doctorBatchChecks(ctx context.Context, sel localcfg.Selection, lc *localcfg
 	// The seal's pair is read first: it is the one finding on this path that no
 	// apply clears, so an operator who has it reads it before the provisioning
 	// below rather than after it.
-	out = append(out, doctorBatchBudgetSeal(ctx, lc)...)
 	out = append(out, doctorBatchOptIn(lc))
 	out = append(out, doctorBatchAPIs(ctx, lc)...)
 	out = append(out, doctorBatchJobDefinition(lc))
@@ -158,7 +145,6 @@ func doctorBatchChecks(ctx context.Context, sel localcfg.Selection, lc *localcfg
 	out = append(out, doctorBatchImageFamily(ctx, lc))
 	out = append(out, doctorBatchNetwork(ctx, lc)...)
 	out = append(out, doctorBatchLogSink(ctx, lc)...)
-	out = append(out, doctorBatchJobImage(ctx, lc))
 	out = append(out, doctorBatchRunAccounts(ctx, lc, c)...)
 	out = append(out, doctorBatchLinkGrant(ctx, lc, c)...)
 	out = append(out, doctorBatchLauncherIAM(ctx, sel, lc, c)...)
@@ -253,17 +239,10 @@ func doctorBatchOptIn(lc *localcfg.Config) doctorCheck {
 	return batchProblem(lc, id, batchOptInRefusal(lc), batchOptInFix(lc))
 }
 
-// doctorBatchLinkGrant reads the one grant the claim stands on (BR7, R14,
-// D3102 as amended): whether the credentials service account holds a role in
-// this project whose permissions carry batch.jobs.get, which is the read the
-// VM-to-job link makes when a Batch run claims its identity.
-//
-// What it does NOT read, and why, so a later reader does not take this for more
-// than it is: the condition the compute root puts on the binding (the Fugaro
-// job-name prefix) and the second permission Check 830 names for the link
-// (O1) are not asked here. Neither name exists in this tree yet -- they are
-// BR5's and the owner's measurement -- and a check written against a guess
-// would refuse the very installation it is about.
+// doctorBatchLinkGrant reads whether the credentials service account holds the
+// two Batch permissions a run stands on: batch.jobs.create, to start its job, and
+// batch.jobs.get, the read the VM-to-job link makes when it claims its identity
+// (BR7, R14, D3102 as amended).
 //
 // The failure whose fix is the root is marked (doctorCheck.updateFix) and the
 // unreadable ones are not: a grant missing is `fugaro update`'s work, while a
@@ -290,90 +269,35 @@ func doctorBatchLinkGrant(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 	if err != nil {
 		return []doctorCheck{batchUnchecked(id, "the permissions of the roles the credentials service account holds in "+lc.GCPProject, batchReadFix, err, lc)}
 	}
-	granted, err := batchJobsGetGranted(ctx, svc, p, member)
-	if err != nil {
-		return []doctorCheck{batchUnchecked(id, "whether a role the credentials service account holds in "+lc.GCPProject+" carries batch.jobs.get", batchReadFix, err, lc)}
+	var missing []string
+	for _, perm := range []string{batchJobsCreatePermission, batchJobsGetPermission} {
+		granted, err := batchPermissionGranted(ctx, svc, p, member, perm)
+		if err != nil {
+			return []doctorCheck{batchUnchecked(id, "whether a role the credentials service account holds in "+lc.GCPProject+" carries "+perm, batchReadFix, err, lc)}
+		}
+		if !granted {
+			missing = append(missing, perm)
+		}
 	}
-	if !granted {
+	if len(missing) > 0 {
 		return []doctorCheck{batchRootProblem(lc, id,
-			"the credentials service account ("+member+") holds no role in "+lc.GCPProject+" whose permissions carry batch.jobs.get, so a Batch run of this installation could not claim its identity: the claim is served only to a VM of the job the issuance record names, and the read that decides it is this service's, on the project's Batch jobs (docs/batch-run-identity/implementation-plan.md, R1 and R14; D3102 as amended). The service's read is a custom role the compute root plans, granted only where Batch is provisioned",
-			"run fugaro update in "+lc.GCPProject+", which applies the compute root's grant for the credentials service account (or, if the grant was just written, rerun fugaro doctor once it propagates)")}
+			"the credentials service account ("+member+") holds no role with "+strings.Join(missing, " or ")+" in "+lc.GCPProject+": no Batch run can start and claim its identity",
+			"run fugaro update in "+lc.GCPProject+" (or, if the grant was just written, rerun fugaro doctor once it propagates)")}
 	}
 	return []doctorCheck{{ID: id, OK: true}}
 }
 
-// doctorBatchBudgetSeal is the pair no provisioning clears: an installation
-// that mints budget tokens and selects `backend: cloud-batch`.
-//
-// Every launch of an installation that mints carries the budget token's seal
-// key, and internal/backend/batch's jobDefinition refuses a launch carrying
-// that environment entry before the job is created: a Batch job's `variables`
-// are the job's definition -- a standing copy readable by every launcher the
-// IAM Condition admits and by the reaper -- so the key has no carrier on this
-// backend and the refusal is the owner's answer rather than a gap
-// (docs/budget-token-channel/spec.md, "The Batch backend refuses a sealed
-// launch"; plan 2026-10-19-compute-backend.md Task 14 and P1). Minting is the
-// installation's and an installation has one backend, so there is no per-run
-// fallback: the whole installation stays on cloud-run.
-//
-// The design asks for this check by name -- the pair read at the gate rather
-// than met at jobs.create's doorstep, after a token was minted and dropped --
-// and Task 10 is the enable that made the pair reachable at all, since a name
-// nothing selects cannot be minting on this backend
-// (docs/compute-backend/spec.md §1.6, §8.1 task 9).
-//
-// The minting question is budgetMintOn's, the same function a launch decides
-// with: a gate that mints where a launch does not, or the other way round,
-// would be a check disagreeing with the runs it is about. It is asked only of a
-// config that selects the backend -- an installation that mints and runs on
-// cloud-run has no such pair, and this check reads nothing for it.
-//
-// Since AB4 every launch of an installation with a budget database mints, so
-// the answer is the database's own: an installation that names one selects
-// this backend and is refused here, whatever its mode, its published policy or
-// its signer. A missing signer is deliberately not read as an answer -- it
-// refuses every launch of the installation whichever backend it selects, so it
-// is another check's subject, and reading it here would make doctor disagree
-// with `fugaro validate`'s offline arm (validate_batch.go) about a config
-// shape both of them hold. An installation that names no database mints
-// nothing -- no launch of it happens at all, the launcher refusing it with the
-// fix -- and this check has no pair to report for it, so it passes and the
-// state is named where it belongs: the launch's own refusal, which says who
-// creates the database, and doctor's other lines about the installation's
-// budget.
-func doctorBatchBudgetSeal(ctx context.Context, lc *localcfg.Config) []doctorCheck {
-	const id = "batch-budget-seal"
-	if lc.Backend() != backend.CloudBatch {
-		return nil
-	}
-	// The flag alone is the answer, exactly as it is in `fugaro validate`'s
-	// offline arm; the error beside it is the signer's refusal, which is not
-	// about this backend.
-	if mints, _ := (&cloudEnv{lc: lc}).budgetMintOn(ctx); !mints {
-		// This installation has no database, so the pair has nothing to report:
-		// no launch of it reaches this backend at all, because budgetBackendOn
-		// refuses them first and says so with the fix. Passing here is not a
-		// silent pass -- what is missing is named where it bites, by the
-		// launch's own refusal and by doctor's lines about the installation's
-		// budget -- and a finding here would put the Batch gate in the way of an
-		// installation whose problem is another one entirely.
-		return []doctorCheck{{ID: id, OK: true}}
-	}
-	return []doctorCheck{batchProblem(lc, id,
-		"this installation names a budget database and its project config selects backend: cloud-batch (docs/compute-backend/spec.md §1.6): every launch of an installation with a database mints budget tokens (AB4, F7), so every launch of it is refused before the job is created. A launch carries the budget token's seal key in an environment entry, and a Batch job has no carrier for one: its variables are the job's definition, a standing copy readable by every launcher the IAM Condition admits and by the reaper (docs/budget-token-channel/spec.md, \"The Batch backend refuses a sealed launch\"). Minting is the installation's, not a run's, so there is no per-run fallback",
-		"keep this installation on backend: cloud-run: every installation with a budget database mints (AB4, F7), so there is no setting of this one that would let a run go to Batch. The seal's carrier is a documented limit rather than something this installation can provision around (plan 2026-10-19-compute-backend.md Task 14, P1)")}
-}
-
-// batchJobsGetGranted reports whether some binding of p that names member holds
+// batchPermissionGranted reports whether some binding of p that names member holds
 // a role whose permissions include batch.jobs.get. Both role kinds are asked of
 // the IAM API rather than matched against a list written here: a custom role's
 // permissions are this project's own (the compute root plans them), and a
 // predefined one's are Google's table, which a copy in this file would be a
 // second, drifting answer to -- and a wrong answer here either refuses an
 // installation whose read works or passes one whose read does not.
-func batchJobsGetGranted(ctx context.Context, svc *iam.Service, p *crm.Policy, member string) (bool, error) {
+func batchPermissionGranted(ctx context.Context, svc *iam.Service, p *crm.Policy, member, permission string) (bool, error) {
 	for _, b := range p.Bindings {
-		if !slices.Contains(b.Members, member) {
+		// A condition on a Batch job's name never grants.
+		if b.Condition != nil || !slices.Contains(b.Members, member) {
 			continue
 		}
 		var role *iam.Role
@@ -386,7 +310,7 @@ func batchJobsGetGranted(ctx context.Context, svc *iam.Service, p *crm.Policy, m
 		if err != nil {
 			return false, err
 		}
-		if slices.Contains(role.IncludedPermissions, batchJobsGetPermission) {
+		if slices.Contains(role.IncludedPermissions, permission) {
 			return true, nil
 		}
 	}
@@ -404,11 +328,11 @@ func customRoleName(role string) (string, bool) {
 	return "", false
 }
 
-// batchJobsGetPermission is the permission the link's read needs: reading one
-// Batch job back, which is what says whose VM is asking. It is written as the
-// API spells it; the second permission the link's read needs is Check 830's
-// (O1) and is deliberately not named here.
-const batchJobsGetPermission = "batch.jobs.get"
+// What the service reads a run's Batch job with, and what it creates one with.
+const (
+	batchJobsGetPermission    = "batch.jobs.get"
+	batchJobsCreatePermission = "batch.jobs.create"
+)
 
 // batchUnchecked is a read that could not be made, in the shape every cloud
 // check here answers with: a warning naming what could not be read, never a
@@ -506,7 +430,7 @@ const (
 // make, checked by the backend that would send it: the network and the
 // subnetwork are named, they are full resource names, the subnetwork is in the
 // backend's region, the run account is not the default Compute Engine account,
-// and the image and the recorded socket gid are answers a job can be built
+// and the recorded socket gid is an answer a job can be built
 // from (batch.CheckOptions, which is batch.New's own validation). Every one of
 // them is a refusal at launch, which is what a check here is for: the operator
 // reads it now rather than out of a failed create.
@@ -833,12 +757,9 @@ func logBucketPath(lc *localcfg.Config) string {
 	return "projects/" + lc.GCPProject + "/locations/" + location + "/buckets/" + bucket
 }
 
-// doctorBatchLauncherIAM reads the launchers' roles/batch.jobsEditor grant,
-// which the compute module writes as a conditioned binding: Fugaro-shaped job
-// names in this project and region, and nothing else
-// (gcp.LauncherJobsCondition, the module's own expression). A launcher without
-// it cannot start a run; a launcher with an unconditioned one can start any job
-// in the project, which is the widening the condition exists to prevent.
+// doctorBatchLauncherIAM reads the launchers' Batch role. A launcher without it
+// can neither watch nor cancel a run, and one who holds it under a condition on
+// the job's name holds nothing: IAM cannot read a Batch job's name.
 //
 // A policy read that is refused does not report a missing grant: 57a found a
 // freshly created grant is not visible to a binding read for a while, so the
@@ -856,7 +777,7 @@ func doctorBatchLauncherIAM(ctx context.Context, sel localcfg.Selection, lc *loc
 	}
 	// The launcher list is terraform.operators, and it is the WHOLE of it: the
 	// list the compute root hands var.launchers (init_compute.go) and the one
-	// the module's launcher_jobs_editor is for_each over, admins included,
+	// the module's launcher_jobs is for_each over, admins included,
 	// because an admin operates too. The two lists reach the root as two
 	// separate variables (infra.ComputeSpec.Launchers/Operators,
 	// roots/compute/main.tf), and its var.operators hold actAs on the preload
@@ -879,158 +800,87 @@ func doctorBatchLauncherIAM(ctx context.Context, sel localcfg.Selection, lc *loc
 		// is fixed, and the Fix names the door that writes it: silence here is
 		// what left the empty list invisible.
 		return []doctorCheck{{ID: id, Severity: "warning",
-			Problem: "terraform.operators in this machine's config holds no member, so nobody holds the launchers' roles/batch.jobsEditor grant in " + lc.GCPProject + " and no run can start there",
+			Problem: "terraform.operators in this machine's config holds no member, so nobody holds the launchers' Batch role in " + lc.GCPProject + " and no run can start there",
 			Fix:     "name who may start and watch runs: run fugaro update --operator user:<address> (a whole list, which writes the roles' node and the config)"}}
 	}
 	p, err := c.Projects.GetIamPolicy(lc.GCPProject, &crm.GetIamPolicyRequest{
 		Options: &crm.GetPolicyOptions{RequestedPolicyVersion: 3},
 	}).Context(ctx).Do()
 	if isAccessDenied(err) {
-		return []doctorCheck{batchRefused(id, "the IAM policy of "+lc.GCPProject+" for the launchers' roles/batch.jobsEditor grant", "an operator runs fugaro doctor, which can read the project's policy", lc)}
+		return []doctorCheck{batchRefused(id, "the IAM policy of "+lc.GCPProject+" for the launchers' Batch role", "an operator runs fugaro doctor, which can read the project's policy", lc)}
 	}
 	if err != nil {
-		return []doctorCheck{batchUnchecked(id, "the launchers' roles/batch.jobsEditor grant in "+lc.GCPProject, batchReadFix, err, lc)}
+		return []doctorCheck{batchUnchecked(id, "the launchers' Batch role in "+lc.GCPProject, batchReadFix, err, lc)}
 	}
-	want := gcp.LauncherJobsCondition(lc.GCPProject, lc.Region)
-	var missing, misconditioned []string
+	role := batchLauncherRole(lc.GCPProject)
+	var missing []string
 	for _, m := range launchers {
-		ok, exact := batchEditorGrantFor(p, m, want)
-		switch {
-		case !ok:
+		if !batchLauncherHolds(p, role, m) {
 			missing = append(missing, m)
-		case !exact:
-			misconditioned = append(misconditioned, m)
 		}
 	}
-	switch {
-	case len(misconditioned) > 0 && len(missing) > 0:
-		// Both conditions, in one finding, because the two lists are
-		// independent: a launcher holding an unconditioned grant says nothing
-		// about whether another holds no grant at all, and the one that cannot
-		// start a run is the one an operator has to act on. Reporting the
-		// widening alone drops the second — a project where one launcher holds
-		// an unconditioned grant and another holds none is exactly that shape,
-		// and the missing half is not visible in the policy the excess one is
-		// read from.
+	if len(missing) > 0 {
 		return []doctorCheck{batchProblem(lc, id,
-			fmt.Sprintf("%s hold roles/batch.jobsEditor in %s without the compute module's condition (%s): the grant is conditioned on Fugaro-shaped job names in this project and region, and an unconditioned one may start any job in the project. And %s do not hold a roles/batch.jobsEditor grant there with that condition at all, so they cannot start a Batch run (design compute-backend.md §3.7, §4.4)", strings.Join(misconditioned, ", "), lc.GCPProject, want, strings.Join(missing, ", ")),
-			"run fugaro update in "+lc.GCPProject+", which writes the conditioned grant for every launcher (or, if a grant was just written, rerun fugaro doctor once it propagates)")}
-	case len(misconditioned) > 0:
-		return []doctorCheck{batchProblem(lc, id,
-			fmt.Sprintf("%s hold roles/batch.jobsEditor in %s without the compute module's condition (%s): the grant is conditioned on Fugaro-shaped job names in this project and region, and an unconditioned one may start any job in the project (design compute-backend.md §3.7)", strings.Join(misconditioned, ", "), lc.GCPProject, want),
-			"run fugaro update in "+lc.GCPProject+", which writes the conditioned grant")}
-	case len(missing) > 0:
-		return []doctorCheck{batchProblem(lc, id,
-			fmt.Sprintf("%s do not hold a roles/batch.jobsEditor grant in %s with the compute module's condition (%s), so they cannot start a Batch run. A grant that was just made may not be visible to this read yet -- on a freshly created project Check 57a found the same, which is why the message says so and this is not reported as a missing grant (design compute-backend.md §4.4)", strings.Join(missing, ", "), lc.GCPProject, want),
+			fmt.Sprintf("%s do not hold %s in %s, so they cannot watch or cancel a Batch run", strings.Join(missing, ", "), role, lc.GCPProject),
 			"run fugaro update in "+lc.GCPProject+" (or, if the grant was just written, rerun fugaro doctor once it propagates)")}
 	}
 	return []doctorCheck{{ID: id, OK: true}}
 }
 
-// batchEditorGrantFor reports whether member holds roles/batch.jobsEditor in p,
-// and whether every one of its bindings carries exactly the wanted condition
-// expression. ok is false when the member holds no such binding at all; exact
-// is false when one of the bindings it holds is unconditioned or carries
-// another condition (both are grants a launcher does not need, and the
-// unconditioned one is the widening the condition exists to prevent).
-func batchEditorGrantFor(p *crm.Policy, member, want string) (ok, exact bool) {
-	if p == nil {
-		return false, false
-	}
-	exact = true
-	for _, b := range p.Bindings {
-		if b.Role != batchLauncherRole || !slices.Contains(b.Members, member) {
-			continue
-		}
-		ok = true
-		if b.Condition == nil || b.Condition.Expression != want {
-			exact = false
-		}
-	}
-	return ok, exact
+// batchLauncherHolds reports whether member holds role in p with no condition.
+func batchLauncherHolds(p *crm.Policy, role, member string) bool {
+	return p != nil && slices.ContainsFunc(p.Bindings, func(b *crm.Binding) bool {
+		return b.Role == role && b.Condition == nil && slices.Contains(b.Members, member)
+	})
 }
 
-// batchLauncherRole is the predefined role the compute module narrows for the
-// launchers. It is written here as the string the module writes, not as a
-// constant of this package: no Go side creates the binding, and the module's
-// own grant check (tf.Cover) is what holds the two together.
-const batchLauncherRole = "roles/batch.jobsEditor"
+// batchLauncherRole is the launchers' custom role as a binding names it.
+func batchLauncherRole(project string) string {
+	return "projects/" + project + "/roles/" + infra.LauncherJobsRoleID
+}
 
-// doctorBatchRunAccounts reads the identity a Batch run's VM has (Task 10 step
-// 2, design §3.2): the installation's run-class accounts, the two project roles
-// each of them needs, whether the account the batch block names is one of them
-// (step 4), and whether the launchers may act as them.
-//
-// The accounts are LISTED rather than derived from the config, for the reason
-// infra.JobRunAccounts gives: the local config records workflow names and not
-// the accounts the repository roots created for them. An account that is
-// missing here is a run whose VM never reports task state, and one that is
-// named by the batch block and is not in the list is the configured account a
-// foreign write put there.
+// doctorBatchRunAccounts reads the one account a Batch run's VM runs as: that it
+// exists, that the batch block names it, the two project roles it needs, and
+// whether the credentials service, which creates the job, may act as it.
 func doctorBatchRunAccounts(ctx context.Context, lc *localcfg.Config, c *crm.Service) []doctorCheck {
 	const id = "batch-run-accounts"
 	if lc.Endpoints.NoAuth && lc.Endpoints.IAM == "" {
-		return []doctorCheck{batchSkipped(id, "the installation's run accounts and the grants on them", "iam")}
+		return []doctorCheck{batchSkipped(id, "the batch job account and the grants on it", "iam")}
 	}
 	svc, err := iam.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.IAM)...)
 	if err != nil {
-		return []doctorCheck{batchUnchecked(id, "the installation's run accounts", batchReadFix, err, lc)}
+		return []doctorCheck{batchUnchecked(id, "the batch job account", batchReadFix, err, lc)}
 	}
-	accounts, err := infra.JobRunAccounts(ctx, &infra.Clients{IAM: svc}, lc.GCPProject)
+	account := identitywire.BatchJobAccount(lc.GCPProject)
+	_, err = svc.Projects.ServiceAccounts.Get("projects/" + lc.GCPProject + "/serviceAccounts/" + account).Context(ctx).Do()
+	if isNotFound(err) {
+		return []doctorCheck{batchRootProblem(lc, id,
+			"the batch job account "+account+" does not exist: a Batch run's VM runs as it",
+			"run fugaro update in "+lc.GCPProject)}
+	}
 	if err != nil {
-		return []doctorCheck{batchUnchecked(id, "the installation's run accounts", batchReadFix, err, lc)}
+		return []doctorCheck{batchUnchecked(id, "the batch job account", batchReadFix, err, lc)}
 	}
-	out := []doctorCheck{doctorBatchAccountMembership(lc, id, accounts)}
-	out = append(out, doctorBatchRunAccountRoles(ctx, lc, c, accounts)...)
-	return append(out, doctorBatchActAs(ctx, lc, svc, accounts)...)
+	out := []doctorCheck{doctorBatchBlockAccount(lc, id, account)}
+	out = append(out, doctorBatchRunAccountRoles(ctx, lc, c, "serviceAccount:"+account)...)
+	return append(out, doctorBatchActAs(ctx, lc, svc, account))
 }
 
-// doctorBatchAccountMembership is step 4's requirement: the account the batch
-// block names -- which `fugaro update` publishes to the runs bucket, and which
-// a machine reaching that bucket reads as its own -- has to BE one of the
-// installation's run accounts.
-//
-// Why it is a membership and not a shape: the batch block is written to a
-// shared document, and the accounts it could otherwise name are other
-// identities of the same project -- the reaper's, the deployer's, the history
-// account's. On an installation whose launcher holds actAs on the account a
-// published block names, a block naming one of those is a confused deputy: a
-// run whose VM runs as the account that deletes jobs, or as the account that
-// mints credentials. Requiring the account to be a run-class account of this
-// installation is the narrowest form of the rule that closes it, and it is the
-// one the project itself can answer (the account's display name is the marker
-// the repository roots write).
-func doctorBatchAccountMembership(lc *localcfg.Config, id string, accounts []string) doctorCheck {
-	// No run account at all is its own finding and is tested first: the
-	// membership below would otherwise report a project that never created one,
-	// naming an account that does not exist, as a block that named the wrong
-	// identity -- a different fault with a different fix.
-	if len(accounts) == 0 {
-		return batchRootProblem(lc, id,
-			"this installation's project has no Fugaro run account at all: the accounts a Batch job's VM runs as are the run-class accounts the repository roots created, and with none of them every job this installation launched would be one whose VM cannot report its state (design compute-backend.md §3.2). The accounts are found by the display name the repository roots write (infra.JobRunAccounts)",
-			fmt.Sprintf("apply the repository roots for this installation's workflows (fugaro update in %s), then rerun fugaro doctor", lc.GCPProject))
-	}
-	// An empty service_account is the job-definition check's finding, not this
-	// one's (batch.CheckOptions refuses it where the block is read).
-	if lc.Batch.ServiceAccount == "" || slices.Contains(accounts, "serviceAccount:"+lc.Batch.ServiceAccount) {
+// doctorBatchBlockAccount holds the published block to the batch job account: a
+// writer of the runs bucket could otherwise name another identity of the project,
+// the reaper's say, as the one a run's VM runs as. An empty service_account is the
+// job-definition check's finding.
+func doctorBatchBlockAccount(lc *localcfg.Config, id, account string) doctorCheck {
+	if lc.Batch.ServiceAccount == "" || lc.Batch.ServiceAccount == account {
 		return doctorCheck{ID: id, OK: true}
 	}
-	return batchProblem(lc, id,
-		fmt.Sprintf("the batch block names %s as the account a run's VMs run as, and it is not one of this installation's run accounts (%s): a published block is written to the runs bucket, so a machine that reads it could otherwise name the reaper's account, the deployer's or the installation's history account as the identity of its own run -- a confused deputy on an installation whose launcher holds actAs on that account (design compute-backend.md §3.2, §3.7)", lc.Batch.ServiceAccount, nameListOrNone(accounts)),
-		fmt.Sprintf("set batch.service_account to one of this installation's run accounts (fugaro update writes the block from the project's own accounts), or create the account and run fugaro update in %s", lc.GCPProject))
+	return batchRootProblem(lc, id,
+		fmt.Sprintf("the batch block's service_account is %s, not the batch job account %s", lc.Batch.ServiceAccount, account),
+		"run fugaro update in "+lc.GCPProject+", which writes it")
 }
 
-// nameListOrNone renders a list of accounts for a sentence, and says "none"
-// for an empty one, so a message never ends in a colon with nothing after it.
-func nameListOrNone(names []string) string {
-	if len(names) == 0 {
-		return "none"
-	}
-	return strings.Join(names, ", ")
-}
-
-// doctorBatchRunAccountRoles reads the two project roles every run account
-// needs (modules/compute/iam.tf, Task 10 step 2): roles/batch.agentReporter,
+// doctorBatchRunAccountRoles reads the two project roles the batch job
+// account needs (modules/compute/iam.tf, Task 10 step 2): roles/batch.agentReporter,
 // without which a job's VM never reports task state and the job never reaches
 // a terminal state -- the run then sits until the queue deadline fires it --
 // and roles/logging.logWriter, without which the VM's own lines never arrive
@@ -1040,34 +890,30 @@ func nameListOrNone(names []string) string {
 // doctorBatchLauncherIAM gives: a grant written moments ago is not readable
 // everywhere at once (Check 57a), so the two states are indistinguishable from
 // here and neither is reported as fact.
-func doctorBatchRunAccountRoles(ctx context.Context, lc *localcfg.Config, c *crm.Service, accounts []string) []doctorCheck {
+func doctorBatchRunAccountRoles(ctx context.Context, lc *localcfg.Config, c *crm.Service, account string) []doctorCheck {
 	const id = "batch-run-account-roles"
-	if len(accounts) == 0 || c == nil {
-		// No account means nothing to read a grant for, and the membership
-		// check above is the finding.
+	if c == nil {
 		return nil
 	}
 	p, err := c.Projects.GetIamPolicy(lc.GCPProject, &crm.GetIamPolicyRequest{
 		Options: &crm.GetPolicyOptions{RequestedPolicyVersion: 3},
 	}).Context(ctx).Do()
 	if isAccessDenied(err) {
-		return []doctorCheck{batchRefused(id, "the run accounts' roles/batch.agentReporter and roles/logging.logWriter in "+lc.GCPProject, "an operator runs fugaro doctor, which can read the project's policy", lc)}
+		return []doctorCheck{batchRefused(id, "the batch job account's roles/batch.agentReporter and roles/logging.logWriter in "+lc.GCPProject, "an operator runs fugaro doctor, which can read the project's policy", lc)}
 	}
 	if err != nil {
-		return []doctorCheck{batchUnchecked(id, "the run accounts' roles/batch.agentReporter and roles/logging.logWriter in "+lc.GCPProject, batchReadFix, err, lc)}
+		return []doctorCheck{batchUnchecked(id, "the batch job account's roles/batch.agentReporter and roles/logging.logWriter in "+lc.GCPProject, batchReadFix, err, lc)}
 	}
 	var missing []string
-	for _, a := range accounts {
-		for _, role := range []string{batchAgentReporterRole, batchLogWriterRole} {
-			if !policyHasRole(p, role, a) {
-				missing = append(missing, a+" ("+role+")")
-			}
+	for _, role := range []string{batchAgentReporterRole, batchLogWriterRole} {
+		if !policyHasRole(p, role, account) {
+			missing = append(missing, role)
 		}
 	}
 	if len(missing) > 0 {
 		return []doctorCheck{batchRootProblem(lc, id,
-			"these run accounts do not hold what a Batch job's VM runs on: "+strings.Join(missing, ", ")+". roles/batch.agentReporter is what reports a task's state -- without it the job never reaches a terminal state and the run sits until the queue deadline fires it -- and roles/logging.logWriter is what its own lines need, without which fugaro logs reads an empty view (design compute-backend.md §3.2, modules/compute/iam.tf)",
-			"run fugaro update in "+lc.GCPProject+", which applies the compute root's grants (or, if a grant was just written, rerun fugaro doctor once it propagates)")}
+			"the batch job account does not hold "+strings.Join(missing, " or ")+": a run's VM could not report its state or write its logs",
+			"run fugaro update in "+lc.GCPProject+" (or, if a grant was just written, rerun fugaro doctor once it propagates)")}
 	}
 	return []doctorCheck{{ID: id, OK: true}}
 }
@@ -1093,53 +939,22 @@ const (
 	batchLogWriterRole     = "roles/logging.logWriter"
 )
 
-// doctorBatchActAs reads the launchers' roles/iam.serviceAccountUser on each
-// run account: creating a job that names a custom account takes actAs on that
-// account, and the module writes it as the cross product of the two lists --
-// a launcher holds it on the accounts this installation named and on no others
-// (modules/compute/iam.tf, design §3.7).
-//
-// The read is per account and the account is what it is on: a launcher holding
-// the role project-wide is the widening the module avoids, and doctor cannot
-// see that from here (a project-wide grant would not be visible in the
-// account's own policy). What this answers is the direction that stops a
-// launch: a launcher without actAs on the account a job names cannot create
-// that job at all.
-func doctorBatchActAs(ctx context.Context, lc *localcfg.Config, svc *iam.Service, accounts []string) []doctorCheck {
+// doctorBatchActAs reads the credentials service's roles/iam.serviceAccountUser on
+// the batch job account: creating a job that names a custom account takes actAs on
+// it, and the service is who creates a run's job.
+func doctorBatchActAs(ctx context.Context, lc *localcfg.Config, svc *iam.Service, account string) doctorCheck {
 	const id = "batch-run-account-actas"
-	launchers := sortedMembers(lc.Terraform.Operators)
-	if len(launchers) == 0 || len(accounts) == 0 {
-		return nil
+	p, err := svc.Projects.ServiceAccounts.GetIamPolicy("projects/" + lc.GCPProject + "/serviceAccounts/" + account).
+		OptionsRequestedPolicyVersion(3).Context(ctx).Do()
+	if err != nil {
+		return batchUnchecked(id, "the credentials service's actAs on "+account, batchReadFix, err, lc)
 	}
-	var missing []string
-	var unread []doctorCheck
-	for _, a := range accounts {
-		email := strings.TrimPrefix(a, "serviceAccount:")
-		p, err := svc.Projects.ServiceAccounts.GetIamPolicy("projects/" + lc.GCPProject + "/serviceAccounts/" + email).
-			OptionsRequestedPolicyVersion(3).Context(ctx).Do()
-		if err != nil {
-			// One account's policy is read on its own, so a refused read does
-			// not drop what another account already answered: a launcher that
-			// cannot act as one run account and a second account whose grant
-			// nobody could read are two states with two fixes.
-			unread = append(unread, batchUnchecked(id, "the launchers' actAs on the run account "+email, batchReadFix, err, lc))
-			continue
-		}
-		for _, m := range launchers {
-			if !iamPolicyHasRole(p, batchActAsRole, m) {
-				missing = append(missing, m+" on "+email)
-			}
-		}
+	if !iamPolicyHasRole(p, batchActAsRole, "serviceAccount:"+infra.CredentialsAccountID+"@"+lc.GCPProject+".iam.gserviceaccount.com") {
+		return batchRootProblem(lc, id,
+			"the credentials service cannot act as the batch job account, so it can start no Batch run",
+			"run fugaro update in "+lc.GCPProject+" (or, if the grant was just written, rerun fugaro doctor once it propagates)")
 	}
-	if len(missing) > 0 {
-		return append([]doctorCheck{batchRootProblem(lc, id,
-			"these launchers cannot act as the run account their own jobs name, so creating a job that names it is refused: "+strings.Join(missing, ", ")+". Creating a Batch job that names a custom service account takes roles/iam.serviceAccountUser on that account (design compute-backend.md §3.7, cloud.google.com/batch/docs/create-run-job-custom-service-account)",
-			"run fugaro update in "+lc.GCPProject+", which applies the compute root's launcher grants for every run account (or, if a grant was just written, rerun fugaro doctor once it propagates)")}, unread...)
-	}
-	if len(unread) > 0 {
-		return unread
-	}
-	return []doctorCheck{{ID: id, OK: true}}
+	return doctorCheck{ID: id, OK: true}
 }
 
 // iamPolicyHasRole is policyHasRole for a service account's own IAM policy,
@@ -1157,91 +972,9 @@ func iamPolicyHasRole(p *iam.Policy, role, member string) bool {
 	return false
 }
 
-// batchActAsRole is the role the module grants the launchers on each run
-// account. It is the predefined one, on the account and never on the project,
-// and it is written here as the string the module writes for the reason
-// batchLauncherRole is.
+// batchActAsRole is what the module grants the credentials service on the batch job
+// account, never on the project.
 const batchActAsRole = "roles/iam.serviceAccountUser"
-
-// doctorBatchJobImage reads the repository the batch block's image is served
-// from (Task 10 step 5, fifth entry). A pull-through repository of the project
-// serves whatever its upstream's owner published under the name it caches, so
-// a job image resolved through one is a stranger's code running as this
-// installation's own run account -- with the run account's grants on the
-// project and its reader grant on the pinned repository.
-//
-// The rule is the repository's MODE and not a name: `fugaro-ghcr` was the
-// pull-through repository the installation's pin used to name, and a rule
-// written against that one name would pass every other pull-through repository
-// an installation could add -- and would also pass a standard repository that
-// later became one. A REMOTE_REPOSITORY serves its upstream's content and a
-// VIRTUAL_REPOSITORY resolves against a priority list that may include one;
-// only a STANDARD_REPOSITORY holds bytes this project's own builds pushed.
-//
-// What this does NOT read is the image's provenance: whether the tag's digest
-// is the one the installation's own build published is Check 57b's and the
-// pin's, not a fact this API answers.
-func doctorBatchJobImage(ctx context.Context, lc *localcfg.Config) doctorCheck {
-	const id = "batch-job-image"
-	project, location, repo, ok := dockerPkgRepo(lc.Batch.Image)
-	if !ok {
-		// An image that is not an Artifact Registry path at all -- a Docker
-		// Hub reference, say -- is refused by the shared-config anchor check
-		// when the block is written and by the job-definition check here; it
-		// is not a repository this check can read, and saying so would be a
-		// warning about a config that never reaches a launch.
-		return doctorCheck{ID: id, OK: true}
-	}
-	if lc.Endpoints.NoAuth && lc.Endpoints.ArtifactRegistry == "" {
-		return batchSkipped(id, "the repository the job image is served from", "artifact_registry")
-	}
-	svc, err := artifactregistry.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.ArtifactRegistry)...)
-	if err != nil {
-		return batchUnchecked(id, "the repository "+repo+" in "+project, batchReadFix, err, lc)
-	}
-	r, err := svc.Projects.Locations.Repositories.Get("projects/" + project + "/locations/" + location + "/repositories/" + repo).Context(ctx).Do()
-	switch {
-	case isNotFound(err):
-		return batchProblem(lc, id,
-			fmt.Sprintf("the repository projects/%s/locations/%s/repositories/%s that the batch block's image is served from is not in %s: the runs' job image is what the VMs run, so an image whose repository is not there is a launch that fails at pull", project, location, repo, project),
-			"check batch.image in the local config, or build and push the installation's image (fugaro update builds it in this project)")
-	case err != nil:
-		return batchUnchecked(id, "the repository "+repo+" in "+project, batchReadFix, err, lc)
-	}
-	// The mode's own strings, as the API answers them: an empty one is a
-	// repository that never set the field, which the API documents as the
-	// standard mode. Only STANDARD_REPOSITORY is what this project's own
-	// builds pushed into.
-	switch r.Mode {
-	case "", "STANDARD_REPOSITORY":
-		return doctorCheck{ID: id, OK: true}
-	}
-	return batchProblem(lc, id,
-		fmt.Sprintf("the batch block's image %s is served from %s, whose mode is %s: a repository that is not a STANDARD_REPOSITORY serves content this project's own builds did not push -- a REMOTE_REPOSITORY is a pull-through cache of another registry, and a VIRTUAL_REPOSITORY resolves through a priority list that may name one -- so the job's VMs would run whatever its upstream's owner published, as this installation's own run account, with that account's grants on the project (design compute-backend.md §3.2, §4.4)", lc.Batch.Image, repo, oneLineCLI(r.Mode)),
-		"push the installation's image into a STANDARD_REPOSITORY of this project and point batch.image at it (the installation's own fugaro-base repository is the one fugaro update builds into, and the one fugaro setup --provision-batch records); a pull-through repository is for pulling other people's images, never for the image a run executes")
-}
-
-// dockerPkgRepo parses a Docker image reference served by Artifact Registry
-// into the repository's project, location and id. ok is false for a reference
-// that is not one (no -docker.pkg.dev host, or a path too short to name a
-// repository), which the caller answers rather than guessing at.
-//
-// Every Artifact Registry Docker host is <location>-docker.pkg.dev, and the
-// path is <project>/<repository>/<image>, so the three fields are the host's
-// prefix and the first two path elements. A reference that also carries a host
-// of some other registry is not this function's to parse.
-func dockerPkgRepo(image string) (project, location, repo string, ok bool) {
-	const suffix = "-docker.pkg.dev"
-	parts := strings.Split(image, "/")
-	if len(parts) < 3 || !strings.HasSuffix(parts[0], suffix) {
-		return "", "", "", false
-	}
-	location = strings.TrimSuffix(parts[0], suffix)
-	if location == "" || parts[1] == "" || parts[2] == "" {
-		return "", "", "", false
-	}
-	return parts[1], location, parts[2], true
-}
 
 // doctorBatchReaper reads the reaper's invocation (Task 10 step 2, design §3.4
 // and §8.1 Task 11): the account, the five permissions of its custom role, the

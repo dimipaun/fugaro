@@ -5217,9 +5217,8 @@ func (e *cloudEnv) effectiveCatalog(ctx context.Context) *config.Catalog {
 	return e.lc.ImageCatalogEffective(published)
 }
 
-// launchTargetJob is the deployed job this launch's execution lands on — the
-// name launchJobName derives — and whether it is a shared project job rather
-// than the repository's own. Every read that judges a deployed job by its name
+// launchTargetJob is the job-shape job this launch's execution lands on, nil
+// where none resolves. Every read that judges a deployed job by its name
 // reads it here (deployedCatalogEntry), so a launch the
 // shared path moved is judged by the job it targets and never by the
 // per-repository job it left behind (F15).
@@ -5228,12 +5227,12 @@ func (e *cloudEnv) effectiveCatalog(ctx context.Context) *config.Catalog {
 // own words are the launch's (launchRun), and a gate that read a document to
 // stamp the entry a launch starts on must not stop one
 // (TestPolicySinceGateIsNotOnTheRunnerPath).
-func launchTargetJob(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec) (name string, shared bool) {
+func launchTargetJob(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec) *launchProjectJob {
 	job, err := env.launchProjectJobFor(ctx, slug, spec)
 	if err != nil {
-		job = nil
+		return nil
 	}
-	return launchJobName(slug, spec, job), job != nil
+	return job
 }
 
 // deployedCatalogEntry is the catalog entry the job this launch starts was
@@ -5368,21 +5367,34 @@ func deployedCatalogEntry(ctx context.Context, env *cloudEnv, slug string, spec 
 	// judging the per-repository job it left behind reads an entry the run
 	// never starts on (F15). A workflow that is no job name is the launch's
 	// own refusal a few lines on, which the empty name stands for here.
-	name, shared := launchTargetJob(ctx, env, slug, spec)
+	job := launchTargetJob(ctx, env, slug, spec)
+	name := launchJobName(slug, spec, job)
 	if name == "" {
 		return config.Entry{}, false, false, nil
 	}
 	be, ok := env.be.(jobImageReader)
 	if !ok {
-		// A backend that keeps no deployed job to read (Cloud Batch starts
-		// one per run and keeps none) cannot say what image the run starts
-		// on: the tag's rule has nothing to judge here, and neither has the
-		// entry's services — Batch runs every job on the installation's own
-		// image and not a catalog entry's, so no entry is what the run starts
-		// on and the stamp is the empty one. The installation that turns that
-		// backend on states that contract with it (design compute-backend.md
-		// §8.1); until then the config refuses it (internal/localcfg).
-		return config.Entry{}, false, false, nil
+		// Cloud Batch keeps no deployed job to read. The credentials service
+		// gives the VM the image of this launch's job-shape job, so the entry is
+		// the one the deployer gives that job: a source-built entry's job runs
+		// the default's image. A launcher's own config holds no job shapes, so
+		// this job's is named.
+		lc := *env.lc
+		lc.JobShapes = map[string]config.JobShape{job.Profile: {}}
+		jobs, err := infra.ProfileJobs(&lc, pol, "", false)
+		if err != nil {
+			return config.Entry{}, false, false, err
+		}
+		on := jobs[job.Name].Env[infra.ImageNameEnv]
+		i := slices.IndexFunc(cat.Entries, func(e config.Entry) bool { return on != "" && e.Name == on })
+		if i < 0 {
+			return config.Entry{}, false, false, nil
+		}
+		entry := cat.Entries[i]
+		if env.lc.ImageCatalog == nil {
+			entry.Services = pol.ServicesFor(entry.Name)
+		}
+		return entry, true, throughFile, nil
 	}
 	image, deployed, err := be.JobImage(ctx, name)
 	if err != nil {
@@ -5397,7 +5409,7 @@ func deployedCatalogEntry(ctx context.Context, env *cloudEnv, slug string, spec 
 		// and the launch's own step refuses the missing job.
 		return config.Entry{}, false, false, nil
 	}
-	if shared {
+	if job != nil {
 		// A shared project job's image is the project's own answer and not the
 		// repository's: projectJobImage gives every shared job the catalog's
 		// default entry, or the installation's base image when the project
@@ -5911,9 +5923,8 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		// An image pull must not eat the claim's hold.
 		now = now.Add(time.Since(placing))
 	}
-	routed := false
 	if local == nil {
-		if routed, err = env.launchRouteFor(ctx, slug, spec, job, deployedReview, now); err != nil {
+		if err := env.launchRouteFor(ctx, slug, spec, job, now); err != nil {
 			return res, err
 		}
 	}
@@ -5936,7 +5947,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 				return err
 			}
 		}
-		if ticket, err = env.launchTicketFor(ctx, slug, spec, account, variant, job, deployedReview, now); err != nil {
+		if ticket, err = env.launchTicketFor(ctx, slug, spec, account, job, deployedReview, now); err != nil {
 			return err
 		}
 		if spec.Resumes != "" && !contextResume {
@@ -5945,27 +5956,22 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		return nil
 	}
 	ask := func(ctx context.Context) error {
-		if local != nil {
-			cloud := account
-			// The container runs as the person, and its slip must name who the
-			// service will see.
-			account = local.person
-			err := askTicket(withLocalPlacement(ctx))
-			if !refusedLocally(launchWarn, err) {
-				return err
-			}
-			release()
-			// The local run's slip names the person, so the cloud run takes its own.
-			local, account, granted = nil, cloud, false
-			if routed, err = env.launchRouteFor(ctx, slug, spec, job, deployedReview, now); err != nil {
-				return err
-			}
-		}
-		if routed {
+		if local == nil {
 			// The route starts the run and its ticket is the service's own.
 			return nil
 		}
-		return askTicket(ctx)
+		cloud := account
+		// The container runs as the person, and its slip must name who the
+		// service will see.
+		account = local.person
+		err := askTicket(withLocalPlacement(ctx))
+		if !refusedLocally(launchWarn, err) {
+			return err
+		}
+		release()
+		// The local run's slip names the person, so the cloud run takes its own.
+		local, account, granted = nil, cloud, false
+		return env.launchRouteFor(ctx, slug, spec, job, now)
 	}
 	// A resume asks once it holds the claim: a second launcher's ticket would
 	// replace the one the winner started with.
@@ -6046,7 +6052,8 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		return res, err
 	}
 	var docker bool
-	if throughFile {
+	// Batch refuses nothing over the tag, so it needs no workflow file to ask.
+	if throughFile || env.onBatch() {
 		if docker, err = catalogDockerOn(env, spec.Workflow, entry); err != nil {
 			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			releaseClaim(rctx, env, s, holder)
@@ -6199,12 +6206,14 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	be := env.be
 	if local != nil {
 		be = local.be
-	}
-	if routed {
+		ref, err = local.be.Launch(lctx, lspec)
+		release()
+		cancel()
+	} else {
 		cancel()
 		rctx, rcancel := context.WithTimeout(hctx, launchRouteTimeout)
 		var refusal string
-		ref, refusal, err = env.launchViaRoute(rctx, slug, spec, job, routeRunTimeout(spec, job), entry.Services, lspec.Env, now)
+		ref, refusal, err = env.launchViaRoute(rctx, slug, spec, job, routeRunTimeout(spec, job), entry.Services, docker, lspec.Env, now)
 		rcancel()
 		switch {
 		case refusal == identitywire.LaunchLaunched:
@@ -6229,14 +6238,6 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			}
 			return res, err
 		}
-	} else if local != nil {
-		ref, err = local.be.Launch(lctx, lspec)
-		release()
-		cancel()
-	} else {
-		ref, err = env.be.Launch(lctx, lspec)
-		err = orchestrator.TagDep(orchestrator.DepCloudRun, err)
-		cancel()
 	}
 	// A backend error may quote the request it was given, and this launch's
 	// secret is in that request, so it is taken out of the error before anything
@@ -6263,41 +6264,12 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		// execution may exist. Keep the claim, and the token object: an
 		// execution that did start needs it (a --retry mints another); the runner's result.json tells
 		// the truth, and --retry reads it.
-		//
-		// A Batch create that answered this way may have made its job all the
-		// same, and a job nothing registers is a VM that runs, is billed and
-		// stops at its claim -- and no later --retry can put that right, because
-		// BR17's route writes the id once, on the record the ask wrote, while
-		// this launcher holds the claim that makes the record's job its own. So
-		// the id is read back and written here too (registerBatchJob). A
-		// platform that holds no job of the name is the create that never
-		// happened -- the ordinary answer to this branch -- and is not a
-		// failure of this launch's own.
-		if launchBackend(env.be) == backend.CloudBatch {
-			if rerr := registerBatchJob(ctx, env, slug, variant, spec); rerr != nil && !errors.Is(rerr, errNoBatchJob) {
-				return res, remote(fmt.Errorf("launching %s: the outcome is unknown (%w), and its Batch job could not be registered (%s); check both, then %s", res.Run, err, oneLine(rerr.Error()), retryLine(spec, res.Run)))
-			}
-		}
 		if spec.Resumes != "" {
 			// No time in it: the daemon says a failure once, by its text.
 			return res, remote(fmt.Errorf("whether %s started is unknown (%w); `%s` starts it if it did not", task.ShortRun(oneLine(res.Run)), err, retryLine(spec, res.Run)))
 		}
 		return res, remote(fmt.Errorf("launching %s: the outcome is unknown (%w); don't relaunch before %s: fugaro run --retry %s launches the task only if it never started, and refuses with nothing launched, naming the run's pull request, if it did",
 			res.Run, err, now.Add(claimTTL).UTC().Format(time.RFC3339), res.Run))
-	}
-	// The job exists from here, and a Batch launch owes the service one more
-	// word: the id the platform gave it, written on the run's issuance record
-	// through BR17's route, before this launch records anything of its own
-	// (launch_batch.go's registerBatchJob, BR1, R1). A job that cannot be
-	// registered is one nothing can ever claim, so it is stopped and this
-	// launch fails with nothing recorded — the same cleanup the platform's own
-	// refusal gets above, because the same thing is true: no run of this id
-	// will start.
-	if rerr := registerBatchJob(ctx, env, slug, variant, spec); rerr != nil {
-		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		releaseClaim(rctx, env, s, holder)
-		rcancel()
-		return res, rerr
 	}
 	// The backend the launch actually used, from the seam, as above: be is
 	// env.be, or this machine's Docker for a local launch.
