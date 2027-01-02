@@ -39,7 +39,7 @@ func (p *Provider) HostTrust(ctx context.Context, comments []gitprov.Comment) (g
 				continue
 			}
 			if se.Status == http.StatusForbidden && !rateLimited(se) {
-				out.Refused = "GitHub refused to say who can write (HTTP 403); the App needs Metadata: read"
+				out.Refused = "GitHub refused to say who can write (HTTP 403)"
 				return out, nil
 			}
 		}
