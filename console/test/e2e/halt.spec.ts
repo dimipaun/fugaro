@@ -58,6 +58,7 @@ import {
 import { HALTED_LINE, HALT_KILL_ARGV, HALT_REASON } from '../../src/shared/halt'
 import { inRangeCliStub } from '../support/cliStub'
 import type { CliStub } from '../support/cliStub'
+import { focusConfirm } from '../support/confirmFocus'
 import { launchConsole } from '../support/launch'
 
 const consoleDir = join(__dirname, '..', '..')
@@ -200,6 +201,7 @@ async function confirmWindow(app: ElectronApplication): Promise<Page> {
     )
     .toBe('there')
   if (found === null) throw new Error('the confirmation window went away between the poll and this line')
+  await focusConfirm(app)
   return found
 }
 

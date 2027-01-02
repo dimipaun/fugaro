@@ -574,7 +574,18 @@ export function installCliStub(line: string): CliStub {
       }
     },
     remove(): void {
-      rmSync(scratch, { recursive: true, force: true })
+      // A `fugaro` the console spawned can outlive it and write its log here
+      // mid-delete. `maxRetries` repeats only the failed rmdir, so the whole
+      // delete is repeated.
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          rmSync(scratch, { recursive: true, force: true })
+          return
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY' || attempt === 20) throw error
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+        }
+      }
     },
   }
   stub.setVersion(line)

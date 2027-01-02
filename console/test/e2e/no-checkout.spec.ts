@@ -337,6 +337,8 @@ test.describe('the Graph’s checkout chooser, in the real window', () => {
 
   test.beforeAll(async () => {
     cli = inRangeCliStub()
+    // The pairing check reads `models ls --json`, and only needs a document.
+    cli.seedModels({ document: {} })
     cli.seedActiveInstallation('e2e')
     cli.seedInstallationsList(['e2e'], [], { checkouts: twoCheckouts() })
     const opened = await openGraph(cli)
@@ -436,6 +438,7 @@ test.describe('the Graph’s chooser with exactly one checkout', () => {
 
   test.beforeAll(async () => {
     cli = inRangeCliStub()
+    cli.seedModels({ document: {} })
     cli.seedActiveInstallation('e2e')
     cli.seedInstallationsList(['e2e'], [], {
       checkouts: [{ repository: 'github/owner/repo-a', baseBranch: 'main', path: first, valid: true }],
