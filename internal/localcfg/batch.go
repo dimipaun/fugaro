@@ -56,6 +56,9 @@ func (b *Batch) OptedIn() bool { return b != nil && b.OptIn == BatchOptInOn }
 // because R16's launch refusal and R17's deploy input name it.
 func (b *Batch) OptInWithdrawn() bool { return b != nil && b.OptIn == BatchOptInWithdrawn }
 
+// NeverOptedIn reports whether the block holds no fact at all.
+func (b *Batch) NeverOptedIn() bool { return !b.OptedIn() && !b.OptInWithdrawn() }
+
 // validateBatchOptIn holds the opt-in fact to its spelling. It is called from
 // validateBatch, and it checks the SPELLING only: which compute root this
 // installation's project holds is a cloud fact, and R3's rule is that no launch

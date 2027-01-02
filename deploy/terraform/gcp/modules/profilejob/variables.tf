@@ -66,6 +66,19 @@ variable "launch_member" {
   }
 }
 
+# The same account again where the installation opted in to Cloud Batch, or "".
+# It is a switch of its own, so an installation that did not opt in plans nothing.
+variable "read_member" {
+  description = "The member that may read every job-shape job (the credentials service's account, for a Batch launch), or an empty string without the Batch opt-in."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.read_member == "" || can(regex("^serviceAccount:[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.read_member))
+    error_message = "read_member must be empty or a serviceAccount: member."
+  }
+}
+
 variable "job" {
   description = "One job-shape job: one entry of the installation tfvars' profile_jobs, keyed by its Cloud Run job name. It carries no repository, no forge, no account, no secret mount and no timeout of its own (design docs/job-model/spec.md items 2, 5 and 6)."
   type = object({

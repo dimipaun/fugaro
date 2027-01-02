@@ -390,6 +390,13 @@ func (s *Server) identityClaim(ctx context.Context, w http.ResponseWriter, r *ht
 			"the caller is not the run's job account: the claim must come from the account the launch named, so a run may not claim another job's identity")
 		return
 	}
+	if !local && s.isBatchAccount(account) != rec.NamesAJob() {
+		// The two platforms' accounts are never one another's, whatever the
+		// record expects: a launch's own ExpectedAccount is the other half.
+		s.refuseIdentityCall(ctx, w, run, slug, StatusUnverified, identitywire.RefusalIdentityRefused,
+			"the caller is not the account this run's platform runs as")
+		return
+	}
 	if rec.Claims.Slug != slug || rec.Claims.Run != run {
 		// R3: the uid this service signs is derived from the record's PATH, and
 		// the claims the record holds must be the ones that path names — the

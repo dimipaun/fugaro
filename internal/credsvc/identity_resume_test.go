@@ -488,21 +488,20 @@ func TestATicketResumeThatCannotBeReadIsUnavailable(t *testing.T) {
 // ticketRig drives a cancel against a resume that takes a ticket.
 type ticketRig struct {
 	*cancelRig
-	local              bool
-	ticket             string
-	ticketCode, regist int
+	local      bool
+	ticket     string
+	ticketCode int
 }
 
 func newTicketRig(t *testing.T, local bool) *ticketRig {
 	r := &ticketRig{cancelRig: newCancelRig(t), local: local}
-	r.server.cfg.Identity.BatchEnabled = !local
 	r.policy.shared.LocalRuns = &projectpolicy.LocalRuns{Mode: projectpolicy.LocalRunsAll}
 	return r
 }
 
 func (r *ticketRig) take(t *testing.T) {
 	a := r.resumeTicket(testOtherRepoPath)
-	if a.Job = testJobName; r.local {
+	if r.local {
 		a.Job, a.Account, a.Placement = "", "", identitywire.PlacementLocal
 	}
 	resp, body := r.identityE2E.post(t, identitywire.TicketPath, mustBody(t, a), r.launcherToken())
@@ -511,11 +510,6 @@ func (r *ticketRig) take(t *testing.T) {
 	if resp.StatusCode == http.StatusOK && json.Unmarshal(body, &ans) == nil {
 		r.ticket = ans.Ticket
 	}
-}
-
-func (r *ticketRig) register(t *testing.T) {
-	resp, _ := r.identityE2E.post(t, identitywire.JobPath, mustBody(t, identitywire.JobRequest{Slug: r.slug, Run: r.run, Job: testJobName, JobID: testJobID}), r.launcherToken())
-	r.regist = resp.StatusCode
 }
 
 func (r *ticketRig) claimTicket(t *testing.T) {
@@ -536,23 +530,23 @@ func TestCancelAndATicketResumeInEveryOrder(t *testing.T) {
 		local bool
 		drive func(*testing.T, *ticketRig)
 		// A zero is a call the order never makes.
-		cancel, grant, ticket, regist, claim int
+		cancel, grant, ticket, claim int
 	}{
 		{"cancel, grant, ticket", false, func(t *testing.T, r *ticketRig) {
 			r.cancel(t)
 			r.grant(t)
 			r.take(t)
-		}, ok, refused, refused, 0, 0},
+		}, ok, refused, refused, 0},
 		{"grant, cancel, ticket", false, func(t *testing.T, r *ticketRig) {
 			r.grant(t)
 			r.cancel(t)
 			r.take(t)
-		}, ok, ok, refused, 0, 0},
+		}, ok, ok, refused, 0},
 		{"the ticket judges the pause, cancel, the ticket's record", false, func(t *testing.T, r *ticketRig) {
 			r.grant(t)
 			r.pauses.onRead(2, func() { r.pauses.after = func() { r.cancel(t) } })
 			r.take(t)
-		}, ok, ok, refused, 0, 0},
+		}, ok, ok, refused, 0},
 		{"the ticket's record, cancel, the ticket reads again", false, func(t *testing.T, r *ticketRig) {
 			r.grant(t)
 			r.pauses.onRead(3, func() {
@@ -562,45 +556,37 @@ func TestCancelAndATicketResumeInEveryOrder(t *testing.T) {
 				r.cancel(t)
 			})
 			r.take(t)
-		}, ok, ok, refused, 0, 0},
-		{"grant, ticket, cancel, register, claim", false, func(t *testing.T, r *ticketRig) {
+		}, ok, ok, refused, 0},
+		{"grant, ticket, cancel, claim", false, func(t *testing.T, r *ticketRig) {
 			r.grant(t)
 			r.take(t)
 			r.cancel(t)
-			r.register(t)
 			r.claimTicket(t)
-		}, ok, ok, ok, refused, noRecord},
-		{"grant, ticket, register, cancel, claim", false, func(t *testing.T, r *ticketRig) {
-			r.grant(t)
-			r.take(t)
-			r.register(t)
-			r.cancel(t)
-			r.claimTicket(t)
-		}, ok, ok, ok, ok, noRecord},
+		}, ok, ok, ok, noRecord},
 		{"grant, local ticket, cancel, claim", true, func(t *testing.T, r *ticketRig) {
 			r.grant(t)
 			r.take(t)
 			r.cancel(t)
 			r.claimTicket(t)
-		}, ok, ok, ok, 0, noRecord},
+		}, ok, ok, ok, noRecord},
 		{"cancel reads, grant, local ticket, cancel marks, claim", true, func(t *testing.T, r *ticketRig) {
 			r.pauses.after = func() { r.grant(t); r.take(t) }
 			r.cancel(t)
 			r.claimTicket(t)
-		}, ok, ok, ok, 0, noRecord},
+		}, ok, ok, ok, noRecord},
 		{"grant, local ticket, claim at once, cancel", true, func(t *testing.T, r *ticketRig) {
 			r.grant(t)
 			r.take(t)
 			r.claimTicket(t)
 			r.cancel(t)
-		}, refused, ok, ok, 0, ok},
+		}, refused, ok, ok, ok},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newTicketRig(t, tc.local)
 			tc.drive(t, r)
-			got := []int{r.cancelCode, r.grantCode, r.ticketCode, r.regist, r.claimCode}
-			if want := []int{tc.cancel, tc.grant, tc.ticket, tc.regist, tc.claim}; !slices.Equal(got, want) {
-				t.Fatalf("cancel, grant, ticket, registration and claim are %v, want %v (cancel %s, grant %s)", got, want, r.cancelBody, r.grantBody)
+			got := []int{r.cancelCode, r.grantCode, r.ticketCode, r.claimCode}
+			if want := []int{tc.cancel, tc.grant, tc.ticket, tc.claim}; !slices.Equal(got, want) {
+				t.Fatalf("cancel, grant, ticket and claim are %v, want %v (cancel %s, grant %s)", got, want, r.cancelBody, r.grantBody)
 			}
 			if tc.cancel == ok {
 				r.wantCancelled(t)

@@ -179,16 +179,11 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 			requestRefused+"a local run's ask names no account and no job")
 		return
 	}
-	if req.Job != "" && !s.cfg.Identity.BatchEnabled {
-		// R17 (D3112): a job is named by a Batch launch and by nothing else,
-		// and this installation serves Batch only where its deploy input says
-		// so. The refusal is here — before the record is read, and long before
-		// the job the ask names exists — because it says there is nothing to
-		// create: a run launched on an installation whose service is not opted
-		// in could never be served the identity this ask would write, and a
-		// launch that failed at its claim would have been paid for.
+	if req.Job != "" {
+		// A Batch run's job is created by the launch route alone, so a ticket for
+		// one asked here is a ticket for a job this service did not create.
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
-			requestRefused+batchNotOptedIn)
+			requestRefused+"no ticket is issued for a Batch job: the launch route starts it")
 		return
 	}
 	// The ask's own shape, before anything of the installation is read. Two of
@@ -224,15 +219,6 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		// name. The refusal repeats no value: the name is caller text.
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
 			requestRefused+"the repository the ask names is not the canonical name of its own slug (a form like `github/owner/name`, no `*`, and the hash the slug is)")
-		return
-	case req.Job != "" && !req.Job.Valid():
-		// R1: a Batch launch's job is named by its full resource name, and the
-		// name is the tie two later calls are held to — the registration writes
-		// the job's id on it, and the claim is served only to a VM of it
-		// (D3114). A name of any other shape can never be served, so the ask is
-		// refused here, before the launcher has created anything to name.
-		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
-			requestRefused+"the job must be the full resource name of the Cloud Batch job this launch creates (projects/<project>/locations/<location>/jobs/<job>)")
 		return
 	case caller.Class != identitywire.ClassOrchestrator && req.Attempt != "":
 		// The attempt reference is the orchestrator's own (D3136): it is the
@@ -479,12 +465,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		ExpectedAccount: req.Account,
 		TicketHash:      identitywire.Digest(ticket),
 		Attempt:         req.Attempt,
-		// R19: the job the launcher named is written WITH the ticket, and it is
-		// what the registration's id is later written on and what the claim is
-		// held to (D3114). Empty for a Cloud Run launch, whose record is then the
-		// record of the release behind.
-		Job:       req.Job,
-		Placement: req.Placement,
+		Placement:       req.Placement,
 	}
 	// The store decides the facts of the record that are the record's own, from
 	// the node as it stands (identity_record.go's Put): whose record this run
@@ -499,7 +480,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		return
 	case errors.Is(err, identitywire.ErrClaimed):
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
-			requestRefused+TicketClaimed+", and a claimed ticket is never re-issued: a new attempt takes a new run id")
+			requestRefused+"this run's ticket was already claimed, and a claimed ticket is never re-issued: a new attempt takes a new run id")
 		return
 	case errors.Is(err, ErrLaunched):
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
@@ -606,10 +587,6 @@ func (s *Server) refuseTicketResume(ctx context.Context, w http.ResponseWriter, 
 	}
 	s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused, requestRefused+err.Error())
 }
-
-// TicketClaimed is how the refusal of a claimed ticket begins. A resume reads it
-// to tell a run that started from one another caller asked for.
-const TicketClaimed = "this run's ticket was already claimed"
 
 // withdrawTicket takes back the record this ask wrote, and no newer one. Its
 // ticket was given to nobody, so one that stays can be claimed by nobody either.

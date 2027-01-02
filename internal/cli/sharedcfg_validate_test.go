@@ -635,6 +635,7 @@ func TestParseSharedAcceptsThePositivesTheBatchRefusalsLeaveOpen(t *testing.T) {
 		"image in another region of this project": otherRegion,
 		"image in this project's base repository": baseRepo,
 		"no network, subnetwork or account":       noNetwork,
+		"no image":                                strings.Replace(validShared(), "    image: us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1\n", "", 1),
 		// The strict path grammar (batchImageRE) is a refusal of empty, "."
 		// and ".." segments, and of nothing else: the shapes the converge
 		// writes stay accepted, so a later tightening of it that refuses
@@ -669,12 +670,8 @@ func TestParseSharedAcceptsThePositivesTheBatchRefusalsLeaveOpen(t *testing.T) {
 // bucket, and no repository list to tell the project's remote repositories from
 // the ones this installation's builds push to.
 // plan 2026-10-19-compute-backend.md Task 10 step 5 is where it is closed, and
-// the shape that task took leaves this reader alone: the closure is `fugaro
-// doctor`'s, which refuses an installation whose job image is served from a
-// repository that is not a STANDARD_REPOSITORY, so the project's remote
-// repositories are refused as a class and the reader keeps the one check it can
-// make from a name, a project and a bucket
-// (TestDoctorBatchRefusesAnImageFromAPullThroughRepository). A reader that
+// it is closed by nothing running the published image: the credentials service
+// takes a run's from the deployed Cloud Run job. A reader that
 // refused it too would be the other shape the plan allows, and this test is
 // what fails then: an image refused here means the reader changed, and §5's
 // sentence, the plan's step and this test move together with it.

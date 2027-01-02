@@ -11,6 +11,7 @@ import (
 	batch "google.golang.org/api/batch/v1"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
 // Launch creates the run's Batch job. One Batch job is one run -- a job is
@@ -29,28 +30,26 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 	if spec.Repo.Slug == "" || spec.Workflow == "" || spec.RunID == "" {
 		return backend.ExecutionRef{}, notCreated(fmt.Errorf("launching: a run needs a repository slug, a workflow and a run id (got %q, %q, %q)", spec.Repo.Slug, spec.Workflow, spec.RunID))
 	}
-	// The account is asked for before the timeout, so a workflow whose
-	// deployed job this installation records no account for is refused before
-	// anything else about the run is worked out -- the order this check has
-	// always had, and the one BR10's red step names (account.go).
-	account, err := b.jobAccount(spec)
-	if err != nil {
-		return backend.ExecutionRef{}, notCreated(err)
+	if spec.Job == "" {
+		return backend.ExecutionRef{}, notCreated(fmt.Errorf("launching %s/%s: this launch names no deployed job for the run to stand in for", spec.Repo.Slug, spec.Workflow))
+	}
+	if b.o.Image == "" {
+		return backend.ExecutionRef{}, notCreated(fmt.Errorf("launching %s/%s: the Batch backend needs the image a run's job runs", spec.Repo.Slug, spec.Workflow))
 	}
 	timeout, err := b.timeout(spec)
 	if err != nil {
 		return backend.ExecutionRef{}, notCreated(err)
 	}
 	id := JobID(spec.Repo.Slug, spec.Workflow, spec.RunID)
-	full := b.location() + "/jobs/" + id
+	full := b.JobName(spec)
 	// The budget token's carrier is judged here and not in the job definition,
 	// so a launch carrying the token is refused before a job is built at all --
 	// and by its own name, before anything about the entry's shape is read
 	// (AB9, D3021).
 	if entry := budgetTokenEntry(spec); entry != "" {
-		return backend.ExecutionRef{}, notCreated(tokenCarrierRefusal(full, entry))
+		return backend.ExecutionRef{}, notCreated(tokenCarrierRefusal(entry))
 	}
-	job, err := b.jobDefinition(spec, id, full, timeout, account)
+	job, err := b.jobDefinition(spec, id, full, timeout)
 	if err != nil {
 		return backend.ExecutionRef{}, notCreated(err)
 	}
@@ -66,7 +65,28 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 	if err != nil {
 		b.o.Warn(fmt.Sprintf("job %s: createTime: %v", full, err))
 	}
-	return backend.ExecutionRef{Name: b.codec.Format(cid), Job: cid.Job, LogURL: b.logURL(cid, created.Uid, created0)}, nil
+	return backend.ExecutionRef{Name: b.codec.Format(cid), Job: cid.Job, LogURL: b.logURL(cid, created.Uid, created0), ID: created.Uid}, nil
+}
+
+// JobName is the full resource name Launch creates the run's job under.
+func (b *Backend) JobName(spec backend.LaunchSpec) string {
+	return b.location() + "/jobs/" + JobID(spec.Repo.Slug, spec.Workflow, spec.RunID)
+}
+
+// Delete deletes a run's job and its VMs, whatever state it is in. A job that
+// is not there is nothing to delete. It does not wait for the deletion.
+func (b *Backend) Delete(ctx context.Context, name string) error {
+	id, err := b.canonical(name)
+	if err != nil {
+		return err
+	}
+	full := b.codec.Format(id)
+	if _, err := b.batch.Projects.Locations.Jobs.Delete(full).Context(ctx).Do(); err != nil {
+		if err := apiError("deleting job "+full, err); !errors.Is(err, backend.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }
 
 // budgetTokenEnv is the budget token's marker: the name whose value IS the
@@ -129,13 +149,13 @@ func (b *Backend) timeout(spec backend.LaunchSpec) (time.Duration, error) {
 // jobDefinition is the Batch job of one run: a single-use job whose one task
 // is the run, on a VM of the installation's machine type booted from the
 // preloaded image, placed in the named network and subnetwork with no
-// external IP, running as the account the workflow's deployed job runs as,
+// external IP, running as the installation's one Batch job account,
 // with the VM's Docker socket mounted when the workflow asked for Docker
 // (design §2.2, §2.3, §2.4; §8.1 Task 7).
 //
 // **The definition is split along the seams of the identity work**, so that
 // the tasks that change what a run is told about itself each own a file
-// (batch-run-identity): the account a run's VMs run as (account.go, BR10), the
+// (batch-run-identity): the
 // task's environment (env.go, BR8, which asks seal.go, BR1, what a secret
 // entry becomes) and the secrets the VM mounts (secrets.go, BR11). What
 // remains here is the shape of the job: the labels, the container's own recipe
@@ -144,7 +164,7 @@ func (b *Backend) timeout(spec backend.LaunchSpec) (time.Duration, error) {
 // and the order the pieces are asked in is the order this function has always
 // asked them in: the machine type and the docker recipe before the
 // environment, the environment before the secrets it is checked against.
-func (b *Backend) jobDefinition(spec backend.LaunchSpec, id, full string, timeout time.Duration, account string) (*batch.Job, error) {
+func (b *Backend) jobDefinition(spec backend.LaunchSpec, id, full string, timeout time.Duration) (*batch.Job, error) {
 	labels, err := Labels(spec.Repo.Slug, spec.Workflow, spec.RunID)
 	if err != nil {
 		return nil, fmt.Errorf("launching %s: %w", full, err)
@@ -232,11 +252,9 @@ func (b *Backend) jobDefinition(spec backend.LaunchSpec, id, full string, timeou
 					},
 				},
 			}},
-			// Never the default Compute Engine account: New refuses the
-			// block's, and account.go refuses the one a job is built with.
-			// Which account it is is account.go's answer (BR10): the account
-			// of the deployed job the run stands in for, asked in Launch.
-			ServiceAccount: &batch.ServiceAccount{Email: account},
+			// Always named: left unset, Batch runs the VMs as the default
+			// Compute Engine account, which is Editor on the project.
+			ServiceAccount: &batch.ServiceAccount{Email: identitywire.BatchJobAccount(b.o.GCPProject)},
 			// The VMs carry no external IP (design §1.7, C7). Both names are
 			// sent because Check 57a measured that Batch refuses
 			// noExternalIpAddress unless the network and the subnetwork are

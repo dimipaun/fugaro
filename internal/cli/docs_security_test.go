@@ -1162,22 +1162,15 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 // amended by LM19 of launcher-does-not-mint). Four sentences of the document
 // are pinned, because each is one a reader takes a reach from:
 //
-//   - the launchers' grant, which the document stated as
-//     `roles/batch.jobsEditor` "on the **project**" while the compute module
-//     binds it under 57a-9's condition to Fugaro-shaped job names — the
-//     condition IS the narrowing, and a document without it claims a launcher
-//     may create any job in the project;
+//   - who starts a Batch run: the credentials service, as `fugaro-batch-job`;
+//     a launcher reads, lists and deletes any Batch job and creates none
+//     (docs/design/cloud-batch-launch.md);
 //   - the run's identity, which is a ticket Batch prints, worth nothing
-//     without the VM of the job the launcher recorded (D3115, D3108, D3114);
+//     without the VM of the job the service recorded (D3115, D3108, D3114);
 //   - the credentials service's project-level roles, which the document
 //     counted as the database role and the two Secret Manager bindings, and
 //     which the link's two join wherever Batch is provisioned (D3102 as
 //     amended, BR5) — one permission each, never unconditioned;
-//   - the state of the tree, because a document that described the opt-in and
-//     the claim as present tense would promise an operator a fix they cannot
-//     apply: nothing writes the block's fact yet and the service's link to a
-//     claiming VM is not built, so every Batch launch is refused (BR3, BR18,
-//     BR20).
 //
 // The bans are the halves that keep the two old claims from coming back in a
 // reworded form, and the last two pins are the launcher plan's own words for
@@ -1186,37 +1179,35 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 	s := flattenDoc(readDoc(t, "SECURITY.md"))
 	for _, want := range []string{
-		// The launchers' grant, as modules/compute/iam.tf writes it (D3105).
-		"**Who can launch, and what that reaches.** On Batch a launcher needs `roles/batch.jobsEditor` **narrowed by a condition to Fugaro-shaped job names**",
-		"the condition Google was measured accepting on 2026-10-15",
-		"plus `roles/iam.serviceAccountUser` on the accounts a job may run as and on no wider a set",
-		"where Batch is provisioned that includes the account of every per-account project job not retired by then (D3105)",
-		"narrows the job **names** and not what a Fugaro-named job may contain",
+		// Who starts a Batch run, and as whom (docs/design/cloud-batch-launch.md).
+		"**Who can launch, and what that reaches.** A launcher asks the credentials service, as on Cloud Run, and picks neither the image, the command nor the environment",
+		"can **read, list and delete any Batch job in the project**, another launcher's and one that is not Fugaro's included; it creates none, and a launcher may act as no run account",
+		"it can create and delete any Batch job in the project, acts as `fugaro-batch-job`, and reads each job-shape Cloud Run job",
+		"**Only Fugaro's code keeps both to Fugaro-named jobs, not IAM:**",
+		"the account also holds create and delete of Batch jobs, and may act as `fugaro-batch-job`",
+		"which only the credentials service holds",
+		"a compromised service could start VMs with any image as that account",
+		"**The IAM boundary is one account, `fugaro-batch-job`, for every Batch VM.**",
 		// The identity: the ticket, what it is worth, and the VM that claims it.
 		"**A Batch run's identity is claimed by its own VM, and no other VM can take it (D3101 as amended, D3115, D3121).**",
-		"carries it on that job as `FUGARO_IDENTITY_TICKET`",
+		"carries the ticket on that job as `FUGARO_IDENTITY_TICKET`",
 		"**The ticket is not a secret and is not treated as one:**",
 		"Cloud Logging, the instance's own metadata and the `CreateJob` audit record all carry them",
 		"the reaper can read it back with `gcloud batch jobs describe`",
 		"a **claim the run makes with its own VM's identity token**",
 		"that token's **signed** claims — the instance's id, name, project and zone",
-		"`batch.jobs.get`, under the same Fugaro job-name condition the launchers carry, and `compute.instances.get`, the cross-check on the claims (D3102 as amended, Check 830)",
+		"`batch.jobs.get`, and `compute.instances.get`, the cross-check on the claims (D3102 as amended, Check 830)",
 		"a job re-created under a name whose registered id is another job's",
 		"a claim whose record names a job and carries **no** attestation (D3108, D3114)",
+		"a claim from `fugaro-batch-job` on a record that names no job",
 		// Who cannot obtain one: the installation that never opted the backend in.
 		"**And the identity is issued only where the installation opted the backend in:**",
 		"refused where the published `batch:` block's opt-in fact is absent or withdrawn",
-		// And the state of the tree the document is read on: the fact's writer
-		// has landed (BR18) and the link is unbuilt, so no launch passes and no
-		// claim is served until a later task builds it (BR3, BR20 — the plan's
-		// own work, still to land). A document that described the claim as
-		// present would promise an operator a launch they cannot make.
 		"**and an operator's `fugaro backends use cloud-batch` is what writes that fact, so an installation no operator has opted in is refused every launch**",
-		"**None of it is served yet:** the service's link from a claiming VM to the job a record names is not built, so a claim on a record that names a job is answered *not served* rather than admitted on the account check alone (D3114)",
-		"no Batch launch passes and the Cloud Run path is the only one that launches",
+		"**The limit:** the VM is tied to its job by the `batch-job-uid` label, which a hand-made VM can carry, so a project owner or editor who can create a VM as `fugaro-batch-job` and holds the run's ticket could pass; no Fugaro role can, because only the credentials service may act as that account.",
 		// The service's project-level roles, as the compute root writes them.
 		"**Two more join them wherever the installation has Batch provisioned, and each is one permission of its own (D3102 as amended, BR5):**",
-		"`fugaroBatchLinkJob`, carrying `batch.jobs.get` alone, bound under the same Fugaro job-name condition the launchers' Batch Job Editor carries and never unconditioned",
+		"`fugaroBatchLinkJob`, carrying `batch.jobs.get` alone",
 		"`fugaroBatchLinkInstance`, carrying `compute.instances.get` alone",
 		"the re-apply that takes Batch back takes them back and leaves the roles themselves standing (R16)",
 		// The launcher plan's own sentence for what a launcher may do (D3121).
@@ -1229,10 +1220,12 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 	}
 	for _, never := range []string{
 		"`roles/batch.jobsEditor` on the **project**",
+		"On Batch a launcher needs `roles/batch.jobsEditor`",
+		"job-name condition",
 		"the only project-level role it holds that is not a Secret Manager one",
 	} {
 		if strings.Contains(s, never) {
-			t.Errorf("SECURITY.md still says %q: the launchers' grant carries the job-name condition and the credentials service holds the link's two roles beside its Secret Manager bindings (D3102 as amended, D3105), so the sentence claims a reach the installation does not have", never)
+			t.Errorf("SECURITY.md still says %q: a launcher creates no Batch job and the credentials service holds the link's two roles beside its Secret Manager bindings (D3102 as amended, D3105), so the sentence claims a reach the installation does not have", never)
 		}
 	}
 }
@@ -1242,10 +1235,8 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 // that launches, and the answer is three steps — provision, select (which is
 // what opts the installation in, and only for an operator), update — followed
 // by the state of the tree they are read on: the selection's write, the
-// withdrawal and its publish all landed, the link is unbuilt, so a launch
-// passes only on an installation whose operator has selected, one whose
-// operator has withdrawn is refused, and no launch passes without the link
-// (D3110, D3112, R2, R14, R16, R17; BR3, BR18, BR20). The withdrawal's own
+// withdrawal, its publish, the service's link and the service's launch all
+// landed, and no live project has proven a launch (D3110, D3112, R2, R14, R16, R17; BR3, BR18, BR20). The withdrawal's own
 // subsection and order are pinned too: it is the operator's explicit command
 // and never a side effect of selecting cloud-run, it asks nothing, it is
 // refused while a Batch run is in flight, and a machine with a local config
@@ -1281,18 +1272,14 @@ func TestDocsBackendsMdSaysHowToReachALaunchingInstallation(t *testing.T) {
 		"**It is refused, with the reason, while a Batch run of the installation is in flight** — a queued job included",
 		"narrowed to the runs whose launch record names Cloud Batch, so no Batch API call is made (U9)",
 		"with opting in again as the fix: `fugaro backends use cloud-batch`",
-		"which its next `fugaro update` does; the credentials service is what refuses a stale copy's ticket in the meantime (O19, R17)",
-		// The state of the tree, not the shape of the design: the three steps
-		// landed and the link has not, so a launch passes only after an
-		// operator has selected and none passes without the claim. An operator
-		// reading this is deciding whether to select the backend, and the
-		// answer has to be the real one.
-		"**All three steps are here, and the claim is not served yet.**",
-		"an operator's selection writes the block's opt-in fact and publishes it",
+		"which its next `fugaro update` does; the credentials service is what refuses a stale copy's launch in the meantime (O19, R17)",
+		// An operator reading this is deciding whether to select the backend.
+		"**All three steps are here; the launch is not yet proven on a live project**",
+		"An operator's selection writes the block's opt-in fact and publishes it",
 		"an operator's `fugaro backends opt-out` withdraws it again",
-		"**The claim is not served either:** the service's link from a claiming VM to the job a record names is deliberately absent until its reader is built",
+		"**The credentials service starts the run**, as on Cloud Run",
 		"which is the state in which `fugaro update` skips the compute stage with one line saying so and `fugaro run` refuses a Batch launch",
-		"asks the credentials service for a one-time ticket naming the job it is about to create",
+		"creates the Batch job as `fugaro-batch-job` and records the job's Google-assigned id",
 		"the run claims its identity from the VM of that job and from no other",
 		"only the operator's own `fugaro backends opt-out` withdraws it",
 	} {
@@ -1425,8 +1412,8 @@ func TestSecurityDocsSeparateJobShapeJobsFromUnretiredOnes(t *testing.T) {
 				unretired + " may still mount one, if it was last deployed before 0.27.0",
 				"The service does not serve such a job",
 			}},
-			{"**The IAM boundary is the deployed job's account", []string{
-				"never the job shape", unretired, "holds no secret grant and no bucket grant",
+			{"**The IAM boundary is one account, `fugaro-batch-job`", []string{
+				"for every Batch VM", "holds no secret grant and no bucket grant",
 			}},
 			{"**A run may also be given files", []string{"on the run's storage token", unretired}},
 			{"the second item is empty for every workflow of that repository", []string{

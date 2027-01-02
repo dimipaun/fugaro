@@ -101,25 +101,21 @@ func TestABatchJobCarriesEveryVariableADeployedJobDoes(t *testing.T) {
 	}
 
 	// The deployed job the launch names (J5d-a): nothing derives one from the
-	// repository, and a Batch job's VMs run as the account recorded for the
-	// job the run stands in for.
+	// repository.
 	const job = "fugaro-p-standard-github-team-a"
-	const jobAccount = "fugaro-p-standard-github-team-a@proj-1234.iam.gserviceaccount.com"
 	bf, lf := gcpfake.NewBatch(t), gcpfake.NewLogging(t)
 	b, err := batch.New(context.Background(), batch.Options{
-		GCPProject:     "proj-1234",
-		Region:         "us-east5",
-		FugaroProject:  "aurora",
-		JobEnv:         jobEnv,
-		JobAccounts:    map[string]string{job: jobAccount},
-		Image:          "us-east5-docker.pkg.dev/proj-1234/fugaro-webapp/web:1",
-		ServiceAccount: "fugaro-job-webapp@proj-1234.iam.gserviceaccount.com",
-		MachineType:    "e2-standard-4",
-		BootImage:      "projects/proj-1234/global/images/fugaro-base-0-7-5",
-		Network:        "projects/proj-1234/global/networks/default",
-		Subnetwork:     "projects/proj-1234/regions/us-east5/subnetworks/default",
-		Timeouts:       batchTestTimeouts{},
-		Endpoints:      batch.Endpoints{Batch: bf.URL + "/", Logging: lf.URL + "/", NoAuth: true},
+		GCPProject:    "proj-1234",
+		Region:        "us-east5",
+		FugaroProject: "aurora",
+		JobEnv:        jobEnv,
+		Image:         "us-east5-docker.pkg.dev/proj-1234/fugaro-webapp/web:1",
+		MachineType:   "e2-standard-4",
+		BootImage:     "projects/proj-1234/global/images/fugaro-base-0-7-5",
+		Network:       "projects/proj-1234/global/networks/default",
+		Subnetwork:    "projects/proj-1234/regions/us-east5/subnetworks/default",
+		Timeouts:      batchTestTimeouts{},
+		Endpoints:     batch.Endpoints{Batch: bf.URL + "/", Logging: lf.URL + "/", NoAuth: true},
 	})
 	if err != nil {
 		t.Fatalf("batch.New: %v", err)

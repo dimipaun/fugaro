@@ -159,17 +159,15 @@ func (l *VMJobLink) VMsJob(ctx context.Context, attestation identitywire.Attesta
 	project, location, jobName, ok := splitJobName(job)
 	if !ok || project != l.Project || location != l.Region {
 		// The record names a job of another shape, another project or another
-		// location. The ticket ask and the registration hold a name to that
-		// shape, and this reader does not trust that they ran (the register
-		// route's own rule, R19): a record naming a job outside this
-		// installation is a record no VM of this installation can be a VM of,
+		// location. The launch route writes none such, and this reader does not
+		// trust that it did: a record naming a job outside this installation is a record no VM of this installation can be a VM of,
 		// and this service reads no job outside its own project.
 		return false, nil
 	}
 	batchJob, found, err := l.Jobs.Job(ctx, job)
 	switch {
 	case err != nil:
-		return false, fmt.Errorf("reading the Batch job the record names: %w", err)
+		return false, labelRead("batch_job", fmt.Errorf("reading the Batch job the record names: %w", err))
 	case !found:
 		return false, nil
 	case batchJob.Job != jobName:
@@ -193,7 +191,7 @@ func (l *VMJobLink) VMsJob(ctx context.Context, attestation identitywire.Attesta
 	inst, found, err := l.Instances.Instance(ctx, l.Project, vm.zone, vm.name)
 	switch {
 	case err != nil:
-		return false, fmt.Errorf("reading the VM the attestation names: %w", err)
+		return false, labelRead("vm_instance", fmt.Errorf("reading the VM the attestation names: %w", err))
 	case !found:
 		return false, nil
 	case inst.Name != vm.name || inst.ID != vm.id:
@@ -325,9 +323,7 @@ func inRegion(zone, region string) bool {
 
 // splitJobName takes a Batch job's full resource name apart:
 // projects/<project>/locations/<location>/jobs/<job>. A name of another shape
-// is no job's name — JobName.Valid is the same rule at the writer's end, and
-// this reader holds the record to it rather than trusting that the ask and the
-// registration did.
+// is no job's name.
 func splitJobName(name identitywire.JobName) (project, location, job string, ok bool) {
 	f := strings.Split(string(name), "/")
 	if len(f) != 6 || f[0] != "projects" || f[2] != "locations" || f[4] != "jobs" {
@@ -430,8 +426,7 @@ type VMInstance struct {
 }
 
 // BatchJobs is the JobReader over the Cloud Batch API. The service's account is
-// granted batch.jobs.get conditioned on the Fugaro job-name prefix, only where
-// Batch is provisioned (the plan's global constraint, BR5).
+// granted batch.jobs.get, only where Batch is provisioned (the plan's global constraint, BR5).
 type BatchJobs struct {
 	// Service is the Batch client. nil is a reader that refuses rather than
 	// answering "no such job": a service built without one must not read an

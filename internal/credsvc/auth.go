@@ -174,16 +174,16 @@ type IssuanceReader interface {
 	Get(ctx context.Context, slug, run string) (identitywire.Record, bool, error)
 }
 
-// localRefusal is Verify's refusal of a local record's call once both
-// identities are verified, so that refuseIdentity can write its one line.
-type localRefusal struct {
+// auditedRefusal is Verify's refusal of a call once both identities are
+// verified, so that refuseIdentity can write its one line.
+type auditedRefusal struct {
 	id     Identity
 	reason string
 }
 
-func (e *localRefusal) Error() string { return fmt.Sprintf("%s: %s", ErrUnverified, e.reason) }
+func (e *auditedRefusal) Error() string { return fmt.Sprintf("%s: %s", ErrUnverified, e.reason) }
 
-func (e *localRefusal) Unwrap() error { return ErrUnverified }
+func (e *auditedRefusal) Unwrap() error { return ErrUnverified }
 
 // Identity is a verified run: who is spending, on what, and until when.
 type Identity struct {
@@ -404,6 +404,9 @@ type AuthConfig struct {
 	//
 	// Empty leaves the class with no account: nothing is derived from any row.
 	GCPProject string
+	// BatchOn admits the Batch account (identitywire.BatchJobAccount) as the
+	// run-job class too. Off, a call from it is no job's of this installation.
+	BatchOn bool
 	// Audience is the audience every caller's Google ID token must carry —
 	// the service's own URL, which is what Cloud Run IAM checked it against.
 	// The two classes that are people — the person class and the launcher
@@ -431,7 +434,8 @@ type AuthConfig struct {
 	// Outcomes reads the write-once outcomes.
 	Outcomes OutcomeReader
 	// LocalRecords and Policy admit a local record's calls (D4520, D4539). A
-	// nil LocalRecords admits none, and a nil Policy reads as off.
+	// nil LocalRecords admits none, and a nil Policy reads as off. The same
+	// record ties a Batch run's calls to the Batch account.
 	LocalRecords IssuanceReader
 	Policy       PolicyReader
 	// VerifierAccounts are the identities that may ask the verify route
@@ -662,6 +666,9 @@ type Authenticator struct {
 	// of the profile-job class, and the class's whole reach is the run
 	// identity's claim set.
 	profileJobAccount string
+	// batchJobAccount is the one address every Batch run's VM runs as, or ""
+	// where Batch is off.
+	batchJobAccount string
 	// jobProject is the GCP project every job account of this installation
 	// lives in: the deployment's own spelling (AuthConfig.GCPProject), or ""
 	// where it names none. It is the project profileJobAccount is built at
@@ -760,13 +767,16 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	}
 	// The run's own job accounts: a workspace member's, and the profile-job
 	// class's one. No other class may share an address with either.
-	profileFolded := ""
+	profileFolded, batchFolded := "", ""
 	if profileJobProject != "" {
 		profileFolded, _ = foldEmail(ProfileJobAccount(profileJobProject))
+		if cfg.BatchOn {
+			batchFolded, _ = foldEmail(identitywire.BatchJobAccount(profileJobProject))
+		}
 	}
 	isRunJob := func(folded string) bool {
 		_, member := accounts[folded]
-		return member || (profileFolded != "" && folded == profileFolded)
+		return member || (profileFolded != "" && folded == profileFolded) || (batchFolded != "" && folded == batchFolded)
 	}
 	// The verifier list is the fourth set and the only one that is not a job
 	// set: its entries are bare addresses, matched by the same fold, and a
@@ -1005,6 +1015,13 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 			return nil, errors.New("credsvc: the job-shape job account is also one of the installation's job service accounts, so one caller would be two classes")
 		}
 	}
+	batchJobAccount := ""
+	if batchFolded != "" {
+		batchJobAccount = identitywire.BatchJobAccount(profileJobProject)
+		if _, dup := accounts[batchFolded]; dup {
+			return nil, errors.New("credsvc: the Batch job account is also one of the installation's job service accounts, so one caller would be two classes")
+		}
+	}
 	now := cfg.Now
 	if now == nil {
 		now = time.Now
@@ -1013,6 +1030,7 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		cfg:                     cfg,
 		memberAccounts:          accounts,
 		profileJobAccount:       profileJobAccount,
+		batchJobAccount:         batchJobAccount,
 		jobProject:              profileJobProject,
 		verifierAccounts:        verifiers,
 		personAccounts:          people,
@@ -1075,7 +1093,11 @@ func (a *Authenticator) Verify(ctx context.Context, req Request) (Identity, erro
 		return Identity{}, err
 	}
 	id.Job, id.JobAccount, id.JobClass = req.Job, account, class
+	batch := a.batchJobAccount != "" && account == a.batchJobAccount
 	if a.cfg.LocalRecords == nil {
+		if batch {
+			return Identity{}, fmt.Errorf("%w: a Batch run's record cannot be read", ErrUnavailable)
+		}
 		return id, nil
 	}
 	// Read for a job's call too: a local record's run token is on a person's
@@ -1083,6 +1105,11 @@ func (a *Authenticator) Verify(ctx context.Context, req Request) (Identity, erro
 	rec, found, err := a.cfg.LocalRecords.Get(ctx, id.Slug, id.Run)
 	if err != nil {
 		return Identity{}, fmt.Errorf("%w: the run's issuance record could not be read", ErrUnavailable)
+	}
+	// One account per platform: the Batch account serves only a run whose record
+	// names a Batch job, and the profile-job account only one whose record does not.
+	if class == ClassProfileJob && batch != (found && rec.NamesAJob()) {
+		return Identity{}, &auditedRefusal{id: id, reason: "the caller is not the account this run's platform runs as"}
 	}
 	if !found || rec.Placement != identitywire.PlacementLocal {
 		if person != "" {
@@ -1106,7 +1133,7 @@ func (a *Authenticator) Verify(ctx context.Context, req Request) (Identity, erro
 // admitLocal holds a call of a local record to its person, its expiry, the
 // repository's mode as published now and the routes of a local run.
 func (a *Authenticator) admitLocal(ctx context.Context, id Identity, person string, rec identitywire.Record, path string, now time.Time) error {
-	refuse := func(reason string) error { return &localRefusal{id: id, reason: reason} }
+	refuse := func(reason string) error { return &auditedRefusal{id: id, reason: reason} }
 	switch {
 	case person == "":
 		return refuse("the run is a local run, and its calls come through its person's relay and no job")
@@ -1185,11 +1212,16 @@ func (a *Authenticator) verifyJob(ctx context.Context, tok string, now time.Time
 	// The profile-job class is read next: its ONE account is served by the
 	// run's claim set and nothing the account holds (F25), so a call of the
 	// class is admitted here and then bound by that claim set.
-	if a.profileJobAccount != "" && folded == foldedAddress(a.profileJobAccount) {
+	// A Batch run's VM is the same class under its own account, which Verify and
+	// the claim hold to a record that names a Batch job.
+	for _, job := range []string{a.profileJobAccount, a.batchJobAccount} {
+		if job == "" || folded != foldedAddress(job) {
+			continue
+		}
 		if err := checkCallerToken(claims, now); err != nil {
 			return "", "", err
 		}
-		return a.profileJobAccount, ClassProfileJob, nil
+		return job, ClassProfileJob, nil
 	}
 	account, ok := a.memberAccounts[folded]
 	if !ok {

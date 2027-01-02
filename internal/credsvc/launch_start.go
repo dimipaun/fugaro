@@ -15,6 +15,7 @@ import (
 	"google.golang.org/api/googleapi"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/batch"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -26,8 +27,9 @@ import (
 
 // The start of a launch (SV2 of docs/job-launch-grant): the route claims the
 // run's launch mark, writes its record with a fresh ticket, starts the profile
-// job and answers. The job is started with the task ID's env and nothing a
-// caller chose: no args, and no env but what LaunchEnvFor builds.
+// job (or the Batch job that stands in for it, launch_batch.go) and answers. The
+// job is started with the task ID's env and nothing a caller chose: no args, and
+// no env but what LaunchEnvFor builds.
 
 const (
 	// launchDeadline bounds everything from the mark's write to its terminal
@@ -276,8 +278,21 @@ func (l *launchRun) refuse(ctx context.Context, w http.ResponseWriter, typ strin
 // run is the owned mark's half: the record, then the start, then the answer.
 func (l *launchRun) run(ctx context.Context, w http.ResponseWriter) {
 	s, ask := l.s, l.ask
-	who := ask.Caller.Account
+	who, req := ask.Caller.Account, ask.Request
+	spec := backend.LaunchSpec{
+		Repo: backend.RepoRef{Repo: ask.Spec.Repo, Slug: req.Slug}, Workflow: ask.Spec.Workflow, RunID: req.Run,
+		Job: ask.Job, Timeout: time.Duration(req.TimeoutSeconds) * time.Second, Docker: req.Docker,
+	}
+	var be *batch.Backend
+	if req.Backend != "" {
+		if be = l.openBatch(ctx, w); be == nil {
+			return
+		}
+	}
 	rec, ticket, ok, err := s.launchRecord(ctx, ask)
+	if be != nil {
+		rec.Job = identitywire.JobName(be.JobName(spec))
+	}
 	switch {
 	case err != nil:
 		s.log.Error("credsvc: a launch's record could not be built", "error", err)
@@ -320,7 +335,6 @@ func (l *launchRun) run(ctx context.Context, w http.ResponseWriter) {
 		return
 	}
 
-	req := ask.Request
 	// Read again now that the record is written: a cancel marks the pause before
 	// it withdraws the record, so one of the two always sees the other (D5188).
 	if resumes := ask.Spec.Resumes; resumes != "" {
@@ -340,19 +354,26 @@ func (l *launchRun) run(ctx context.Context, w http.ResponseWriter) {
 		}
 	}
 
-	spec := backend.LaunchSpec{
-		Repo: backend.RepoRef{Repo: ask.Spec.Repo, Slug: req.Slug}, Workflow: ask.Spec.Workflow, RunID: req.Run,
-		Job: ask.Job, Timeout: time.Duration(req.TimeoutSeconds) * time.Second,
-		Env: LaunchEnvFor(req, Launched{
-			Ticket: ticket, URL: s.cfg.BaseURL, KeysServed: true,
-			Review: ask.Spec.Mode == recipe.ModeReview || ask.Spec.ReviewClass,
-		}),
+	spec.Env = LaunchEnvFor(req, Launched{
+		Ticket: ticket, URL: s.cfg.BaseURL, KeysServed: true,
+		Review: ask.Spec.Mode == recipe.ModeReview || ask.Spec.ReviewClass,
+	})
+	start := s.cfg.Backend.Launch
+	if be != nil {
+		start = be.Launch
 	}
 	cctx, ccancel := context.WithTimeout(ctx, launchCallDeadline)
-	ref, err := s.cfg.Backend.Launch(cctx, spec)
+	ref, err := start(cctx, spec)
 	ccancel()
+	if be != nil && batchJobExists(err) {
+		l.dropLeftover(ctx, w, be, rec)
+		return
+	}
 	if err != nil {
 		l.launchFailed(ctx, w, err, ticket)
+		return
+	}
+	if be != nil && !l.registerBatch(ctx, w, be, rec, ref.ID) {
 		return
 	}
 	l.settle(ctx, launchStarted)

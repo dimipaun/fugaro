@@ -418,19 +418,29 @@ func (b *Backend) JobEnv(ctx context.Context, job, name string) (string, bool, e
 // must not see those as present-but-empty, or every one of them reads as
 // "removed" forever.
 func (b *Backend) JobFullEnv(ctx context.Context, job string) (map[string]string, bool, error) {
+	env, _, exists, err := b.JobEnvAndImage(ctx, job)
+	return env, exists, err
+}
+
+// JobEnvAndImage is JobFullEnv with the image the job is deployed on, from the
+// same one read: two reads could pair one deployment's image with another's env.
+func (b *Backend) JobEnvAndImage(ctx context.Context, job string) (env map[string]string, image string, exists bool, err error) {
 	if !nameRE.MatchString(job) {
-		return nil, false, fmt.Errorf("bad job name %q", job)
+		return nil, "", false, fmt.Errorf("bad job name %q", job)
 	}
 	j, err := retryRead(ctx, b.o.Endpoints.NoAuth, b.run.Projects.Locations.Jobs.Get(b.location()+"/jobs/"+job).Context(ctx))
 	if err != nil {
 		err = apiError("reading job "+job, err)
 		if errors.Is(err, backend.ErrNotFound) {
-			return nil, false, nil
+			return nil, "", false, nil
 		}
-		return nil, false, err
+		return nil, "", false, err
 	}
-	env := map[string]string{}
+	env = map[string]string{}
 	if j.Template != nil && j.Template.Template != nil {
+		if cs := j.Template.Template.Containers; len(cs) > 0 {
+			image = cs[0].Image
+		}
 		for _, c := range j.Template.Template.Containers {
 			for _, e := range c.Env {
 				if e.ValueSource != nil {
@@ -440,7 +450,7 @@ func (b *Backend) JobFullEnv(ctx context.Context, job string) (map[string]string
 			}
 		}
 	}
-	return env, true, nil
+	return env, image, true, nil
 }
 
 // JobSecretRefs reads job (a job name in the backend's region) and returns
