@@ -452,8 +452,7 @@ type CredentialsServiceSpec struct {
 	// It is `omitempty` and the key is DELETED rather than written false for
 	// the reason the identity three above are: an installation that never
 	// opted in keeps the block it had, byte for byte, and a service deployed
-	// without the input refuses an ask that names a job and a registration —
-	// the fail-closed direction (BR22's acceptance: an installation at the
+	// without the input starts no Batch run — the fail-closed direction (BR22's acceptance: an installation at the
 	// previous version converges with the input off).
 	BatchOn bool `json:"batch_on,omitempty"`
 	// BatchRole keeps the job reader's custom role on an installation that opted

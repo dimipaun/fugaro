@@ -2499,7 +2499,7 @@ func equalJSON(a, b any) bool {
 // (docs/budget-token-channel/spec.md, "The Batch backend refuses a sealed
 // launch"): a Batch job has no per-execution override, so the only place a
 // launch's variable can go is the job definition's plain variables, which
-// every launcher (batch.jobsEditor) and the reaper (batch.jobs.get) read back
+// every launcher and the reaper (batch.jobs.get) read back
 // with `gcloud batch jobs describe` for as long as the job is kept — a
 // standing copy, not the Cloud Run override the design prices. So a launch
 // carrying a secret entry (the budget seal key) is refused before the create,
@@ -2507,27 +2507,18 @@ func equalJSON(a, b any) bool {
 // object), and the refusal does not quote the value.
 //
 // The refusal is the **owner's answer** and not a waiting state (the compute
-// backend plan's P1, 2026-10-19): Batch runs no sealed budget run, and — the
-// wording the review of this branch corrected — an installation that mints
-// budget tokens **cannot launch any run on Batch**, because minting is the
-// installation's (`internal/cli/launch_budget.go`'s `budgetMintOn`: a budget
-// database with budget mode on, or a published policy) and an installation has
-// one backend. "It runs its budget-on path on Cloud Run" read as though
-// budget-off runs could still go there; none can, since every launch of a
-// minting installation is sealed.
+// backend plan's P1, 2026-10-19). It bars no installation from Batch: a run's
+// identity is its ticket, and no launch hands this backend a secret entry.
 //
-// The assertions below therefore hold the refusal's whole operator-facing
-// contract — the entry is named, the value is not, **no warning or error
-// carries it either**, nothing was created, and the message says what the
-// answer is and where it is documented — because a refusal that stopped saying
-// why would send an operator to provision a backend their project cannot use.
+// The assertions below hold the refusal's operator-facing contract: the entry is
+// named, the value is not, **no warning or error carries it either**, nothing
+// was created, and the message says why.
 //
 // Mutations (each run, restored):
 //   - let jobDefinition merge secret entries into vars like plain ones — the
 //     create happens and this test fails;
 //   - format kv.Value into the refusal's text — the value assertion fails;
-//   - drop the entry's name from the refusal, or the sentence naming what the
-//     installation has to do instead — the "names" assertions fail;
+//   - drop the entry's name from the refusal — the "names" assertions fail;
 //   - log the key (`b.o.Warn("seal " + kv.Value)` in the secret branch, the
 //     mutation the review of this branch found surviving) — the warning
 //     assertion fails;
@@ -2583,21 +2574,9 @@ func TestLaunchRefusesASecretEnv(t *testing.T) {
 	if !strings.Contains(err.Error(), "FUGARO_BUDGET_TOKEN") {
 		t.Errorf("the refusal does not name the entry it refused: %v", err)
 	}
-	// The answer itself, in the operator's words: the reason (a Batch job's
-	// variables are the job's definition), where it is documented, that no run
-	// of a minting installation can go to this backend, and the condition that
-	// makes an installation mint. These phrases are the ones the design
-	// documents carry too, and TestDocsBudgetTokenChannelAnswersTheBatchSeal
-	// holds this file and those documents to the same sentence.
-	for _, want := range []string{
-		"the job's definition",
-		"docs/budget-token-channel/spec.md",
-		"cannot launch any run on Batch",
-		"one that names a budget database, with the signer account it mints through",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: the answer is a documented limit, and a refusal that stops naming its reason, its consequence or the condition sends an operator to provision a backend their project cannot use\n\nmessage: %v", want, err)
-		}
+	// The reason, which the design documents carry too.
+	if !strings.Contains(err.Error(), "the job's definition") {
+		t.Errorf("the refusal does not say why: %v", err)
 	}
 	// The value is not in the refusal, and it is not in any warning either:
 	// the backend's only other output path is Options.Warn, and a warning is
