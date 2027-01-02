@@ -111,6 +111,7 @@ func TestOrchestratorProxyRefusesEverythingElse(t *testing.T) {
 		{"a file", http.MethodGet, proxyRESTPath("/src/main/fugaro.yaml"), gitproxy.ReasonCallNotAllowed},
 		{"the branch list", http.MethodGet, proxyRESTPath("/refs/branches"), gitproxy.ReasonCallNotAllowed},
 		{"a comment list", http.MethodGet, proxyRESTPath("/pullrequests/3/comments"), gitproxy.ReasonCallNotAllowed},
+		{"the default reviewers", http.MethodGet, proxyRESTPath("/effective-default-reviewers"), gitproxy.ReasonCallNotAllowed},
 		{"a write", http.MethodPut, proxyRESTPath("/pullrequests/3"), gitproxy.ReasonCallNotAllowed},
 		{"a fetch", http.MethodGet, proxyGitPath("info/refs") + "?service=git-upload-pack", gitproxy.ReasonCallNotAllowed},
 		{"another repository", http.MethodGet, "2.0/repositories/" + personOtherRepo + "/pullrequests/3", gitproxy.ReasonNotAdmitted},

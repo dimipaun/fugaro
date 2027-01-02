@@ -376,7 +376,14 @@ func TestGitAccountsBounds(t *testing.T) {
 	})
 
 	t.Run("the 61st in an hour", func(t *testing.T) {
-		s, f := accountsSvc(t, nil)
+		records := trustWorld(scopeGrant(t, "user:"+testPersonAccount, accesslib.RoleOperator, "project"))
+		s, f := accountsSvc(t, records)
+		// The refused spend none of the limit, so they cannot shut an admin out.
+		for range accountListsPerHour + 1 {
+			resp, body := s.accountsAsk(t, trustBitbucketRepo)
+			proxyRefused(t, resp, body, StatusUnverified, ErrorUnverifiedJobIdentity, accountsAdminOnly)
+		}
+		records.grants = []accesslib.Grant{scopeGrant(t, "user:"+testPersonAccount, accesslib.RoleAdmin, "project")}
 		for range accountListsPerHour {
 			resp, body := s.accountsAsk(t, trustBitbucketRepo)
 			checkAnswer(t, resp, body)
@@ -387,7 +394,7 @@ func TestGitAccountsBounds(t *testing.T) {
 		if len(f.asked) != before {
 			t.Error("a limited listing still asked the host")
 		}
-		if n := len(s.auditLines(t)); n != accountListsPerHour+1 {
+		if n := len(s.auditLines(t)); n != 2*(accountListsPerHour+1) {
 			t.Errorf("%d audit lines", n)
 		}
 	})
