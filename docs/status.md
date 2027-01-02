@@ -117,7 +117,7 @@ As of 2027-01-01 (US Eastern), after release 0.54.0: read from `main` at `47bff5
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| compute-backend | not counted | PR #7872 (leftovers #7856) open; then owner Checks 57b and 124a; 124b to 124d need a working Batch launch, which #7807 added on 2027-01-01 (docs/design/cloud-batch-launch.md; live proof is Check 831, leftovers #7856) |
+| compute-backend | not counted | PR #7872 (leftovers #7880) open; then owner Checks 57b and 124a; 124b to 124d need a working Batch launch, which #7807 added on 2027-01-01 (docs/design/cloud-batch-launch.md; live proof is Check 831, leftovers #7856) |
 | mobile-identity-pairing | about 58/59 | S5 (Google, Microsoft and Apple sign-in) waits on owner-run Check 733; owner-run Checks 731 to 736; pairing opens in the release that ships the app |
 
 ## Work in progress (WIP)
