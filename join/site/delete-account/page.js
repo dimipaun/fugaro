@@ -78,6 +78,12 @@ export function start(document, { apiKey, listUrl, fetch }) {
 
   const ask = (method, fields) => send(`${ACCOUNTS}:${method}?key=${encodeURIComponent(apiKey)}`, { method: 'POST', body: JSON.stringify(fields) })
 
+  /** Say `text`, and bring it into view: it stands under the form, off the bottom of most screens. */
+  function say(text) {
+    at('notice').textContent = text
+    if (text) at('notice').scrollIntoView({ block: 'nearest' })
+  }
+
   function show(id) {
     at('sign-in').hidden = id !== 'sign-in'
     at('question').hidden = id !== 'question'
@@ -98,7 +104,7 @@ export function start(document, { apiKey, listUrl, fetch }) {
     try {
       const notice = await step()
       // With nothing to say, what leaving the page put there stays.
-      if (notice !== null || mine === visit) at('notice').textContent = notice ?? ''
+      if (notice !== null || mine === visit) say(notice ?? '')
     } finally {
       busy = false
     }
@@ -244,7 +250,7 @@ export function start(document, { apiKey, listUrl, fetch }) {
   view.addEventListener('pageshow', (event) => {
     if (!event.persisted) return
     const kept = takeKept()
-    if (kept || ended) at('notice').textContent = NOTICES.ENDED
+    if (kept || ended) say(NOTICES.ENDED)
   })
 
   const kept = takeKept()
@@ -260,5 +266,5 @@ export function start(document, { apiKey, listUrl, fetch }) {
     })
   }
   show('sign-in')
-  if (isAnswer || kept) at('notice').textContent = NOTICES.ENDED
+  if (isAnswer || kept) say(NOTICES.ENDED)
 }

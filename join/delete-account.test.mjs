@@ -23,7 +23,7 @@ function open(answers = {}, { address = PAGE, store = new Map() } = {}) {
   const parts = {}
   const at = (id) => {
     assert.ok(HTML.includes(`id="${id}"`), `the page has no #${id}`)
-    parts[id] ??= { value: '', textContent: '', hidden: HTML.includes(`id="${id}" method="post" hidden`), focus() { parts.focused = id }, addEventListener: (event, act) => { parts[id][event] = act } }
+    parts[id] ??= { value: '', textContent: '', hidden: HTML.includes(`id="${id}" method="post" hidden`), focus() { parts.focused = id }, scrollIntoView() { parts.inView = [id, parts[id].textContent, parts['sign-in']?.hidden] }, addEventListener: (event, act) => { parts[id][event] = act } }
     return parts[id]
   }
   const calls = []
@@ -106,6 +106,13 @@ test('signing in deletes nothing: the question comes first, and Cancel forgets t
   assert.equal(page.parts['sign-in'].hidden, false)
   await page.parts.delete.click()
   assert.deepEqual(page.names(), ['signInWithPassword'])
+})
+
+test('what the page says is brought into view, once the form above it is back', async () => {
+  const nobody = await throughGoogle({ signInWithIdp: refused('USER_NOT_FOUND') })
+  assert.deepEqual(nobody.parts.inView, ['notice', NOTICES.NO_ACCOUNT, false])
+  const stale = open({}, { address: BACK })
+  assert.deepEqual(stale.parts.inView, ['notice', NOTICES.ENDED, false])
 })
 
 test('leaving the page forgets the session and the form, for whoever presses Back', async () => {
