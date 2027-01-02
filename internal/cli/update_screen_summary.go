@@ -128,6 +128,9 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 	}
 	todo = append(todo, r.owed...)
 	for _, t := range todo {
+		if t == policyMovedTodo && r.policyLanded {
+			continue
+		}
 		if t != "" && !slices.Contains(b.Todo, t) {
 			b.Todo = append(b.Todo, t)
 		}

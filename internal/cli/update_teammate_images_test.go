@@ -14,8 +14,10 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -256,5 +258,42 @@ func TestBatchStageKeepsTheRunOnOneConfig(t *testing.T) {
 	r.publishSharedConfig(context.Background(), later)
 	if e.lc.MaxParallel != 40 {
 		t.Errorf("a later merge did not reach the engine: max_parallel %d, the merge holds %d", e.lc.MaxParallel, later.MaxParallel)
+	}
+}
+
+// A policy write that lost a race leaves the To do list once the late default
+// catalog entry publishes the policy in the same update (#7887).
+func TestALatePolicyPublishSettlesTheLostRace(t *testing.T) {
+	w := &imagesWorld{ownImageRig(t)}
+	convergeOn(t, w.convergeRig, []string{"policy-vs-jobs"})
+	w.cfg = installationConfigPath()
+	node := maps.Clone(w.db.Value(projectpolicy.PathShared()).(map[string]any))
+	delete(node, "image_catalog")
+	w.db.Set(projectpolicy.PathShared(), node)
+	rewriteRigConfig(t, w.imagesRig, func(lc *localcfg.Config) { lc.ImageCatalog = nil })
+	w.shareDocument(t)
+	w.record(t, nodeEtagOf(t, w.convergeRig))
+	node = maps.Clone(node)
+	node["max_parallel"] = 7
+	w.db.Set(projectpolicy.PathShared(), node)
+	lc := w.localConfig(t)
+	var said strings.Builder
+	cmd := &cobra.Command{}
+	cmd.SetContext(t.Context())
+	r := &initRun{cmd: cmd, o: &initOptions{}, w: &said, lc: lc, rep: report.New(report.Options{Out: io.Discard, Getenv: func(string) string { return "" }, NoColor: true})}
+	e := &initEngine{r: r, lc: lc, path: w.cfg}
+	e.policy = newPolicyMigrateStage(e)
+	res := &initflow.Result{Stages: []initflow.StageResult{{Name: initflow.Policy, State: initflow.Done, Warned: true, Todo: []string{policyMovedTodo}}}}
+	if b := e.summaryBlock(res, report.Outcome{}); !slices.Contains(b.Todo, policyMovedTodo) {
+		t.Fatalf("the lost race is not in the To do list: %q", b.Todo)
+	}
+	if err := e.defaultCatalogEntryAfterMove(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if p := convergeNode(t, w.convergeRig); !slices.Equal(catalogNames(p), []string{defaultCatalogEntryName}) {
+		t.Fatalf("the late publish wrote %v:\n%s", catalogNames(p), &said)
+	}
+	if b := e.summaryBlock(res, report.Outcome{}); slices.Contains(b.Todo, policyMovedTodo) {
+		t.Errorf("the To do list still asks for the policy this update wrote: %q", b.Todo)
 	}
 }

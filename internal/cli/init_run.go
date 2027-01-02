@@ -111,6 +111,8 @@ type initRun struct {
 	keptDepth int
 	owed      []string
 	divMu     sync.Mutex
+	// policyLanded: a later step published the policy an earlier one left owed.
+	policyLanded bool
 	// in is the run's own input, which the value entry reads through
 	// (valueentry.go's readValue, which asks the command for the same reader)
 	// and which a value question left over from an earlier shape of this file

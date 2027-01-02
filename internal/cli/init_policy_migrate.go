@@ -3651,7 +3651,11 @@ func (e *initEngine) defaultCatalogEntryAfterMove(ctx context.Context, _ []repoV
 	if err != nil {
 		return fmt.Errorf("entry not published: %w", err)
 	}
-	return entryNotPublished(out)
+	if err := entryNotPublished(out); err != nil {
+		return err
+	}
+	e.r.policyLanded = true
+	return nil
 }
 
 // entryNotPublished is the error for a publish that returned no error and wrote
