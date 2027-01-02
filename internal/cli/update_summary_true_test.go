@@ -81,7 +81,7 @@ func TestVersionChangeSummaryIsExact(t *testing.T) {
 	want := map[string]string{
 		initflow.GroupInfrastructure: "1 cloud resource updated, data locations recorded",
 		initflow.GroupImages:         "base " + convergePrev + " → " + convergeRelease + ", 1 catalog image build started, 1 catalog image rebuilt",
-		initflow.GroupCredentials: fmt.Sprintf("policy migrated to version %d, credentials service updated, generated the review-signing key for account default, required CLI %s → %s, wrote the minimal layer file, Deploying the mobile service",
+		initflow.GroupCredentials: fmt.Sprintf("policy migrated to version %d, credentials service updated, generated the review-signing key for account default, required CLI %s → %s, wrote the minimal layer file, Deploying the mobile service, raised the orchestrator state",
 			projectpolicy.Version, convergePrev, convergeRelease),
 		initflow.GroupRepositories: "updated acme/app's settings",
 		initflow.GroupMachine:      "plugin " + convergeRelease,

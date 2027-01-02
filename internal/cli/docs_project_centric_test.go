@@ -1459,7 +1459,7 @@ func TestChecklistHasCheck50(t *testing.T) {
 	}
 	mustContain("row", row,
 		`See "Check 50" below`,
-		"**RUN 2026-12-29: FAIL, not passed.**",
+		"**RUN 2027-01-01: FAIL, not passed.**",
 		"never `belong`",
 		"sandbox repository only",
 		"cache reads",

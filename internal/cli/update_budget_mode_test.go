@@ -186,7 +186,7 @@ func TestAnOwnerChosenObserveIsNeverRaised(t *testing.T) {
 	if got := db.Value(budget.PathModeSet); got != budget.ChosenByOwner {
 		t.Errorf("%s = %v, want %q: the update does not write beside a mode its owner chose", budget.PathModeSet, got, budget.ChosenByOwner)
 	}
-	if said := out + errOut; strings.Contains(said, "raised") {
+	if said := out + errOut; strings.Contains(said, "budget mode") {
 		t.Errorf("the run claims to have raised a mode its owner chose:\n%s", said)
 	}
 }

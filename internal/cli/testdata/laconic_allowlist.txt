@@ -1023,7 +1023,6 @@
 "workspace %s's roster records the mechanism %q, which this build does not know: a workspace holds its members by a folder or by its own IAM account (D2803), and nothing acts on a mechanism it cannot name"
 "no project config was selected, so there is no workspace here: a workspace command acts on the config of the project the workspace is named after (D2821)"
 "nothing was swept: member project %s's installation publishes no intake service, and a person's own secrets are deleted through the intake their own installation runs (DS2.3, F13)"
-"a key of the local config's `batch` block naming the Secret Manager secrets a batch job mounts: the `secrets` family writes secret expiry and rotation and no key of this block, so a batch installation states it as the backend is provisioned"
 "a key of the local config's `batch` block stating whether the installation has opted in to Batch: an operator writes it by selecting the backend and by opting out (R2, R16), and no settings command writes it"
 "a repository's own rigor level, which no command writes any more: the project states it, and `fugaro rigor set <mode> --repo <owner/name>` writes the `defaults.rigor.repos` entry it resolves to"
 "a repository's own rigor areas, which no command writes any more: the project states them, and `fugaro rigor set <mode> --area <glob> --name <name> --repo <owner/name>` writes the member area of its own"
