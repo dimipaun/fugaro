@@ -157,7 +157,7 @@ var metaGit = []struct {
 		key: "followup.trusted",
 		m: Meta{
 			Label:       "Trusted comment authors",
-			Description: "The account IDs whose pull request comments a follow-up run acts on.",
+			Description: "The extra account IDs whose comments a follow-up acts on, besides GitHub writers, Bitbucket default reviewers, and linked operators and admins.",
 			Group:       GroupFollowups,
 			// A string list, for git.pr.labels' reason.
 			Type: TypeString,

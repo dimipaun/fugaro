@@ -414,7 +414,7 @@ var yamlMeta = map[string]Row{
 	"workflows.*.known_failures.workflow":         {Default: unset("none: off")},
 	"workflows.*.known_failures.max":              {Default: unset("10, when known_failures is set")},
 
-	"followup.trusted":      {Default: unset("nobody")},
+	"followup.trusted":      {Default: unset("nobody extra")},
 	"followup.allow_public": {Default: unset("false")},
 
 	// A repository's A/B opt-out (D556, F18), which B9 (D3237) lifted in

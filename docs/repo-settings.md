@@ -557,7 +557,7 @@ fugaro config env rm REGISTRY_USERNAME --template maven-library
 | `workflows.*.needs` | repo | it is a repository's own reference to an entry of the project's image catalog, and the entries themselves are the project's (D1155); the owner kept it settable in a repository |
 | `workflows.*.ab.reviewer_arm` | repo | it asks for a second review of this repository's own runs, and the challengers that review is admitted against are the project's (the top-level ab: block, D556), so the repository's own, PR-reviewed file is where the ask is stated; the owner kept it settable in a repository |
 | `ab.rate` | none | the repository's opt-out of sampling is the repo settings' `ab.repos.<owner/name>`, in the `ab:` block of the layer file's own, whose rate and every other leaf are the project's (D556) |
-| `followup.trusted` | repo | it decides whose comments steer a run with the repository's credentials; the owner's project block is the default and a repository's own list replaces it whole (an explicit `[]` trusts nobody); the owner kept it settable in a repository |
+| `followup.trusted` | repo | it decides whose comments, besides [those who count already](git-providers.md#finding-an-account-id-for-followuptrusted), steer a run with the repository's credentials; the owner's project block is the default and a repository's own list replaces it whole (an explicit `[]` means nobody extra); the owner kept it settable in a repository |
 | `followup.allow_public` | repo | it decides whose comments steer a run with the repository's credentials; the owner's project block is the default and the repository's own value replaces it; the owner kept it settable in a repository |
 | `rigor.default` | project |  |
 | `rigor.areas` | project |  |
