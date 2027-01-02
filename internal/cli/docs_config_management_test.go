@@ -536,7 +536,7 @@ const (
 // #7856 retires `batch.image`, `batch.service_account` and `batch.secrets`:
 // three rows, none of them named.
 const (
-	cfmRegistryRows   = 622
+	cfmRegistryRows   = 624
 	cfmAllowlistNamed = 140
 )
 

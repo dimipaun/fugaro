@@ -96,7 +96,9 @@ type reposRemoval struct {
 	// file's to take away — and imageOwn whether the file names the map itself.
 	imageNow  map[string]string
 	imageNext map[string]string
-	imageOwn  bool
+	// node is the published policy, which says whether a removal is to be recorded.
+	node     *projectpolicy.Policy
+	imageOwn bool
 	// imageKey is the key the served map is READ by, which is the one a sentence
 	// names: the canonical provider/owner/name a provider-keyed map is keyed by,
 	// the bare owner/name the legacy map is. The key the write takes out is
@@ -460,7 +462,7 @@ func reposRemovalImage(ctx context.Context, plan *reposRemoval, p *projectpolicy
 			}
 		}
 		delete(m, plan.canonical)
-		plan.imageNext = m
+		plan.imageNext, plan.node = m, p
 		plan.imageWhy = "removes repo_images[" + plan.canonical + "], which this machine's project config names"
 	}
 }
@@ -636,6 +638,7 @@ func reposRemovalWriteLocal(out io.Writer, plan reposRemoval) error {
 		// a file left holding both would carry a map nothing reads (R14's file
 		// half, done here because this write already has the file open).
 		next.ImageMap = nil
+		recordImageRemovals(&next, plan.node, nil, []string{plan.canonical})
 		// The bytes the first write left, re-read rather than re-marshalled:
 		// userSave's old is the file the write replaces, and a marshal of the
 		// parsed value is not the same bytes as the document it was parsed from.

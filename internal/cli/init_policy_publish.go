@@ -3022,6 +3022,14 @@ func clearReconciledRemovals(src []byte, lc *localcfg.Config, published *project
 			crafts[name] = true
 		}
 	}
+	// An entry this file states again is no longer removed.
+	images, repoImages := map[string]bool{}, map[string]bool{}
+	for _, name := range r.Images {
+		images[name] = catalogHolds(published.ImageCatalog)(name) && !catalogHolds(lc.ImageCatalog)(name)
+	}
+	for _, key := range r.RepoImages {
+		repoImages[key] = mapHolds(published.RepoImages)(key) && !mapHolds(lc.RepoImages)(key)
+	}
 	remaining := localcfg.NodeRemovals{}
 	var cleared []string
 	for _, l := range []struct {
@@ -3033,6 +3041,8 @@ func clearReconciledRemovals(src []byte, lc *localcfg.Config, published *project
 		{"craft_credentials", "craft_credentials", r.CraftCredentials, creds, &remaining.CraftCredentials},
 		{"pools", "pools", r.Pools, pools, &remaining.Pools},
 		{"crafts", "crafts", r.Crafts, crafts, &remaining.Crafts},
+		{"images", "images", r.Images, images, &remaining.Images},
+		{"repo_images", "repo_images", r.RepoImages, repoImages, &remaining.RepoImages},
 	} {
 		for _, name := range l.names {
 			if l.held[name] {
@@ -3063,6 +3073,8 @@ func clearReconciledRemovals(src []byte, lc *localcfg.Config, published *project
 		{"craft_credentials", r.CraftCredentials, creds},
 		{"pools", r.Pools, pools},
 		{"crafts", r.Crafts, crafts},
+		{"images", r.Images, images},
+		{"repo_images", r.RepoImages, repoImages},
 	} {
 		for _, name := range l.names {
 			if l.held[name] {
@@ -3088,7 +3100,7 @@ func rewriteNodeRemovals(src []byte, r localcfg.NodeRemovals) ([]byte, error) {
 	for _, l := range []struct {
 		key   string
 		names []string
-	}{{"craft_credentials", r.CraftCredentials}, {"pools", r.Pools}, {"crafts", r.Crafts}} {
+	}{{"craft_credentials", r.CraftCredentials}, {"pools", r.Pools}, {"crafts", r.Crafts}, {"images", r.Images}, {"repo_images", r.RepoImages}} {
 		if err == nil && len(l.names) > 0 {
 			out, err = yamledit.SetSequence(out, []string{"node_removals", l.key}, l.names)
 		}

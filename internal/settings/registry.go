@@ -1751,6 +1751,8 @@ var localRows = []Row{
 	locLocal("node_removals.pools", "none: silence in this file keeps the node's pools, so a pool is removed by naming it here (D2607, F22)", "accounts", docConfigOwnership),
 	locLocal("node_removals.crafts", "none: silence in this file keeps the node's crafts, so a craft is removed by naming it here (D2607, F22)", "accounts", docConfigOwnership),
 	locLocal("node_removals.craft_credentials", "none: silence in this file keeps the node's credentials, so a credential is removed by naming it here (D2607, F22); the name stays recorded until the node no longer holds it", "accounts", docConfigOwnership),
+	locLocal("node_removals.images", "none: the image catalog entries image rm took out, recorded until the node no longer holds them", "project", docConfigOwnership),
+	locLocal("node_removals.repo_images", "none: the repo_images keys image map rm or project repos rm took out, recorded until the node no longer holds them", "project", docConfigOwnership),
 
 	// The orchestrator daemon's own guardrails (D1239, D1234) are the owner's
 	// policy like the catalog above, and one row per member for the catalog's

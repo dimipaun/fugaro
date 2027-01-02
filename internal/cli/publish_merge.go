@@ -14,7 +14,8 @@ import (
 // mergeEntries is what a publish writes for a map several machines share
 // (#6764): this file's entries over the node's. base and now are the project
 // config the file was written from and the published one. A node entry the file
-// lacks stays unless base holds it unchanged: then this machine removed it. With
+// lacks stays unless base holds it unchanged: then this machine removed it (a
+// command's removal is node_removals', which mergeImageKeys takes out first). With
 // listed it stays only if now holds it too. A file behind the node lets the node
 // win the entries it did not change (all of them with nodeWins). kept counts the
 // node's entries the file lacks and keeps.
@@ -50,9 +51,46 @@ func mergeEntries[V any](own, node, base, now map[string]V, behind, nodeWins, li
 // publishedKeys are the project config's maps a publish merges.
 type publishedKeys = localcfg.ImageKeys
 
-// carriedCatalogKey holds the published catalog a command carried into a file
-// that stated none: what it then took out was removed by the person.
-type carriedCatalogKey struct{}
+// recordImageRemovals has next, about to be saved, name the catalog entries and
+// repo_images keys a command took out, until the node no longer holds them: the
+// project config may never have listed them, or be published first. A name next
+// states again is no longer removed.
+func recordImageRemovals(next *localcfg.Config, node *projectpolicy.Policy, images, repos []string) {
+	r := removedNames(next)
+	if node == nil {
+		node = &projectpolicy.Policy{}
+	}
+	settle := func(had, gone []string, published, stated func(string) bool) []string {
+		var out []string
+		for _, name := range had {
+			if !stated(name) {
+				out = append(out, name)
+			}
+		}
+		for _, name := range gone {
+			if published(name) && !stated(name) && !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+		return out
+	}
+	r.Images = settle(r.Images, images, catalogHolds(node.ImageCatalog), catalogHolds(next.ImageCatalog))
+	r.RepoImages = settle(r.RepoImages, repos, mapHolds(node.RepoImages), mapHolds(next.RepoImages))
+	next.NodeRemovals = nil
+	if !r.IsZero() {
+		next.NodeRemovals = &r
+	}
+}
+
+func catalogHolds(c *config.Catalog) func(string) bool {
+	return func(name string) bool {
+		return c != nil && slices.ContainsFunc(c.Entries, func(e config.Entry) bool { return e.Name == name })
+	}
+}
+
+func mapHolds(m map[string]string) func(string) bool {
+	return func(key string) bool { _, ok := m[key]; return ok }
+}
 
 // holdImagesBase reads the run's imagesBase, once.
 func (e *initEngine) holdImagesBase(ctx context.Context) *localcfg.ImageKeys {
@@ -60,9 +98,6 @@ func (e *initEngine) holdImagesBase(ctx context.Context) *localcfg.ImageKeys {
 		e.imagesBaseRead = true
 		var base, now publishedKeys
 		if _, ok := projectDocuments(ctx, e.path, &base, &now); ok {
-			if cat, ok := ctx.Value(carriedCatalogKey{}).(*config.Catalog); ok && base.ImageCatalog == nil {
-				base.ImageCatalog = cat
-			}
 			e.imagesBase = &base
 		}
 	}
@@ -92,6 +127,7 @@ func mergePublishedImages(ctx context.Context, path string, lc *localcfg.Config,
 // the config does not state stays the node's whole.
 func mergeImageKeys(lc *localcfg.Config, node *projectpolicy.Policy, base, now publishedKeys, behind, nodeWins bool) (*localcfg.Config, []string) {
 	out := *lc
+	removed := removedNames(lc)
 	var lines []string
 	kept := func(member string, n int) {
 		if n > 0 {
@@ -99,7 +135,9 @@ func mergeImageKeys(lc *localcfg.Config, node *projectpolicy.Policy, base, now p
 		}
 	}
 	if lc.RepoImages != nil {
-		m, n := mergeEntries(lc.RepoImages, node.RepoImages, base.RepoImages, now.RepoImages, behind, nodeWins, false)
+		theirs := maps.Clone(node.RepoImages)
+		maps.DeleteFunc(theirs, func(key, _ string) bool { return slices.Contains(removed.RepoImages, key) })
+		m, n := mergeEntries(lc.RepoImages, theirs, base.RepoImages, now.RepoImages, behind, nodeWins, false)
 		out.RepoImages = m
 		kept("repo_images", n)
 	}
@@ -112,6 +150,7 @@ func mergeImageKeys(lc *localcfg.Config, node *projectpolicy.Policy, base, now p
 	// explicit publish writes the file's as it is.
 	if lc.ImageCatalog != nil && (node.ImageCatalog != nil || nodeWins) {
 		theirs := nodeCatalog(node)
+		theirs.Entries = slices.DeleteFunc(theirs.Entries, func(e config.Entry) bool { return slices.Contains(removed.Images, e.Name) })
 		byName := func(c *config.Catalog) map[string]config.Entry {
 			m := map[string]config.Entry{}
 			if c != nil {
