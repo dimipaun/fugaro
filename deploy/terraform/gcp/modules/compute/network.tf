@@ -69,7 +69,7 @@ resource "google_compute_firewall" "run_deny_ingress" {
   source_ranges           = ["0.0.0.0/0"]
   target_service_accounts = [local.batch_job_email, local.preload_email]
 
-  depends_on = [google_project_service.this]
+  depends_on = [google_project_service.this, google_service_account.batch_job, google_service_account.preload]
 }
 
 resource "google_compute_router" "this" {

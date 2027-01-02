@@ -281,23 +281,6 @@ func hash8(s string) string {
 	return h[:8]
 }
 
-// The launcher's Condition and the reaper's sweep are both defined over the
-// job prefix, and the module takes it as an input rather than writing it out:
-// a prefix that drifted between the two would leave the launcher unable to
-// create a job the reaper is looking for.
-func TestJobPrefixIsTheModulesInput(t *testing.T) {
-	b, err := fs.ReadFile(terraform.FS, "gcp/modules/compute/iam.tf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), "jobs/${var.names.job_prefix}") {
-		t.Error("the launcher's Condition no longer takes the job prefix from names.job_prefix")
-	}
-	if JobPrefix != "fugaro-" {
-		t.Errorf("JobPrefix = %q: the job names are fugaro-<slug>-<workflow>-<hash> (internal/backend/batch/names.go)", JobPrefix)
-	}
-}
-
 // The link's two grants name the credentials service's account through
 // local.credentials_account, because the compute root never sees the
 // installation module that creates it: the account is not this module's, so the

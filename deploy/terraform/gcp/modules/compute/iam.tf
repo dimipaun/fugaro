@@ -6,9 +6,9 @@
 #     (agentReporter, logWriter), a reader grant on the two repositories a run's
 #     image can come from, and run.invoker on the credentials service. A run
 #     reads no secret and no bucket as it.
-#   - the LAUNCHERS: read, list and delete Fugaro-named Batch jobs, for watch
+#   - the LAUNCHERS: read, list and delete Batch jobs, for watch
 #     and cancel. They create no job and act as no run account.
-#   - the CREDENTIALS SERVICE: creates and deletes Fugaro-named Batch jobs, acts
+#   - the CREDENTIALS SERVICE: creates and deletes Batch jobs, acts
 #     as the batch job account, and holds the link's two reads (D3102 as
 #     amended): batch.jobs.get, and compute.instances.get as the cross-check on
 #     the token's claims.
@@ -82,7 +82,6 @@ locals {
   # answers for a binding whose member does not exist is not asserted here.
   cloud_build_agent     = "serviceAccount:service-${var.project_number}@gcp-sa-cloudbuild.iam.gserviceaccount.com"
   cloud_scheduler_agent = "serviceAccount:service-${var.project_number}@gcp-sa-cloudscheduler.iam.gserviceaccount.com"
-  job_name_prefix       = "projects/${var.project}/locations/${var.region}/jobs/${var.names.job_prefix}"
   # The credentials service's own account, which the installation module
   # creates in this project and this module never does: it is a literal
   # because the account is not this root's, and the id is a constant of the
@@ -184,8 +183,9 @@ resource "google_cloud_run_v2_service_iam_member" "batch_job_invoker" {
 # What watch and cancel need, and no create: a launch goes through the
 # credentials service. batch.jobs.cancel is not a permission Google defines, and
 # which one the jobs.cancel call checks is not documented: delete is the nearest.
-# UNVERIFIED until Check 831, as is what the condition does to list, whose
-# resource is the location and not a job.
+# UNVERIFIED until Check 831. No condition narrows this role, or the service's two
+# below, to Fugaro's job names: Batch is not among the services whose resource
+# names IAM can read, and a condition on a name it cannot read never grants.
 resource "google_project_iam_custom_role" "launcher_jobs" {
   project     = var.project
   role_id     = var.names.launcher_jobs_role_id
@@ -202,21 +202,13 @@ resource "google_project_iam_member" "launcher_jobs" {
   role    = "projects/${var.project}/roles/${var.names.launcher_jobs_role_id}"
   member  = each.value
 
-  condition {
-    title       = "fugaro-jobs-only"
-    description = "Batch jobs whose name starts with the Fugaro job prefix, in this region."
-    expression  = "resource.name.startsWith(\"${local.job_name_prefix}\")"
-  }
-
   depends_on = [google_project_iam_custom_role.launcher_jobs]
 }
 
 # --- the credentials service's launch ---------------------------------------
 
 # Create starts a run; delete ends a job whose ID could not be recorded. The
-# read is the link's role below. Google's documentation does not list Batch
-# among the services whose resource names a condition can read, so whether this
-# one admits the create is UNVERIFIED until Check 831.
+# read is the link's role below.
 resource "google_project_iam_custom_role" "service_jobs" {
   project     = var.project
   role_id     = var.names.service_jobs_role_id
@@ -232,12 +224,6 @@ resource "google_project_iam_member" "service_jobs" {
   project = var.project
   role    = "projects/${var.project}/roles/${var.names.service_jobs_role_id}"
   member  = local.credentials_account
-
-  condition {
-    title       = "fugaro-jobs-only"
-    description = "Batch jobs whose name starts with the Fugaro job prefix, in this region."
-    expression  = "resource.name.startsWith(\"${local.job_name_prefix}\")"
-  }
 
   depends_on = [google_project_iam_custom_role.service_jobs]
 }
@@ -295,11 +281,8 @@ resource "google_project_iam_custom_role" "link_instance" {
   permissions = ["compute.instances.get"]
 }
 
-# The job's read is conditioned on the Fugaro job-name prefix, the same
-# condition the launchers' role carries above: the link never
-# needs to read a job this backend did not launch, and a condition that
-# admitted every job of the project would hand the credentials service the
-# names, states and creation times of every Batch job its owner runs.
+# The job's read reaches every Batch job of the project, as the two roles above
+# do and for the same reason.
 resource "google_project_iam_member" "link_job" {
   # Neither this binding nor the instance's is planned where the installation
   # deploys no credentials service (local.credentials_account empty): the
@@ -319,15 +302,6 @@ resource "google_project_iam_member" "link_job" {
   # grant after it.
   role   = "projects/${var.project}/roles/${var.names.link_job_role_id}"
   member = local.credentials_account
-
-  # 57a-9's condition, written out here exactly as the launcher's row writes
-  # it: the two are one rule (internal/infra/tf's jobNameCondition holds both
-  # bindings to gcp.LauncherJobsCondition for this project and region).
-  condition {
-    title       = "fugaro-jobs-only"
-    description = "Batch jobs whose name starts with the Fugaro job prefix, in this region."
-    expression  = "resource.name.startsWith(\"${local.job_name_prefix}\")"
-  }
 
   depends_on = [google_project_iam_custom_role.link_job]
 }

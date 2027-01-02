@@ -60,9 +60,8 @@ import (
 //     (§1.5). The sink is installation Terraform, so it reaches a project only
 //     when that apply runs there, and an installation from before the Batch arm
 //     routes only Cloud Run's lines (docs/gcp-setup.md).
-//   - The launchers' Batch role, which the compute module narrows with a
-//     Condition to Fugaro-shaped job names (gcp.LauncherJobsCondition): a
-//     launcher without it can neither watch nor cancel a run.
+//   - The launchers' Batch role: a launcher without it can neither watch nor
+//     cancel a run.
 //   - The batch job account, the one account a job's VM runs as: that it exists,
 //     holds roles/batch.agentReporter and roles/logging.logWriter, and may be
 //     acted as by the credentials service, which creates the job. The batch block
@@ -74,10 +73,6 @@ import (
 //     run whose VM outlives its job leaks, and the reaper is the one thing
 //     that sweeps one -- an installation enabled without it is the leak §3.4
 //     is about.
-//   - The job image's repository (Task 10 step 5, fifth entry): a
-//     pull-through repository of the project serves whatever its upstream's
-//     owner published, so a job image out of one is a stranger's code running
-//     as the installation's own run account.
 //   - The block's OPT-IN fact (BR7, R3, D3110): a launch on this backend
 //     proceeds only where the published block says the installation is opted
 //     in, and the fact has three states -- absent, `in`, `withdrawn` -- of
@@ -143,7 +138,6 @@ func doctorBatchChecks(ctx context.Context, sel localcfg.Selection, lc *localcfg
 	// The seal's pair is read first: it is the one finding on this path that no
 	// apply clears, so an operator who has it reads it before the provisioning
 	// below rather than after it.
-	out = append(out, doctorBatchBudgetSeal(ctx, lc)...)
 	out = append(out, doctorBatchOptIn(lc))
 	out = append(out, doctorBatchAPIs(ctx, lc)...)
 	out = append(out, doctorBatchJobDefinition(lc))
@@ -248,8 +242,7 @@ func doctorBatchOptIn(lc *localcfg.Config) doctorCheck {
 // doctorBatchLinkGrant reads whether the credentials service account holds the
 // two Batch permissions a run stands on: batch.jobs.create, to start its job, and
 // batch.jobs.get, the read the VM-to-job link makes when it claims its identity
-// (BR7, R14, D3102 as amended). The job-name condition on the bindings is not
-// read here.
+// (BR7, R14, D3102 as amended).
 //
 // The failure whose fix is the root is marked (doctorCheck.updateFix) and the
 // unreadable ones are not: a grant missing is `fugaro update`'s work, while a
@@ -294,68 +287,6 @@ func doctorBatchLinkGrant(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 	return []doctorCheck{{ID: id, OK: true}}
 }
 
-// doctorBatchBudgetSeal is the pair no provisioning clears: an installation
-// that mints budget tokens and selects `backend: cloud-batch`.
-//
-// Every launch of an installation that mints carries the budget token's seal
-// key, and internal/backend/batch's jobDefinition refuses a launch carrying
-// that environment entry before the job is created: a Batch job's `variables`
-// are the job's definition -- a standing copy readable by every launcher the
-// IAM Condition admits and by the reaper -- so the key has no carrier on this
-// backend and the refusal is the owner's answer rather than a gap
-// (docs/budget-token-channel/spec.md, "The Batch backend refuses a sealed
-// launch"; plan 2026-10-19-compute-backend.md Task 14 and P1). Minting is the
-// installation's and an installation has one backend, so there is no per-run
-// fallback: the whole installation stays on cloud-run.
-//
-// The design asks for this check by name -- the pair read at the gate rather
-// than met at jobs.create's doorstep, after a token was minted and dropped --
-// and Task 10 is the enable that made the pair reachable at all, since a name
-// nothing selects cannot be minting on this backend
-// (docs/compute-backend/spec.md §1.6, §8.1 task 9).
-//
-// The minting question is budgetMintOn's, the same function a launch decides
-// with: a gate that mints where a launch does not, or the other way round,
-// would be a check disagreeing with the runs it is about. It is asked only of a
-// config that selects the backend -- an installation that mints and runs on
-// cloud-run has no such pair, and this check reads nothing for it.
-//
-// Since AB4 every launch of an installation with a budget database mints, so
-// the answer is the database's own: an installation that names one selects
-// this backend and is refused here, whatever its mode, its published policy or
-// its signer. A missing signer is deliberately not read as an answer -- it
-// refuses every launch of the installation whichever backend it selects, so it
-// is another check's subject, and reading it here would make doctor disagree
-// with `fugaro validate`'s offline arm (validate_batch.go) about a config
-// shape both of them hold. An installation that names no database mints
-// nothing -- no launch of it happens at all, the launcher refusing it with the
-// fix -- and this check has no pair to report for it, so it passes and the
-// state is named where it belongs: the launch's own refusal, which says who
-// creates the database, and doctor's other lines about the installation's
-// budget.
-func doctorBatchBudgetSeal(ctx context.Context, lc *localcfg.Config) []doctorCheck {
-	const id = "batch-budget-seal"
-	if lc.Backend() != backend.CloudBatch {
-		return nil
-	}
-	// The flag alone is the answer, exactly as it is in `fugaro validate`'s
-	// offline arm; the error beside it is the signer's refusal, which is not
-	// about this backend.
-	if mints, _ := (&cloudEnv{lc: lc}).budgetMintOn(ctx); !mints {
-		// This installation has no database, so the pair has nothing to report:
-		// no launch of it reaches this backend at all, because budgetBackendOn
-		// refuses them first and says so with the fix. Passing here is not a
-		// silent pass -- what is missing is named where it bites, by the
-		// launch's own refusal and by doctor's lines about the installation's
-		// budget -- and a finding here would put the Batch gate in the way of an
-		// installation whose problem is another one entirely.
-		return []doctorCheck{{ID: id, OK: true}}
-	}
-	return []doctorCheck{batchProblem(lc, id,
-		"this installation names a budget database and its project config selects backend: cloud-batch (docs/compute-backend/spec.md §1.6): every launch of an installation with a database mints budget tokens (AB4, F7), so every launch of it is refused before the job is created. A launch carries the budget token's seal key in an environment entry, and a Batch job has no carrier for one: its variables are the job's definition, a standing copy readable by every launcher the IAM Condition admits and by the reaper (docs/budget-token-channel/spec.md, \"The Batch backend refuses a sealed launch\"). Minting is the installation's, not a run's, so there is no per-run fallback",
-		"keep this installation on backend: cloud-run: every installation with a budget database mints (AB4, F7), so there is no setting of this one that would let a run go to Batch. The seal's carrier is a documented limit rather than something this installation can provision around (plan 2026-10-19-compute-backend.md Task 14, P1)")}
-}
-
 // batchPermissionGranted reports whether some binding of p that names member holds
 // a role whose permissions include batch.jobs.get. Both role kinds are asked of
 // the IAM API rather than matched against a list written here: a custom role's
@@ -365,7 +296,8 @@ func doctorBatchBudgetSeal(ctx context.Context, lc *localcfg.Config) []doctorChe
 // installation whose read works or passes one whose read does not.
 func batchPermissionGranted(ctx context.Context, svc *iam.Service, p *crm.Policy, member, permission string) (bool, error) {
 	for _, b := range p.Bindings {
-		if !slices.Contains(b.Members, member) {
+		// A condition on a Batch job's name never grants.
+		if b.Condition != nil || !slices.Contains(b.Members, member) {
 			continue
 		}
 		var role *iam.Role
@@ -825,11 +757,9 @@ func logBucketPath(lc *localcfg.Config) string {
 	return "projects/" + lc.GCPProject + "/locations/" + location + "/buckets/" + bucket
 }
 
-// doctorBatchLauncherIAM reads the launchers' Batch role, which the compute
-// module binds under a condition: Fugaro-shaped job names in this project and
-// region, and nothing else (gcp.LauncherJobsCondition, the module's own
-// expression). A launcher without it can neither watch nor cancel a run; an
-// unconditioned one reaches every Batch job of the project.
+// doctorBatchLauncherIAM reads the launchers' Batch role. A launcher without it
+// can neither watch nor cancel a run, and one who holds it under a condition on
+// the job's name holds nothing: IAM cannot read a Batch job's name.
 //
 // A policy read that is refused does not report a missing grant: 57a found a
 // freshly created grant is not visible to a binding read for a while, so the
@@ -882,36 +812,14 @@ func doctorBatchLauncherIAM(ctx context.Context, sel localcfg.Selection, lc *loc
 	if err != nil {
 		return []doctorCheck{batchUnchecked(id, "the launchers' Batch role in "+lc.GCPProject, batchReadFix, err, lc)}
 	}
-	want := gcp.LauncherJobsCondition(lc.GCPProject, lc.Region)
 	role := batchLauncherRole(lc.GCPProject)
-	var missing, misconditioned []string
+	var missing []string
 	for _, m := range launchers {
-		ok, exact := batchLauncherGrantFor(p, role, m, want)
-		switch {
-		case !ok:
+		if !batchLauncherHolds(p, role, m) {
 			missing = append(missing, m)
-		case !exact:
-			misconditioned = append(misconditioned, m)
 		}
 	}
-	switch {
-	case len(misconditioned) > 0 && len(missing) > 0:
-		// Both conditions, in one finding, because the two lists are
-		// independent: a launcher holding an unconditioned grant says nothing
-		// about whether another holds no grant at all, and the one that cannot
-		// start a run is the one an operator has to act on. Reporting the
-		// widening alone drops the second — a project where one launcher holds
-		// an unconditioned grant and another holds none is exactly that shape,
-		// and the missing half is not visible in the policy the excess one is
-		// read from.
-		return []doctorCheck{batchProblem(lc, id,
-			fmt.Sprintf("%s hold %s in %s without the compute module's condition (%s), which reaches every Batch job of the project. And %s do not hold that role there, so they cannot watch or cancel a Batch run", strings.Join(misconditioned, ", "), role, lc.GCPProject, want, strings.Join(missing, ", ")),
-			"run fugaro update in "+lc.GCPProject+" (or, if a grant was just written, rerun fugaro doctor once it propagates)")}
-	case len(misconditioned) > 0:
-		return []doctorCheck{batchProblem(lc, id,
-			fmt.Sprintf("%s hold %s in %s without the compute module's condition (%s), which reaches every Batch job of the project", strings.Join(misconditioned, ", "), role, lc.GCPProject, want),
-			"run fugaro update in "+lc.GCPProject+", which writes the conditioned grant")}
-	case len(missing) > 0:
+	if len(missing) > 0 {
 		return []doctorCheck{batchProblem(lc, id,
 			fmt.Sprintf("%s do not hold %s in %s, so they cannot watch or cancel a Batch run", strings.Join(missing, ", "), role, lc.GCPProject),
 			"run fugaro update in "+lc.GCPProject+" (or, if the grant was just written, rerun fugaro doctor once it propagates)")}
@@ -919,27 +827,11 @@ func doctorBatchLauncherIAM(ctx context.Context, sel localcfg.Selection, lc *loc
 	return []doctorCheck{{ID: id, OK: true}}
 }
 
-// batchLauncherGrantFor reports whether member holds role in p,
-// and whether every one of its bindings carries exactly the wanted condition
-// expression. ok is false when the member holds no such binding at all; exact
-// is false when one of the bindings it holds is unconditioned or carries
-// another condition (both are grants a launcher does not need, and the
-// unconditioned one is the widening the condition exists to prevent).
-func batchLauncherGrantFor(p *crm.Policy, role, member, want string) (ok, exact bool) {
-	if p == nil {
-		return false, false
-	}
-	exact = true
-	for _, b := range p.Bindings {
-		if b.Role != role || !slices.Contains(b.Members, member) {
-			continue
-		}
-		ok = true
-		if b.Condition == nil || b.Condition.Expression != want {
-			exact = false
-		}
-	}
-	return ok, exact
+// batchLauncherHolds reports whether member holds role in p with no condition.
+func batchLauncherHolds(p *crm.Policy, role, member string) bool {
+	return p != nil && slices.ContainsFunc(p.Bindings, func(b *crm.Binding) bool {
+		return b.Role == role && b.Condition == nil && slices.Contains(b.Members, member)
+	})
 }
 
 // batchLauncherRole is the launchers' custom role as a binding names it.

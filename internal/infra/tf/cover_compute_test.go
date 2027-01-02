@@ -1,15 +1,10 @@
 package tf
 
-import (
-	"testing"
-
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
-)
+import "testing"
 
 // The compute root is never covered by the run's one confirmation (its stage
 // asks its own typed one), but its GRANTS are still held to the modules' rules:
-// GrantsNotCovered is that half of the cover, and it is what makes the Batch
-// job-name condition check reach the one root that grants the roles.
+// GrantsNotCovered is that half of the cover.
 
 const (
 	ccReaper  = "serviceAccount:fugaro-reaper@" + cjProject + ".iam.gserviceaccount.com"
@@ -21,20 +16,15 @@ const (
 	ccBatchJob = "serviceAccount:" + BatchJobAccountID + "@" + cjProject + ".iam.gserviceaccount.com"
 )
 
-func ccRight() map[string]any {
-	return jobsCond(gcp.LauncherJobsConditionTitle, gcp.LauncherJobsConditionDescription, gcp.LauncherJobsCondition(cjProject, cjRegion))
-}
-
-// The launchers' role is people's, and only under the Fugaro job-name condition:
-// even under exactly that condition it is never covered for a service account.
+// The launchers' role is people's, never a service account's.
 func TestCoverBatchLauncherRoleNeverToAnAccount(t *testing.T) {
 	c := Cover{Projects: []string{cjProject}, Region: cjRegion, Listed: []string{cbPerson}, Accounts: []string{ccRun}}
-	if got := c.NotCovered(jobsGrant(cbPerson, cjProject, []any{ccRight()}), nil); len(got) != 0 {
-		t.Fatalf("the launcher's conditioned grant is refused: %v", got)
+	if got := c.NotCovered(jobsGrant(cbPerson, cjProject), nil); len(got) != 0 {
+		t.Fatalf("the launcher's grant is refused: %v", got)
 	}
 	for _, m := range []string{ccReaper, ccPreload, ccRun, cbJobSA} {
 		t.Run(m, func(t *testing.T) {
-			p := jobsGrant(m, cjProject, []any{ccRight()})
+			p := jobsGrant(m, cjProject)
 			if got := c.NotCovered(p, nil); len(got) == 0 {
 				t.Error("NotCovered covers the launchers' role for a Fugaro service account")
 			}
@@ -66,13 +56,10 @@ func TestGrantsNotCovered(t *testing.T) {
 		rc      ResourceChange
 		covered bool
 	}{
-		{"the launchers' role under the module's condition", jobsGrant(cbPerson, cjProject, []any{ccRight()}).ResourceChanges[0], true},
-		{"the launchers' role unconditioned", jobsGrant(cbPerson, cjProject, []any{}).ResourceChanges[0], false},
-		{"the launchers' role under another region's condition", jobsGrant(cbPerson, cjProject,
-			[]any{jobsCond(gcp.LauncherJobsConditionTitle, gcp.LauncherJobsConditionDescription, gcp.LauncherJobsCondition(cjProject, "us-west1"))}).ResourceChanges[0], false},
+		{"the launchers' role", jobsGrant(cbPerson, cjProject).ResourceChanges[0], true},
 		{"the batch job account's agentReporter", grantChange("a", proj, map[string]any{"project": cjProject, "role": "roles/batch.agentReporter", "member": ccBatchJob}), true},
 		{"agentReporter to a Cloud Run job's account", grantChange("a", proj, map[string]any{"project": cjProject, "role": "roles/batch.agentReporter", "member": ccRun}), false},
-		{"the launchers' old jobsEditor", grantChange("a", proj, map[string]any{"project": cjProject, "role": "roles/batch.jobsEditor", "member": cbPerson, "condition": []any{ccRight()}}), false},
+		{"the launchers' old jobsEditor", grantChange("a", proj, map[string]any{"project": cjProject, "role": "roles/batch.jobsEditor", "member": cbPerson}), false},
 		{"agentReporter to an account the cover does not name", grantChange("a", proj, map[string]any{"project": cjProject, "role": "roles/batch.agentReporter",
 			"member": "serviceAccount:stranger@" + cjProject + ".iam.gserviceaccount.com"}), false},
 		{"agentReporter to a person", grantChange("a", proj, map[string]any{"project": cjProject, "role": "roles/batch.agentReporter", "member": cbPerson}), false},

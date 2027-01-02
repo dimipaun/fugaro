@@ -176,6 +176,33 @@ run "the_batch_opt_in_lets_the_service_read_a_job" {
   }
 }
 
+# A deleted custom role cannot be created again for weeks, so opting back in would fail.
+run "an_opt_out_keeps_the_job_reader_role" {
+  command = plan
+
+  variables {
+    credentials_service = {
+      account_id       = "fugaro-credentials"
+      service          = "fugaro-credentials"
+      image            = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-credentials:0.15.0@sha256:9f2c7b1e4d6a8305c1b7e9f2a4d6c8b0e3f5a7c9d1b3e5f7a9c1e3d5b7f9a1c3"
+      bundle_secret    = "fugaro-project-aurora-creds-bundle-6b0e9a4c7d21f358"
+      firebase_project = "aurora-fp"
+      rtdb_url         = "https://aurora-fp-default-rtdb.firebaseio.com"
+      job_accounts = [{
+        provider = "bitbucket"
+        repo     = "owner/repo-a"
+        workflow = "web"
+      }]
+      batch_role = true
+    }
+  }
+
+  assert {
+    condition     = length(google_project_iam_custom_role.job_reader) == 1
+    error_message = "an installation that opted out must keep the job reader role, which opting in again binds"
+  }
+}
+
 run "the_account_is_not_conditional_on_the_service" {
   command = plan
 

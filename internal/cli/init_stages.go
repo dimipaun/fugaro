@@ -1845,7 +1845,15 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 // block plan the live service and its bundle away. No release is resolved and
 // no cosign runs, and the apply path then refuses a plan that changes either
 // service (carriedBlockPlanChange), so the block can deploy nothing.
+//
+// A block that is already there takes the live service's Batch switch: an old
+// workdir's own would turn it off, or on, under a run in flight.
 func (e *initEngine) carryLiveBlocks(ctx context.Context) error {
+	if doc, _, err := e.recordedCredentialsImage(); err == nil && doc != nil && e.lc != nil {
+		if err := e.carryLiveBatchSwitch(ctx, doc); err != nil {
+			return err
+		}
+	}
 	if !e.credentialsServiceRecorded() {
 		return nil
 	}
@@ -1869,6 +1877,25 @@ func (e *initEngine) carryLiveBlocks(ctx context.Context) error {
 		}
 	}
 	e.r.carriedLiveBlock = e.r.carriedLiveBlock || carried
+	return nil
+}
+
+func (e *initEngine) carryLiveBatchSwitch(ctx context.Context, doc []byte) error {
+	recorded, role := batchSwitchRecorded(doc)
+	if b, why := e.batchOptIn(); why == "" && b.NeverOptedIn() && !recorded {
+		return nil
+	}
+	on, unread := e.liveBatchSwitch(ctx)
+	if unread != "" {
+		return e.notDeployed("the credentials service", true, unread)
+	}
+	next, err := infra.RefreshCredentialsServiceBatchSwitch(doc, on, e.batchRole(on || role))
+	if err != nil {
+		return userErr("setting the Batch switch in the installation's %s: %v", infra.VarsFile, err)
+	}
+	if err := e.wd.WriteVars(next); err != nil {
+		return userErr("writing the installation's %s: %v", infra.VarsFile, err)
+	}
 	return nil
 }
 
@@ -2013,11 +2040,12 @@ func (e *initEngine) writeCarriedCredentials(ctx context.Context, doc []byte) ([
 		// installation that opted out stops admitting an ask that names a job,
 		// since no run rewrites this member but this one and the deploy.
 		// Refreshed from `next`, for the reason the identity names are.
-		on, unread := e.batchSwitch(ctx, batchSwitchRecorded(next))
+		recorded, role := batchSwitchRecorded(next)
+		on, unread := e.batchSwitch(ctx, recorded)
 		if unread != "" {
 			return nil, e.notDeployed("the credentials service", true, unread)
 		}
-		if switched, err := infra.RefreshCredentialsServiceBatchSwitch(next, on); err != nil {
+		if switched, err := infra.RefreshCredentialsServiceBatchSwitch(next, on, e.batchRole(on || role)); err != nil {
 			fmt.Fprintf(e.r.w, "the credentials service's Batch switch was not refreshed: %v\n", err)
 		} else {
 			next = switched
@@ -2072,29 +2100,25 @@ func (e *initEngine) writeCarriedCredentials(ctx context.Context, doc []byte) ([
 }
 
 // batchSwitch is whether the credentials service is deployed with its Batch switch
-// on, for both writers of its block. A published opt-in turns it on. Anything else
-// is judged from the live service and never from this machine's tfvars, which may
-// be old or missing: an unread opt-in leaves the switch as it is, and a withdrawn
-// one leaves it on while a Batch run is in flight, as the compute root's grants
-// stay (updateApply), because the run claims its identity through it. recorded is
-// whether the tfvars say on. unread is a live service that could not be read.
+// on, for both writers of its block. A published opt-in turns it on. Where no opt-in
+// was ever published and the tfvars (recorded) do not say on, it is off and nothing
+// is read. Anything else is judged from the live service and never from this
+// machine's tfvars, which may be old or missing: an unread opt-in leaves the switch
+// as it is, and a withdrawn one leaves it on while a Batch run is in flight, as the
+// compute root's grants stay (updateApply), because the run claims its identity
+// through it. unread is a live service that could not be read.
 func (e *initEngine) batchSwitch(ctx context.Context, recorded bool) (on bool, unread string) {
 	b, why := e.batchOptIn()
 	if why == "" && b.OptedIn() {
 		return true, ""
 	}
-	if why == "" && !b.OptInWithdrawn() && !recorded {
+	if why == "" && b.NeverOptedIn() && !recorded {
 		return false, ""
 	}
-	_, s, _, _, unread := servingService(ctx, e.lc, infra.CredentialsServiceName)
+	live, unread := e.liveBatchSwitch(ctx)
 	if unread != "" {
 		return false, unread
 	}
-	live := s != nil && s.Template != nil && slices.ContainsFunc(s.Template.Containers, func(c *runapi.GoogleCloudRunV2Container) bool {
-		return slices.ContainsFunc(c.Env, func(v *runapi.GoogleCloudRunV2EnvVar) bool {
-			return v.Name == credsvc.BatchEnabledEnv && v.Value == credsvc.BatchOnValue
-		})
-	})
 	if why != "" {
 		if live || e.lc.Batch.OptedIn() {
 			fmt.Fprintln(e.r.w, cappedLine("the service's Batch switch stays as it is: "+why))
@@ -2115,14 +2139,43 @@ func (e *initEngine) batchSwitch(ctx context.Context, recorded bool) (on bool, u
 	return false, ""
 }
 
-// batchSwitchRecorded is what the installation's tfvars say of the switch.
-func batchSwitchRecorded(doc []byte) bool {
+// liveBatchSwitch is the deployed service's own Batch switch. unread is a service
+// that could not be read; none deployed yet is off.
+func (e *initEngine) liveBatchSwitch(ctx context.Context) (on bool, unread string) {
+	_, s, _, _, unread := servingService(ctx, e.lc, infra.CredentialsServiceName)
+	if unread != "" {
+		return false, unread
+	}
+	return s != nil && s.Template != nil && slices.ContainsFunc(s.Template.Containers, func(c *runapi.GoogleCloudRunV2Container) bool {
+		return slices.ContainsFunc(c.Env, func(v *runapi.GoogleCloudRunV2EnvVar) bool {
+			return v.Name == credsvc.BatchEnabledEnv && v.Value == credsvc.BatchOnValue
+		})
+	}), ""
+}
+
+// batchRole is whether the job reader's custom role stays: kept is the switch, or a
+// role the tfvars record. An opt-in nobody could read is judged from this machine's.
+func (e *initEngine) batchRole(kept bool) bool {
+	b, why := e.batchOptIn()
+	if why != "" {
+		b = e.lc.Batch
+	}
+	return kept || !b.NeverOptedIn()
+}
+
+// batchSwitchRecorded is what the installation's tfvars say of the switch, and of
+// the role an opt-out keeps.
+func batchSwitchRecorded(doc []byte) (on, role bool) {
 	var was struct {
 		Service struct {
-			BatchOn bool `json:"batch_on"`
+			BatchOn   bool `json:"batch_on"`
+			BatchRole bool `json:"batch_role"`
 		} `json:"credentials_service"`
 	}
-	return json.Unmarshal(doc, &was) == nil && was.Service.BatchOn
+	if json.Unmarshal(doc, &was) != nil {
+		return false, false
+	}
+	return was.Service.BatchOn, was.Service.BatchRole
 }
 
 // carriedIntake is doc with the secrets intake's block added when it holds
@@ -2698,7 +2751,7 @@ func (e *initEngine) writeCredentialsBlock(ctx context.Context, pinned string) e
 	if unread != "" {
 		return e.notDeployed("the credentials service", e.credentialsServiceRecorded(), unread)
 	}
-	svc.BatchOn = on
+	svc.BatchOn, svc.BatchRole = on, e.batchRole(on)
 	// The address a previous run recorded, when this machine's config carries
 	// one: a second machine of one installation holds no tfvars for the service
 	// at all, and the block would otherwise name the module's unassigned

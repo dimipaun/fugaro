@@ -300,7 +300,8 @@ func TestARoleChangeTakesOnlyFugarosRoles(t *testing.T) {
 	cond := &gcpfake.IAMCondition{Title: "fugaro-jobs-only", Expression: "true"}
 	policy := []gcpfake.Binding{
 		{Role: revokeRole, Members: []string{revokeMember, group}},
-		{Role: "projects/" + initProject + "/roles/" + infra.LauncherJobsRoleID, Members: []string{revokeMember}, Condition: cond},
+		{Role: "projects/" + initProject + "/roles/" + infra.LauncherJobsRoleID, Members: []string{revokeMember}},
+		{Role: "roles/batch.jobsEditor", Members: []string{revokeMember}, Condition: cond},
 		{Role: "roles/owner", Members: []string{revokeMember, revokeOther}},
 		{Role: "roles/viewer", Members: []string{revokeMember}, Condition: cond},
 	}

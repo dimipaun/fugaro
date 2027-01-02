@@ -43,14 +43,12 @@ func grantRoleString(key string) string {
 }
 
 // withCondFor gives a grant's cell the condition it needs so that
-// bucketCondition and jobNameCondition (added alongside grantRules' conditioned
-// cells) never flip a cell these matrices test only at the table level: for a
+// bucketCondition (added alongside grantRules' conditioned cells) never flips a cell these matrices test only at the table level: for a
 // bucket objectUser, the launchers' exact condition for a person and a Fugaro
-// prefix condition for an account; for the conditioned Batch roles, the
-// compute module's job-name condition on proj-1; for the build identity's
+// prefix condition for an account; for the build identity's
 // bucket objectCreator, the whole-mirror/ condition of its own row
-// (mirrorGrant, R3). Every other role or type needs none, since neither
-// function checks them.
+// (mirrorGrant, R3). Every other role or type needs none, since nothing
+// checks them.
 func withCondFor(after map[string]any, typ, role string, person bool) {
 	switch {
 	case typ == "google_cloud_run_v2_service_iam_member":
@@ -59,11 +57,6 @@ func withCondFor(after map[string]any, typ, role string, person bool) {
 		after["condition"] = []any{map[string]any{"title": gcp.LauncherBucketConditionTitle, "expression": gcp.LauncherBucketCondition("fugaro-runs-proj-1"), "description": nil}}
 	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectUser":
 		after["condition"] = []any{map[string]any{"title": "fugaro-x", "expression": gcp.BucketCondition("fugaro-runs-proj-1", gcp.JobBucketPrefixes, "acme-0123456789abcdef"), "description": nil}}
-	case typ == "google_project_iam_member" && slices.Contains(batchConditionRoles, strings.TrimPrefix(role, "projects/proj-1/roles/")):
-		// The Batch roles the module binds under the job-name condition
-		// (jobNameCondition). The instance read needs none, so it falls through.
-		after["project"] = "proj-1"
-		after["condition"] = []any{map[string]any{"title": gcp.LauncherJobsConditionTitle, "expression": gcp.LauncherJobsCondition("proj-1", testCover.Region), "description": gcp.LauncherJobsConditionDescription}}
 	case typ == "google_project_iam_member" && role == dynamicSecretsRole(IntakeSecretsRole):
 		after["project"] = "proj-1"
 		after["condition"] = dynamicSecretsCondition()
@@ -405,7 +398,7 @@ func TestPersonProjectRoles(t *testing.T) {
 	want := []string{
 		"projects/p/roles/fugaroBatchLauncher", "projects/p/roles/fugaroBuildSubmitter", "projects/p/roles/fugaroCloudAssetReader",
 		"projects/p/roles/fugaroLauncher", "projects/p/roles/fugaroViewer",
-		"roles/datastore.viewer", "roles/firebasedatabase.admin",
+		"roles/batch.jobsEditor", "roles/datastore.viewer", "roles/firebasedatabase.admin",
 		"roles/firebasedatabase.viewer", "roles/serviceusage.serviceUsageConsumer",
 	}
 	if got := PersonProjectRoles("p"); !slices.Equal(got, want) {
@@ -613,9 +606,9 @@ func TestGrantRulesPinnedCells(t *testing.T) {
 		{logview, "roles/logging.logWriter", account, false},
 	} {
 		// These cells test checkGrant alone (the table), not the condition,
-		// which TestCoverBucketConditions and TestCoverBatchLauncherCondition
-		// cover: a conditioned cell carries the condition its kind of principal
-		// needs, so neither condition check flips it to a problem the table did not predict.
+		// which TestCoverBucketConditions
+		// covers: a conditioned cell carries the condition its kind of principal
+		// needs, so no condition check flips it to a problem the table did not predict.
 		after := map[string]any{"member": c.member, "role": c.role, "bucket": "fugaro-runs-proj-1"}
 		withCondFor(after, c.typ, c.role, c.member == person)
 		ch := rc(c.typ, after, map[string]any{}, "create")
@@ -870,8 +863,7 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 			// the predict and nothing of the platform (RolePermissions).
 			customKey + CredentialsVertexRole: true,
 			// The Batch link's two reads (BR5, D3102 as amended, R9): the job
-			// read, under the Fugaro job-name condition the launchers'
-			// role carries, and the instance read Check 830 named as the
+			// read, and the instance read Check 830 named as the
 			// cross-check. They are the SERVICE's and no job's or person's: the
 			// withdrawal R16 revokes exactly them again.
 			customKey + BatchLinkJobRole:      true,

@@ -344,10 +344,7 @@ func TestBackendsUseNamesTheUpdateAsTheNextStep(t *testing.T) {
 // failure of this command is about a key. Every world the gate can refuse in is
 // walked -- each Batch step missing on its own, and the block itself absent --
 // because the refusal carries doctor's own sentences, so a check whose text
-// named a key would be a sentence an operator reads. Nothing here names the
-// budget token's seal: that check is the always-a-budget plan's and fires only
-// on an installation that names a budget database, which none of these worlds
-// does (docs/compute-backend/implementation-plan.md, Task 14).
+// named a key would be a sentence an operator reads.
 func TestNoSelectionFailureMentionsAKey(t *testing.T) {
 	worlds := []string{""}
 	for _, s := range batchSteps() {

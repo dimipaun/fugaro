@@ -456,6 +456,10 @@ type CredentialsServiceSpec struct {
 	// the fail-closed direction (BR22's acceptance: an installation at the
 	// previous version converges with the input off).
 	BatchOn bool `json:"batch_on,omitempty"`
+	// BatchRole keeps the job reader's custom role on an installation that opted
+	// out: a deleted role cannot be created again for weeks, which would fail
+	// every update after the opt-in came back. It binds the role to nobody.
+	BatchRole bool `json:"batch_role,omitempty"`
 	// URL is the service's OWN URL, the audience its callers' Google ID
 	// tokens are minted for. It is empty on the apply that CREATES the
 	// service: Cloud Run assigns the URL, nothing in the module may read the
@@ -1378,7 +1382,9 @@ func RefreshCredentialsServiceIdentity(vars []byte, lc *localcfg.Config) ([]byte
 // written by a release that does not know it is an installation with the input
 // off: that is the acceptance's "an installation at the previous version
 // converges with the input off", and it needs no migration.
-func RefreshCredentialsServiceBatchSwitch(vars []byte, on bool) ([]byte, error) {
+//
+// role is the block's BatchRole, written and deleted the same way.
+func RefreshCredentialsServiceBatchSwitch(vars []byte, on, role bool) ([]byte, error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
 		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
@@ -1387,10 +1393,12 @@ func RefreshCredentialsServiceBatchSwitch(vars []byte, on bool) ([]byte, error) 
 	if svc == nil {
 		return nil, fmt.Errorf("the installation's terraform.tfvars.json carries no credentials_service to refresh the Batch switch of")
 	}
-	if on {
-		svc["batch_on"] = true
-	} else {
-		delete(svc, "batch_on")
+	for key, set := range map[string]bool{"batch_on": on, "batch_role": role} {
+		if set {
+			svc[key] = true
+		} else {
+			delete(svc, key)
+		}
 	}
 	doc["credentials_service"] = svc
 	return sortedJSON(doc)

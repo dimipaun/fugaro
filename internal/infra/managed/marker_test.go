@@ -1914,10 +1914,8 @@ var runAccountGrants = setOf(
 	// credentials service's own account, on the compute module's two
 	// one-permission read roles — the whole of what the Batch link reads, and
 	// the reason the account is granted anything in that module at all. The
-	// job role is batch.jobs.get ALONE (the launchers' role also lists and deletes jobs), and it is
-	// conditioned on the Fugaro job-name prefix, the same condition the
-	// launchers' row carries: the link reads no job this backend did not
-	// launch. The instance role is compute.instances.get ALONE — the
+	// job role is batch.jobs.get ALONE (the launchers' role also lists and deletes jobs).
+	// The instance role is compute.instances.get ALONE — the
 	// cross-check that the VM which presented the token is the one the claim
 	// names — with no lifecycle permission, no list, no serial port and no
 	// actAs. Neither role carries a storage noun, an IAM write or a token

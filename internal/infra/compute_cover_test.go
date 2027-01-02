@@ -6,15 +6,14 @@ import (
 	"testing"
 
 	terraform "github.com/dimipaun/fugaro/deploy/terraform"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 )
 
 // computeGrantPlan is the compute module's grants as a first apply plans them
 // (modules/compute/iam.tf): the members and roles computed from the accounts
 // and custom roles the same apply creates are unknown, everything else is the
-// spec's. jobsCond is the Batch roles' job-name condition.
-func computeGrantPlan(spec ComputeSpec, jobsCond map[string]any) *tf.Plan {
+// spec's.
+func computeGrantPlan(spec ComputeSpec) *tf.Plan {
 	const m = "module.compute."
 	unk := map[string]any{"member": true}
 	unkRole := map[string]any{"member": true, "role": true}
@@ -40,8 +39,7 @@ func computeGrantPlan(spec ComputeSpec, jobsCond map[string]any) *tf.Plan {
 		// resource's computed name — and so is the member: the credentials
 		// service's account belongs to the installation, not to this apply.
 		rc("link_job", "google_project_iam_member", map[string]any{"project": spec.Project,
-			"role": "projects/" + spec.Project + "/roles/" + LinkJobRoleID, "member": "serviceAccount:" + CredentialsAccountID + "@" + spec.Project + ".iam.gserviceaccount.com",
-			"condition": []any{jobsCond}}, nil),
+			"role": "projects/" + spec.Project + "/roles/" + LinkJobRoleID, "member": "serviceAccount:" + CredentialsAccountID + "@" + spec.Project + ".iam.gserviceaccount.com"}, nil),
 		rc("link_instance", "google_project_iam_member", map[string]any{"project": spec.Project,
 			"role": "projects/" + spec.Project + "/roles/" + LinkInstanceRoleID, "member": "serviceAccount:" + CredentialsAccountID + "@" + spec.Project + ".iam.gserviceaccount.com"}, nil),
 		rc("batch_job", "google_service_account", map[string]any{"project": spec.Project, "account_id": tf.BatchJobAccountID}, nil),
@@ -56,9 +54,9 @@ func computeGrantPlan(spec ComputeSpec, jobsCond map[string]any) *tf.Plan {
 		rc("batch_job_invoker[0]", "google_cloud_run_v2_service_iam_member", map[string]any{"project": spec.Project, "location": spec.Region,
 			"name": CredentialsServiceName, "role": "roles/run.invoker", "member": run}, nil),
 		rc(`launcher_jobs["k"]`, "google_project_iam_member", map[string]any{"project": spec.Project, "role": "projects/" + spec.Project + "/roles/" + tf.BatchLauncherRole,
-			"member": launcher, "condition": []any{jobsCond}}, nil),
+			"member": launcher}, nil),
 		rc("service_jobs[0]", "google_project_iam_member", map[string]any{"project": spec.Project, "role": "projects/" + spec.Project + "/roles/" + tf.BatchServiceRole,
-			"member": service, "condition": []any{jobsCond}}, nil),
+			"member": service}, nil),
 		rc("service_batch_job_user[0]", "google_service_account_iam_member", map[string]any{"service_account_id": "projects/" + spec.Project + "/serviceAccounts/" + strings.TrimPrefix(run, "serviceAccount:"),
 			"role": "roles/iam.serviceAccountUser", "member": service}, nil),
 		rc("reaper", "google_project_iam_member", map[string]any{"project": spec.Project}, unkRole),
@@ -82,15 +80,8 @@ func computeGrantPlan(spec ComputeSpec, jobsCond map[string]any) *tf.Plan {
 	return p
 }
 
-func moduleJobsCond(project, region string) map[string]any {
-	return map[string]any{"title": gcp.LauncherJobsConditionTitle, "description": gcp.LauncherJobsConditionDescription,
-		"expression": gcp.LauncherJobsCondition(project, region)}
-}
-
 // The compute stage runs ComputeCover's GrantsNotCovered over the root's plan.
-// The cover is the COMPUTE ROOT's: its project and region are the spec's, so
-// the launchers' condition is checked against the region the module renders it
-// for, and every grant the module makes is covered while the ones the design
+// The cover is the COMPUTE ROOT's: its project is the spec's, and every grant the module makes is covered while the ones the design
 // forbids are not.
 func TestComputeCoverIsTheComputeRoots(t *testing.T) {
 	spec := computeSpec()
@@ -98,16 +89,10 @@ func TestComputeCoverIsTheComputeRoots(t *testing.T) {
 	spec.Operators = []string{"user:operator@example.com"}
 	c := ComputeCover(spec)
 
-	if got := c.GrantsNotCovered(computeGrantPlan(spec, moduleJobsCond(spec.Project, spec.Region))); len(got) != 0 {
+	if got := c.GrantsNotCovered(computeGrantPlan(spec)); len(got) != 0 {
 		t.Fatalf("the module's own grants are refused: %v", got)
 	}
 	for name, mut := range map[string]func(p *tf.Plan){
-		"the launchers' condition for another region": func(p *tf.Plan) {
-			setAfter(p, "google_project_iam_member.launcher_jobs", "condition", []any{moduleJobsCond(spec.Project, "us-east5")})
-		},
-		"an unconditioned launcher role": func(p *tf.Plan) {
-			setAfter(p, "google_project_iam_member.launcher_jobs", "condition", []any{})
-		},
 		"the service's role to a launcher": func(p *tf.Plan) {
 			setAfter(p, "google_project_iam_member.service_jobs", "member", spec.Launchers[0])
 		},
@@ -122,7 +107,7 @@ func TestComputeCoverIsTheComputeRoots(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p := computeGrantPlan(spec, moduleJobsCond(spec.Project, spec.Region))
+			p := computeGrantPlan(spec)
 			mut(p)
 			if got := c.GrantsNotCovered(p); len(got) == 0 {
 				t.Fatal("covered, want refused")

@@ -33,7 +33,6 @@ variable "subnetwork" {
 
 variable "names" {
   type = object({
-    job_prefix            = string
     reaper_account_id     = string
     reaper_role_id        = string
     preload_account_id    = string

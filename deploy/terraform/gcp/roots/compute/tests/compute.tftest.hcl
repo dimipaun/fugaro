@@ -30,7 +30,6 @@ variables {
   network          = "projects/proj-1234/global/networks/default"
   subnetwork       = "projects/proj-1234/regions/us-east5/subnetworks/default"
   names = {
-    job_prefix            = "fugaro-"
     reaper_account_id     = "fugaro-reaper"
     reaper_role_id        = "fugaroReaper"
     preload_account_id    = "fugaro-preload"
@@ -246,19 +245,17 @@ run "TestTheServiceLaunchesAndTheLauncherOnlyWatchesAndEnds" {
   assert {
     condition = keys(google_project_iam_member.launcher_jobs) == ["user:launcher@example.com"] && alltrue([
       for m in google_project_iam_member.launcher_jobs :
-      m.role == "projects/proj-1234/roles/fugaroBatchLauncher" && length(m.condition) == 1 &&
-      m.condition[0].expression == "resource.name.startsWith(\"projects/proj-1234/locations/us-east5/jobs/fugaro-\")"
+      m.role == "projects/proj-1234/roles/fugaroBatchLauncher" && length(m.condition) == 0
     ])
-    error_message = "each launcher, and no operator, holds the launcher role under the Fugaro job-name condition"
+    error_message = "each launcher, and no operator, holds the launcher role, with no condition: one on a job's name never grants"
   }
   assert {
     condition = (
       one(google_project_iam_member.service_jobs).role == "projects/proj-1234/roles/fugaroBatchService" &&
       one(google_project_iam_member.service_jobs).member == "serviceAccount:fugaro-credentials@proj-1234.iam.gserviceaccount.com" &&
-      length(one(google_project_iam_member.service_jobs).condition) == 1 &&
-      one(google_project_iam_member.service_jobs).condition[0].expression == "resource.name.startsWith(\"projects/proj-1234/locations/us-east5/jobs/fugaro-\")"
+      length(one(google_project_iam_member.service_jobs).condition) == 0
     )
-    error_message = "the credentials service holds its role under the Fugaro job-name condition"
+    error_message = "the credentials service holds its role with no condition: one on a job's name never grants"
   }
   assert {
     condition = (
@@ -939,11 +936,9 @@ run "the_root_takes_the_never_touch_list" {
 # The link (D3102 as amended; BR5): the credentials service's account holds
 # exactly two reads of a Batch launch, each a custom role of its own -- the job
 # it was told about, and the instance the run's identity token names as the
-# cross-check on the token's claims (Check 830, U1/O1). The job's read is
-# conditioned on the Fugaro job-name prefix, the same condition the launchers'
-# role carries; the instance's read cannot be, because a Batch
-# job's instance name is Batch's and no prefix of Fugaro's fences it.
-run "TestTheLinkReadsTheJobUnderTheLaunchersCondition" {
+# cross-check on the token's claims (Check 830, U1/O1). Neither is conditioned:
+# IAM cannot read a Batch job's name, and its instance's name is Batch's own.
+run "TestTheLinkReadsTheJobAndItsInstance" {
   command = plan
 
   module {
@@ -970,11 +965,9 @@ run "TestTheLinkReadsTheJobUnderTheLaunchersCondition" {
     condition = alltrue([
       one(google_project_iam_member.link_job).role == "projects/proj-1234/roles/fugaroBatchLinkJob",
       one(google_project_iam_member.link_job).project == "proj-1234",
-      length(one(google_project_iam_member.link_job).condition) == 1,
-      one(google_project_iam_member.link_job).condition[0].title == "fugaro-jobs-only",
-      one(google_project_iam_member.link_job).condition[0].expression == "resource.name.startsWith(\"projects/proj-1234/locations/us-east5/jobs/fugaro-\")",
+      length(one(google_project_iam_member.link_job).condition) == 0,
     ])
-    error_message = "the job's read is the link's own custom role on the project, under the Fugaro job-name condition the launchers' role carries: an unconditioned read reaches every Batch job of the project"
+    error_message = "the job's read is the link's own custom role on the project, with no condition: one on a Batch job's name never grants"
   }
   assert {
     condition = alltrue([

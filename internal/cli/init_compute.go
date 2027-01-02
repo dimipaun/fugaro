@@ -875,10 +875,9 @@ func (s *computeStage) prepare(ctx context.Context) error {
 
 // recordBatchBlock writes the `batch:` block this provisioning answers for into
 // this machine's project config: the block names the boot image family the
-// preload publishes, the network and subnetwork a run's VMs are placed in, the
-// and the batch job account they run as. Before this,
-// the block was written by hand -- the stage applied the root and left the
-// config alone -- so an installation that had provisioned still could not run
+// preload publishes, the network and subnetwork a run's VMs are placed in, and
+// the batch job account they run as. Before this, the block was written by hand
+// -- the stage applied the root and left the config alone -- so an installation that had provisioned still could not run
 // on the backend until someone typed four lines out of `terraform output`.
 //
 // What it does NOT do is switch the backend: the selection is

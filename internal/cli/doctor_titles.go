@@ -174,7 +174,6 @@ var doctorShorts = map[string]doctorShort{
 	"batch-apis":                     {"the Compute and Batch APIs a Batch run needs are not both on, or were not read.", ""},
 	"batch-artifact-boundary":        {"a run that produces artifacts is never launched on cloud-batch.", ""},
 	"batch-block":                    {"this installation's Cloud Batch backend is not set up, or could not be checked.", ""},
-	"batch-budget-seal":              {"the Batch budget seal is not the one Fugaro writes, or could not be read.", ""},
 	"batch-cost":                     {"the Batch machine type and region are not in the price table, so their cost is not counted.", ""},
 	"batch-image-family":             {"the image family a Batch VM boots from is not found, or could not be read.", ""},
 	"batch-job-definition":           {"the Batch job definition names a network or subnetwork it cannot use.", ""},

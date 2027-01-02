@@ -102,9 +102,10 @@ module "profile_job" {
 
 # One permission, bound per job in modules/profilejob. roles/run.viewer would
 # read every service and execution of the project. A deleted role keeps its id
-# for seven days, and the provider undeletes it on a create inside them.
+# for seven days and cannot be created again for weeks after, so an opt-out
+# drops the bindings above and keeps the role (batch_role).
 resource "google_project_iam_custom_role" "job_reader" {
-  count = try(var.credentials_service.batch_on, false) ? 1 : 0
+  count = try(var.credentials_service.batch_on || var.credentials_service.batch_role, false) ? 1 : 0
 
   project     = var.project
   role_id     = "fugaroJobReader"

@@ -33,7 +33,6 @@ func TestDoctorAudienceOf(t *testing.T) {
 		"batch-apis":                 doctorAudienceRuns,
 		"batch-opt-in":               doctorAudienceRuns,
 		"batch-link-grant":           doctorAudienceRuns,
-		"batch-budget-seal":          doctorAudienceRuns,
 		"batch-job-definition":       doctorAudienceRuns,
 		"batch-image-family":         doctorAudienceRuns,
 		"batch-network":              doctorAudienceRuns,

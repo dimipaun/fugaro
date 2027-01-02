@@ -27,7 +27,7 @@ var doctorAudiences = map[string]string{
 		orchestrator-breaker pause-* project-secret-stored project-secret-optional secret-scope*
 		dynamic-secret-name hold
 		bundle-bitbucket-token
-		batch-block batch-apis batch-opt-in batch-link-grant batch-budget-seal
+		batch-block batch-apis batch-opt-in batch-link-grant
 		batch-job-definition batch-image-family batch-network batch-subnetwork
 		batch-launcher-iam firebase-people batch-run-accounts batch-run-account-roles
 		workspace-service workspace-node workspace-pool workspace-route workspace-firebase

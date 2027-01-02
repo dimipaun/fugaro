@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -47,9 +46,7 @@ import (
 // stage's operator check compares the roster against.
 const updateBatchOperator = "user:ops@example.com"
 
-// updateBatchRegion is the region the rig's local config names. It is spelled
-// here because the Fugaro job-name condition the compute module grants its
-// launchers under is built from it.
+// updateBatchRegion is the region the rig's local config names.
 const updateBatchRegion = "us-east5"
 
 // updateBatchReleasePin stands for the base pin THIS release records, as the
@@ -107,16 +104,11 @@ func computePlans(t *testing.T, r *initRig, changes ...planChange) {
 }
 
 // launcherGrantChange is the launchers' Batch role as the compute
-// root's plan carries it: the compute module's own row, under the Fugaro
-// job-name condition jobNameCondition holds it to. It is the one grant a plan of
+// root's plan carries it: the compute module's own row. It is the one grant a plan of
 // this root may hold, and R12's "an apply that changes only a role or a grant"
 // is exactly this change.
 func launcherGrantChange(member string) planChange {
-	return launcherJobsChange(member, []any{map[string]any{
-		"title":       gcp.LauncherJobsConditionTitle,
-		"description": gcp.LauncherJobsConditionDescription,
-		"expression":  gcp.LauncherJobsCondition(initProject, updateBatchRegion),
-	}})
+	return launcherJobsChange(member)
 }
 
 // grantDelete is a grant's change turned into its removal.
@@ -139,7 +131,14 @@ func TestUpdateConvergesAComputeRootOfAnEarlierRelease(t *testing.T) {
 		"change": map[string]any{"actions": []string{"create"}, "before": nil, "after": map[string]any{
 			"service_account_id": "projects/" + initProject + "/serviceAccounts/fugaro-acme-web@" + initProject + ".iam.gserviceaccount.com",
 			"role":               "roles/iam.serviceAccountUser", "member": updateBatchOperator}}}
-	computePlans(t, r, grantDelete(editor), grantDelete(actAs), launcherGrantChange(updateBatchOperator))
+	// The link's read was bound under a condition on the job's name.
+	role := "projects/" + initProject + "/roles/" + infra.LinkJobRoleID
+	member := "serviceAccount:" + infra.CredentialsAccountID + "@" + initProject + ".iam.gserviceaccount.com"
+	link := planChange{"address": "module.compute.google_project_iam_member.link_job[0]", "type": "google_project_iam_member",
+		"change": map[string]any{"actions": []string{"delete", "create"},
+			"before": map[string]any{"project": initProject, "role": role, "member": member, "condition": []any{map[string]any{"title": "fugaro-jobs-only", "expression": "true"}}},
+			"after":  map[string]any{"project": initProject, "role": role, "member": member, "condition": []any{}}}}
+	computePlans(t, r, grantDelete(editor), grantDelete(actAs), link, launcherGrantChange(updateBatchOperator))
 	fakeTerminal(t)
 
 	out, errOut, err := executeStdin(t, "", "update")

@@ -2842,8 +2842,7 @@ func TestCustomRolesNeverReachTheBackend(t *testing.T) {
 			// ends Batch jobs and VMs and creates nothing, and the builder
 			// boots, reads, stops, images and deletes one VM), and, since BR5
 			// (D3102 as amended), the link's two: link_job holds batch.jobs.get
-			// alone, the read of the job a launch registered under the Fugaro
-			// job-name condition, and link_instance holds compute.instances.get
+			// alone, the read of the job a launch registered, and link_instance holds compute.instances.get
 			// alone, the cross-check on the VM the token names (Check 830, O1).
 			// The link's two are one permission each and are pinned by
 			// internal/infra/tf's RolePermissions, which TestRolePinsAreTheModules
@@ -3496,8 +3495,9 @@ func shellCommand(t *testing.T, script, start string) string {
 }
 
 // The built-in roles the design forbids are granted nowhere, and each custom Batch
-// role is bound once, under the resource-name prefix 57a-9 read back as written.
-func TestComputeBatchRolesAreConditioned(t *testing.T) {
+// role is bound once, with no condition: IAM cannot read a Batch job's name, so one
+// on it never grants.
+func TestComputeBatchRolesAreBoundOnce(t *testing.T) {
 	for _, bad := range []string{"roles/batch.jobsEditor", "roles/batch.jobsEditor.limited", "roles/compute.instanceAdmin.v1", "roles/compute.admin", "roles/editor", "roles/owner"} {
 		walk(t, func(path string, b []byte) {
 			for _, blk := range allResourceBlocks(t, path, b) {
@@ -3510,6 +3510,7 @@ func TestComputeBatchRolesAreConditioned(t *testing.T) {
 	want := map[string]string{
 		tf.BatchLauncherRole: "google_project_iam_member.launcher_jobs each.value",
 		tf.BatchServiceRole:  "google_project_iam_member.service_jobs local.credentials_account",
+		tf.BatchLinkJobRole:  "google_project_iam_member.link_job local.credentials_account",
 	}
 	got := map[string]string{}
 	walk(t, func(path string, b []byte) {
@@ -3522,8 +3523,8 @@ func TestComputeBatchRolesAreConditioned(t *testing.T) {
 				t.Errorf("%s: %s is a second binding of %s", path, blk.name, id)
 			}
 			got[id] = blk.name + " " + firstAttr(blk.body, "member")
-			if !strings.Contains(blk.body, "condition {") || !strings.Contains(blk.body, "${local.job_name_prefix}") {
-				t.Errorf("%s: %s grants %s with no condition on the job-name prefix", path, blk.name, id)
+			if strings.Contains(blk.body, "condition {") {
+				t.Errorf("%s: %s grants %s under a condition", path, blk.name, id)
 			}
 		}
 	})

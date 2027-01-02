@@ -411,6 +411,7 @@ variable "credentials_service" {
       account  = string
     })), [])
     batch_on                = optional(bool, false)
+    batch_role              = optional(bool, false)
     verifier_accounts       = optional(list(string))
     url                     = optional(string)
     signer_account          = optional(string, "")

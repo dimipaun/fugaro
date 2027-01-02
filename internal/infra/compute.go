@@ -19,7 +19,6 @@ import (
 	scheduler "google.golang.org/api/cloudscheduler/v1"
 	"google.golang.org/api/googleapi"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -49,12 +48,6 @@ const StatePrefixCompute = "fugaro/compute"
 // have to agree on, and a name that moved between releases would orphan the
 // account it names.
 const (
-	// JobPrefix is the prefix every Batch job's name starts with. The Batch
-	// roles of the launchers and of the credentials service are narrowed to
-	// exactly it (57a-9's Condition, measured accepted and read back as written on 2026-10-15,
-	// §3.7), and the reaper's sweep is defined over the same prefix, so
-	// both read this one constant.
-	JobPrefix = gcp.BatchJobPrefix
 	// ReaperAccountID is the reaper's dedicated service account (§3.7).
 	ReaperAccountID = "fugaro-reaper"
 	// ReaperRoleID is the reaper's custom role: exactly the five
@@ -76,8 +69,8 @@ const (
 	// LinkJobRoleID and LinkInstanceRoleID are the link's two custom roles
 	// (D3102 as amended; BR5): what the credentials service reads to answer
 	// whether the VM that presented an identity token is a VM of the Batch
-	// job a launcher registered. The job's role holds batch.jobs.get under
-	// the launchers' own Fugaro job-name condition, and the instance's holds
+	// job a launcher registered. The job's role holds batch.jobs.get,
+	// and the instance's holds
 	// compute.instances.get, the cross-check on the token's signed claims
 	// (Check 830's result, U1/O1: a field of an instance's own object is
 	// writable by a launcher and so never anchors the link).
@@ -160,7 +153,6 @@ var ReaperPermissions = []string{"batch.jobs.list", "batch.jobs.get", "batch.job
 
 // ComputeNames is the module's `names` object.
 type ComputeNames struct {
-	JobPrefix           string `json:"job_prefix"`
 	ReaperAccountID     string `json:"reaper_account_id"`
 	ReaperRoleID        string `json:"reaper_role_id"`
 	PreloadAccountID    string `json:"preload_account_id"`
@@ -179,7 +171,6 @@ type ComputeNames struct {
 // nothing a caller may vary.
 func ComputeNamesFor() ComputeNames {
 	return ComputeNames{
-		JobPrefix:           JobPrefix,
 		ReaperAccountID:     ReaperAccountID,
 		ReaperRoleID:        ReaperRoleID,
 		PreloadAccountID:    PreloadAccountID,
@@ -378,12 +369,10 @@ func ComputeServiceAgents(projectNumber string) []string {
 }
 
 // ComputeCover is the grant rules the compute stage holds its root's plan to
-// (tf.Cover.GrantsNotCovered): the compute root's OWN project and region -- the
-// region the module renders the Batch roles' job-name condition for, not the
-// local config's -- the launchers and operators as the only people, and the two
+// (tf.Cover.GrantsNotCovered): the compute root's OWN project and region, the launchers and operators as the only people, and the two
 // service agents as accounts beside the fixed and derived Fugaro ones. The
 // root's plan is never covered by the run's one confirmation; this is what
-// checks its grants, and that condition among them.
+// checks its grants.
 func ComputeCover(spec ComputeSpec) tf.Cover {
 	return tf.Cover{
 		Projects: []string{spec.Project},

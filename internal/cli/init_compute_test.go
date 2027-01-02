@@ -787,15 +787,15 @@ func TestRegistryRepositoryFollowsThePin(t *testing.T) {
 
 // launcherJobsChange is the launchers' Batch role as the compute root's plan
 // would carry it, with conds as its condition blocks.
-func launcherJobsChange(member string, conds []any) planChange {
+func launcherJobsChange(member string) planChange {
 	return planChange{"address": `module.compute.google_project_iam_member.launcher_jobs["x"]`, "type": "google_project_iam_member",
 		"change": map[string]any{"actions": []string{"create"}, "before": nil, "after": map[string]any{
-			"project": initProject, "role": "projects/" + initProject + "/roles/" + infra.LauncherJobsRoleID, "member": member, "condition": conds}}}
+			"project": initProject, "role": "projects/" + initProject + "/roles/" + infra.LauncherJobsRoleID, "member": member}}}
 }
 
 // The compute root's grants are held to the compute module's rules
-// (infra.ComputeCover's GrantsNotCovered): an unconditioned launchers'
-// role -- every Batch job in the project -- is refused before anything is confirmed or applied, in the plan view and in
+// (infra.ComputeCover's GrantsNotCovered): the launchers' role to an
+// account of Fugaro's own is refused before anything is confirmed or applied, in the plan view and in
 // the apply alike. The change is the COMPUTE root's alone, so the refusal can
 // only be this stage's: deleting the check from either method fails here.
 func TestComputeStageHoldsItsGrantsToTheCover(t *testing.T) {
@@ -813,7 +813,7 @@ func TestComputeStageHoldsItsGrantsToTheCover(t *testing.T) {
 			// reason: the plan has to reach the compute stage.
 			optTheRigIn(t, r)
 			r.setPlanAt(t, "installation")
-			r.setPlanAt(t, "compute", launcherJobsChange("serviceAccount:"+infra.ReaperAccountID+"@"+initProject+".iam.gserviceaccount.com", []any{}))
+			r.setPlanAt(t, "compute", launcherJobsChange("serviceAccount:"+infra.ReaperAccountID+"@"+initProject+".iam.gserviceaccount.com"))
 			fakeTerminal(t)
 			out, _, err := executeStdin(t, initProjectName+"\n", tc.args...)
 			if err == nil || !strings.Contains(err.Error(), "the compute root's plan grants what the compute module does not") ||

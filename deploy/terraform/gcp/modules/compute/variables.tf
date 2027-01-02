@@ -83,9 +83,6 @@ variable "subnetwork" {
 variable "names" {
   description = "The Batch backend's singleton names. The module creates these and only these."
   type = object({
-    # The prefix every job this backend launches carries. The conditions on the
-    # launchers' and the credentials service's roles are narrowed to it.
-    job_prefix = string
     # The reaper: the account the scheduled sweeper runs as, and the custom
     # role carrying its five permissions (Task 9: never six -- batch.jobs.cancel
     # is not a permission Google defines).
@@ -121,11 +118,6 @@ variable "names" {
       can(regex("^[a-zA-Z][a-zA-Z0-9_]{2,63}$", id))
     ])
     error_message = "the role ids must be custom role ids: 3-64 characters of letters, digits and _, starting with a letter."
-  }
-
-  validation {
-    condition     = can(regex("^[a-z][a-z0-9-]*$", var.names.job_prefix))
-    error_message = "job_prefix must be a lowercase job-name prefix."
   }
 }
 

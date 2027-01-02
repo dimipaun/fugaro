@@ -430,8 +430,7 @@ type VMInstance struct {
 }
 
 // BatchJobs is the JobReader over the Cloud Batch API. The service's account is
-// granted batch.jobs.get conditioned on the Fugaro job-name prefix, only where
-// Batch is provisioned (the plan's global constraint, BR5).
+// granted batch.jobs.get, only where Batch is provisioned (the plan's global constraint, BR5).
 type BatchJobs struct {
 	// Service is the Batch client. nil is a reader that refuses rather than
 	// answering "no such job": a service built without one must not read an

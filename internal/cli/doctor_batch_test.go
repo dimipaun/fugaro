@@ -13,13 +13,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	crm "google.golang.org/api/cloudresourcemanager/v1"
 )
 
@@ -264,16 +262,10 @@ func (r *doctorRig) withBatchSelected(t *testing.T, f batchRigFakes, block, extr
 	r.withBatchBlock(t, f, block, "backend: cloud-batch\n"+extra)
 }
 
-// batchListerPolicy is the launchers' conditioned grant, as the compute module
-// writes it: their custom role, on the launcher members, with the project
-// and region condition.
+// batchListerPolicy is the launchers' grant, as the compute module writes it:
+// their custom role, on the launcher members.
 func batchListerPolicy(launchers ...string) gcpfake.Binding {
-	return gcpfake.Binding{Role: batchLauncherRole("proj-1234"), Members: launchers,
-		Condition: &gcpfake.IAMCondition{
-			Title:       gcp.LauncherJobsConditionTitle,
-			Description: gcp.LauncherJobsConditionDescription,
-			Expression:  gcp.LauncherJobsCondition("proj-1234", "us-east5"),
-		}}
+	return gcpfake.Binding{Role: batchLauncherRole("proj-1234"), Members: launchers}
 }
 
 // TestDoctorBatchChecksPassOnAProvisionedInstallation: every check is OK for
@@ -730,15 +722,13 @@ func TestDoctorReadsTheLogBucketWhereItIs(t *testing.T) {
 	}
 }
 
-// TestDoctorBatchReportsTheLauncherGrant: the launchers' Batch role
-// grant is conditioned on Fugaro-shaped job names (gcp.LauncherJobsCondition),
-// and both directions are findings: a launcher without a grant cannot watch
-// or cancel a run, and a launcher with an unconditioned one may end any job in
-// the project.
+// TestDoctorBatchReportsTheLauncherGrant: a launcher without the Batch role
+// cannot watch or cancel a run, and a grant conditioned on the job's name never
+// grants, so it is reported as missing.
 //
-// Mutation (drop the condition comparison, or report a refused read as a
-// missing grant): the unconditioned case stops warning, or the denied case
-// names the member.
+// Mutation (drop the condition check, or report a refused read as a missing
+// grant): the conditioned case stops warning, or the denied case names the
+// member.
 func TestDoctorBatchReportsTheLauncherGrant(t *testing.T) {
 	const launcher = "user:a@example.com"
 	for _, tc := range []struct {
@@ -747,7 +737,7 @@ func TestDoctorBatchReportsTheLauncherGrant(t *testing.T) {
 		deny     bool
 		wantInMs string
 	}{
-		{"unconditioned", []gcpfake.Binding{{Role: batchLauncherRole("proj-1234"), Members: []string{launcher}}}, false, "without the compute module's condition"},
+		{"conditioned", []gcpfake.Binding{{Role: batchLauncherRole("proj-1234"), Members: []string{launcher}, Condition: &gcpfake.IAMCondition{Title: "fugaro-jobs-only", Expression: "true"}}}, false, "do not hold "},
 		{"missing", []gcpfake.Binding{{Role: "roles/owner", Members: []string{launcher}}}, false, "do not hold "},
 		{"denied read", nil, true, "could not read the IAM policy"},
 	} {
@@ -815,37 +805,6 @@ func TestDoctorBatchReportsAnEmptyLauncherList(t *testing.T) {
 	}
 }
 
-// TestDoctorBatchReportsBothLauncherConditions: the two lists this check
-// builds are independent, so a project can hold one of each -- a launcher with
-// an unconditioned grant (a widening) and a launcher with no grant at all
-// (one that cannot start a run). Reporting only the first because it is
-// non-empty leaves the second a fact the operator never reads, and the missing
-// half is not visible in the policy the excess one is found in.
-//
-// Mutation (report misconditioned only when it is non-empty): the missing
-// launcher is not named and the assertion fails.
-func TestDoctorBatchReportsBothLauncherConditions(t *testing.T) {
-	const excess, absent = "user:a@example.com", "user:b@example.com"
-	r, f := newDoctorRig(t), newBatchFakes(t)
-	batchProvisioned(t, r, f)
-	r.withBatch(t, f, "terraform: { launchers: [\""+excess+"\", \""+absent+"\"] }\n")
-	r.crm.SetPolicy("proj-1234",
-		gcpfake.Binding{Role: batchLauncherRole("proj-1234"), Members: []string{excess}},
-		gcpfake.Binding{Role: "roles/owner", Members: []string{absent}},
-	)
-
-	c, ok := doctorCheckByID(r.runDoctorJSON(t).Checks, "batch-launcher-iam")
-	if !ok || c.OK || c.Severity != "warning" {
-		t.Fatalf("check = %+v (%v), want a warning", c, ok)
-	}
-	if !strings.Contains(c.Problem, "without the compute module's condition") || !strings.Contains(c.Problem, excess) {
-		t.Errorf("the warning does not report the unconditioned grant: %s", c.Problem)
-	}
-	if !strings.Contains(c.Problem, "do not hold that role") || !strings.Contains(c.Problem, absent) {
-		t.Errorf("the warning drops the launcher that holds no grant at all: %s", c.Problem)
-	}
-}
-
 // TestDoctorBatchDoesNotRequireTheGrantOfOperators: the grant this check reads
 // is for_each over the compute root's own launchers (modules/compute/iam.tf,
 // roots/compute/main.tf passes var.launchers and var.operators separately), and
@@ -863,8 +822,7 @@ func TestDoctorBatchDoesNotRequireTheGrantOfOperators(t *testing.T) {
 	r, f := newDoctorRig(t), newBatchFakes(t)
 	batchProvisioned(t, r, f)
 	r.withBatch(t, f, "terraform: { launchers: [\""+launcher+"\"], operators: [\""+operator+"\"] }\n")
-	// The module's own grant, on the module's own member: the launcher, with
-	// the Fugaro job-name condition, and nothing at all for the operator.
+	// The module's own grant, on the module's own member: the launcher, and nothing at all for the operator.
 	r.crm.SetPolicy("proj-1234", batchListerPolicy(launcher))
 
 	c, ok := doctorCheckByID(r.runDoctorJSON(t).Checks, "batch-launcher-iam")
@@ -1175,104 +1133,16 @@ func TestValidateAgreesWithDoctorOnTheClaim(t *testing.T) {
 	}
 }
 
-// The check asks budgetMintOn, the function a launch decides with, so these
-// configs are the states of its own answer: a budget database, with the signer
-// account a run's identity is minted through -- which mints whatever the mode
-// says and whether or not a policy is published (AB4, F7) -- and no database at
-// all, where nothing mints because no launch of the installation happens (the
-// launcher refuses it with the fix), so the pair this check reads is not what
-// stops it and the check has nothing to report.
-//
-// A database with no signer yet is refused here as well, which is the one shape
-// where an arm of this check could drift from `fugaro validate`'s offline arm:
-// the pair is the database's own (AB4, F7), and the two readers of it answer
-// for the same configs (validate_batch.go's case is a block with the same two
-// fields and no signer).
-//
-// Mutation (drop the check from doctorBatchChecks): the minting cases read as
-// absent, and every "doctor reports no batch-budget-seal check" assertion
-// fails. Mutation (read the mode again): the two off cases stop being refused,
-// which is the direction AB4 closed. Mutation (read the signer): the
-// database-with-no-signer case passes and fails here.
-func TestDoctorBatchRefusesAMintingInstallation(t *testing.T) {
-	// budgetYAML is one installation's budget block, with a database of its own
-	// per case: a policy published for one case must not be found by another.
-	budgetYAML := func(t *testing.T, mode string, publish bool, signer string) string {
-		t.Helper()
-		db := gcpfake.NewRTDB(t)
-		if publish {
-			db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-			db.Set(projectpolicy.PathShared(), map[string]any{"version": projectpolicy.Version})
+// A Batch run carries a one-time ticket and no seal key, so a budget database is
+// no reason to refuse the backend.
+func TestDoctorPassesABudgetDatabaseOnBatch(t *testing.T) {
+	r, f := newDoctorRig(t), newBatchFakes(t)
+	batchProvisioned(t, r, f)
+	r.withBatchSelected(t, f, batchBlock, batchLists+"budget: { mode: enforce, per_run_usd: 5, firebase_project: proj-1234, rtdb_url: "+gcpfake.NewRTDB(t).URL+", token_signer: "+testSigner+" }\n")
+	for _, c := range r.runDoctorJSON(t).Checks {
+		if strings.HasPrefix(c.ID, "batch-") && !c.OK && c.Severity == "" {
+			t.Errorf("a budget database refuses the backend: %+v", c)
 		}
-		block := "budget: { mode: " + mode + ", per_run_usd: 5, firebase_project: proj-1234, rtdb_url: " + db.URL
-		if signer != "" {
-			block += ", token_signer: " + signer
-		}
-		return block + " }\n"
-	}
-	for _, tc := range []struct {
-		name       string
-		mode       string
-		publish    bool
-		noDatabase bool
-		noSigner   bool
-		mints      bool
-	}{
-		{name: "a budget mode that mints", mode: "enforce", mints: true},
-		{name: "a mode that says off with nothing published", mode: "off", mints: true},
-		{name: "a mode that says off with a published policy", mode: "off", publish: true, mints: true},
-		{name: "a database with no signer yet", mode: "enforce", noSigner: true, mints: true},
-		{name: "an installation with no budget database", noDatabase: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r, f := newDoctorRig(t), newBatchFakes(t)
-			batchProvisioned(t, r, f)
-			signer := testSigner
-			if tc.noSigner {
-				signer = ""
-			}
-			block := batchLists + budgetYAML(t, tc.mode, tc.publish, signer)
-			if tc.noDatabase {
-				block = batchLists + "budget: { per_run_usd: 5 }\n"
-			}
-			r.withBatchSelected(t, f, batchBlock, block)
-			o := r.runDoctorJSON(t)
-			c, ok := doctorCheckByID(o.Checks, "batch-budget-seal")
-			if !ok {
-				t.Fatalf("doctor reports no batch-budget-seal check for an installation that selects the backend")
-			}
-			if !tc.mints {
-				if !c.OK {
-					t.Fatalf("an installation that does not mint is refused by the pair check: %+v", c)
-				}
-				return
-			}
-			if c.OK {
-				t.Fatalf("an installation that mints and selects the backend reads ok: %+v", c)
-			}
-			if c.Severity != "" {
-				t.Errorf("the pair has severity %q, want doctor's own hard failure: an installation that selects the backend is refused for it", c.Severity)
-			}
-			for _, want := range []string{"mints budget tokens", "docs/budget-token-channel/spec.md", "§1.6"} {
-				if !strings.Contains(c.Problem, want) {
-					t.Errorf("the finding does not name %q: %s", want, c.Problem)
-				}
-			}
-			// The repair is the installation's own answer, and it is the one
-			// thing provisioning cannot change: this backend stays unselected.
-			for _, want := range []string{"cloud-run", "Task 14"} {
-				if !strings.Contains(c.Fix, want) {
-					t.Errorf("the fix does not name %q: %s", want, c.Fix)
-				}
-			}
-			if !o.OK {
-				// The gate itself: doctor refuses the installation, not merely
-				// one of its lines.
-				if len(failingChecks(o)) == 0 {
-					t.Errorf("doctor is refused with no hard failure to name: %+v", o.Checks)
-				}
-			}
-		})
 	}
 }
 
@@ -1479,10 +1349,9 @@ var batchGateConditions = []batchGateCondition{
 		alter: func(_ *testing.T, r *doctorRig, _ batchRigFakes) {
 			r.crm.SetPolicy("proj-1234", batchProvisionedPolicyWithoutLink()...)
 		}},
-	{name: "the launchers' conditioned grant", id: "batch-launcher-iam", want: "without the compute module's condition",
+	{name: "the launchers' grant", id: "batch-launcher-iam", want: "cannot watch or cancel a Batch run",
 		alter: func(_ *testing.T, r *doctorRig, _ batchRigFakes) {
-			r.crm.SetPolicy("proj-1234", append([]gcpfake.Binding{
-				{Role: batchLauncherRole("proj-1234"), Members: []string{batchLauncher}}}, batchProvisionedPolicy()[1:]...)...)
+			r.crm.SetPolicy("proj-1234", batchProvisionedPolicy()[1:]...)
 		}},
 	{name: "the service's actAs on the batch job account", id: "batch-run-account-actas", want: "cannot act as the batch job account",
 		alter: func(_ *testing.T, _ *doctorRig, f batchRigFakes) {

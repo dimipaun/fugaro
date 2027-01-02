@@ -109,40 +109,54 @@ func TestTheServiceSwitchIsReadFromTheLiveService(t *testing.T) {
 		{"no workdir", "", unreadable, true, true},
 		{"old workdir that says on", "on", unreadable, false, false},
 		{"no workdir, off live", "", unreadable, false, false},
+		{"old workdir that says on", "on", inFlight, false, false},
 	} {
-		t.Run(tc.name+", "+tc.state, func(t *testing.T) {
-			r := batchSwitchRig(t, localcfg.BatchOptInWithdrawn, tc.workdir == "on")
-			liveBatchSwitch(r, tc.live)
-			if tc.workdir == "" {
-				r.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceURL+"\n")
-				if err := os.Remove(filepath.Join(r.root(), infra.VarsFile)); err != nil {
-					t.Fatal(err)
+		for _, session := range []string{"", "1"} {
+			if session != "" && tc.state == unreadable {
+				continue // an agent's update stops before it plans
+			}
+			t.Run(strings.TrimSuffix(tc.name+", "+tc.state+", agent "+session, ", agent "), func(t *testing.T) {
+				r := batchSwitchRig(t, localcfg.BatchOptInWithdrawn, tc.workdir == "on")
+				if session != "" {
+					agentSession(t)
 				}
-			}
-			if tc.state == inFlight {
-				launchedBatchRun(t, r.initRig, "")
-			} else {
-				publishedRig(t, r.initRig).moveProject(t, []byte("batch: [\n"))
-			}
-			out, errOut, err := executeStdin(t, "", "update")
-			if got := credentialsServiceEntry(t, r)["batch_on"] == true; got != tc.want {
-				t.Errorf("the service's switch is %v live and the update writes %v, want %v (%v)\n%s", tc.live, got, tc.want, err, out+errOut)
-			}
-		})
+				liveBatchSwitch(r, tc.live)
+				if tc.workdir == "" {
+					r.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceURL+"\n")
+					if err := os.Remove(filepath.Join(r.root(), infra.VarsFile)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.state == inFlight {
+					launchedBatchRun(t, r.initRig, "")
+				} else {
+					publishedRig(t, r.initRig).moveProject(t, []byte("batch: [\n"))
+				}
+				out, errOut, err := executeStdin(t, "", "update")
+				if got := credentialsServiceEntry(t, r)["batch_on"] == true; got != tc.want {
+					t.Errorf("the service's switch is %v live and the update writes %v, want %v (%v)\n%s", tc.live, got, tc.want, err, out+errOut)
+				}
+			})
+		}
 	}
 }
 
 // A service that is there and cannot be read stops the update before its tfvars
 // turn the switch off.
 func TestAnUnreadableServiceStopsTheSwitch(t *testing.T) {
-	r := batchSwitchRig(t, localcfg.BatchOptInWithdrawn, true)
-	liveServices(t, r, true)
-	out, errOut, err := executeStdin(t, "", "update")
-	if err == nil || !strings.Contains(err.Error(), "cannot update the credentials service") {
-		t.Errorf("err = %v, want the update stopped\n%s", err, out+errOut)
-	}
-	if credentialsServiceEntry(t, r)["batch_on"] != true {
-		t.Error("the switch moved on a service the update could not read")
+	for _, agent := range []bool{false, true} {
+		r := batchSwitchRig(t, localcfg.BatchOptInWithdrawn, true)
+		if agent {
+			agentSession(t)
+		}
+		liveServices(t, r, true)
+		out, errOut, err := executeStdin(t, "", "update")
+		if err == nil || !strings.Contains(err.Error(), "cannot update the credentials service") {
+			t.Errorf("agent %v: err = %v, want the update stopped\n%s", agent, err, out+errOut)
+		}
+		if credentialsServiceEntry(t, r)["batch_on"] != true {
+			t.Errorf("agent %v: the switch moved on a service the update could not read", agent)
+		}
 	}
 }
 
@@ -215,6 +229,10 @@ func TestTheServiceSwitchFollowsThePublishedOptIn(t *testing.T) {
 			staleBatchMachine(t, r.initRig, tc.published)
 			if out, errOut, err := executeStdin(t, "", "update"); err != nil {
 				t.Fatalf("the update: %v\n%s", err, out+errOut)
+			}
+			// A deleted role cannot be created again for weeks, so an opt-out keeps it.
+			if got, want := credentialsServiceEntry(t, r)["batch_role"] == true, tc.published != ""; got != want {
+				t.Errorf("published %q: the job reader role is kept %v, want %v", tc.published, got, want)
 			}
 			if got := credentialsServiceEntry(t, r)["batch_on"] == true; got != tc.want {
 				t.Errorf("this machine says %s, the published config %q: the service's switch is %v, want %v", tc.local, tc.published, got, tc.want)
