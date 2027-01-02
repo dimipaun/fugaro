@@ -35,7 +35,9 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -137,6 +139,14 @@ func (c *cycle) merge(ctx context.Context) error {
 			continue
 		}
 		c.bind(i)
+		ops, err := c.followUpsOfMerged(ctx, ops)
+		if err != nil {
+			return err
+		}
+		if len(ops) == 0 {
+			c.settle()
+			continue
+		}
 		// The merge is a write like the fold's: a node whose size fence refuses
 		// it is compacted and the patch applied once more (applyOrCompact), and
 		// a node that still will not take it is named (Overflow) and left for
@@ -157,10 +167,15 @@ func (c *cycle) merge(ctx context.Context) error {
 			return err
 		}
 		c.settle()
+		for _, op := range ops {
+			if w := op.WorkItem; w != nil && w.Phase != nil && *w.Phase == PhaseBlocked && w.Note != nil {
+				c.rep.Blocked++
+				c.say(ctx, Notification{Kind: NotifyDecisionNeeded, Subject: w.ID, Text: *w.Note})
+			}
+		}
 	}
 	// The read reaches every node, so the cycle comes back to the node it was
-	// working on: the state node's own turn — the plan, then the ladder, the
-	// long-run rule and the decision — follows the merge.
+	// working on: the state node's own turn follows the merge.
 	c.bind(0)
 	return nil
 }
@@ -285,6 +300,7 @@ func (c *cycle) mergeWaits(states []State) []mergeGroup {
 type mergeItem struct {
 	node   int
 	id     string
+	runID  string
 	number int
 }
 
@@ -328,11 +344,72 @@ func (c *cycle) mergeRepo(ctx context.Context, seams *MergeWaitSeams, states []S
 			warnMergeRead(ctx, seams, g.repo, err)
 			continue
 		}
+		if state == MergeMerged || state == MergeClosed {
+			w, _ := states[it.node].Item(it.id)
+			err := c.ownPR(ctx, states[it.node], w, it.runID, it.number)
+			if errors.As(err, new(*otherPR)) {
+				// Blocked, because neither an approval nor a cancel moves an item in review.
+				blocked, off := PhaseBlocked, true
+				note := fmt.Sprintf("its run names pull request %d, which is not its own work: approve it again to start over, or cancel it", it.number)
+				ops = append(ops, nodeOp{node: it.node, op: Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Phase: &blocked, Note: &note, ClearApproval: &off}}})
+				continue
+			}
+			if err != nil {
+				c.noteReview(states[it.node], it.id, err)
+				warnMergeRead(ctx, seams, g.repo, err)
+				continue
+			}
+		}
 		if op, ok := c.mergeOp(states[it.node], it, state); ok {
 			ops = append(ops, op)
 		}
 	}
 	return ops
+}
+
+// otherPR is a pull request that a run's record names and that is not its item's.
+type otherPR struct {
+	number int
+	why    string
+}
+
+func (e *otherPR) Error() string {
+	return fmt.Sprintf("its run names pull request %d, which is not this item's own work: %s", e.number, e.why)
+}
+
+// ownPR refuses pull request number, which the record of run names, where the
+// host shows that it is not w's own: the record is the run's to rewrite (F12).
+// *otherPR is that answer; any other error is a read to try again.
+func (c *cycle) ownPR(ctx context.Context, s State, w WorkItem, run string, number int) error {
+	if w.Adopted {
+		// A person launched it, on any pull request, and the state does not say which.
+		return nil
+	}
+	if c.tick.Land.Host == nil {
+		return errors.New("nothing can check whose pull request it is")
+	}
+	f, err := c.tick.Land.Host.LandFacts(ctx, w.Repo, run)
+	pr := f.Read.PR
+	if err != nil && pr.Number != number {
+		return err
+	}
+	if pr.Number != number {
+		return cmp.Or(f.ReadErr, errors.New("its pull request could not be read from its host"))
+	}
+	f.State = s
+	if len(f.Authors) == 0 {
+		// Fugaro's own account is not known, or a service of the release behind does
+		// not name it: a fork and the branch still tell.
+		f.Read.PR.AuthorID = cmp.Or(pr.AuthorID, "unknown")
+		f.Authors = []string{f.Read.PR.AuthorID}
+	}
+	it := landRun(s, w.ID)
+	// A person may merge it into another base. Landing still holds it to the base.
+	it.Base = pr.Base
+	if why := notTheItems(f, w, it); why != "" {
+		return &otherPR{number, why}
+	}
+	return nil
 }
 
 // mergeItems is the pull request each item of one group waits on: the number
@@ -361,7 +438,7 @@ func (c *cycle) mergeItems(ctx context.Context, g mergeGroup) ([]mergeItem, erro
 	var out []mergeItem
 	for _, it := range g.items {
 		if r, ok := byRun[it.runID]; ok && r.PRNumber > 0 {
-			out = append(out, mergeItem{node: it.node, id: it.id, number: r.PRNumber})
+			out = append(out, mergeItem{node: it.node, id: it.id, runID: it.runID, number: r.PRNumber})
 		}
 	}
 	return out, nil

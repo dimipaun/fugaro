@@ -438,20 +438,6 @@ var jsonCases = map[string]jsonCase{
 			return []string{"models", "ls"}
 		},
 	},
-	"escalation ls": {
-		reads: true,
-		run: func(t *testing.T) []string {
-			escalationRig(t)
-			return []string{"escalation", "ls"}
-		},
-	},
-	"escalation show": {
-		reads: true,
-		run: func(t *testing.T) []string {
-			escalationRig(t)
-			return []string{"escalation", "show", escalationItemID}
-		},
-	},
 	"models search": {
 		reads: true,
 		run: func(t *testing.T) []string {
@@ -529,6 +515,33 @@ var jsonCases = map[string]jsonCase{
 				t.Fatal(err)
 			}
 			return []string{"orchestrator", "unapprove", "add-endpoint"}
+		},
+	},
+	"orchestrator submit": {
+		run: func(t *testing.T) []string {
+			newOrchestratorFixture(t)
+			asPerson(t)
+			return []string{"orchestrator", "submit", submitBrief(t, "# Task: Add the endpoint\n"), "--repo", "acme/repo"}
+		},
+	},
+	"orchestrator pause": {
+		run: func(t *testing.T) []string {
+			f := newOrchestratorFixture(t)
+			seedOrchestratorState(t, f, workItemUpsert("add-endpoint", "Add the endpoint"))
+			return []string{"orchestrator", "pause", "add-endpoint"}
+		},
+	},
+	"orchestrator resume": {
+		run: func(t *testing.T) []string {
+			f := newOrchestratorFixture(t)
+			seedOrchestratorState(t, f, workItemUpsert("add-endpoint", "Add the endpoint"))
+			return []string{"orchestrator", "resume", "add-endpoint"}
+		},
+	},
+	"orchestrator land": {
+		run: func(t *testing.T) []string {
+			newLandTaskFixture(t)
+			return []string{"orchestrator", "land", "T1"}
 		},
 	},
 	"orchestrator patch": {

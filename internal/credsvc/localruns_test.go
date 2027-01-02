@@ -28,7 +28,7 @@ func TestLocalRunsRoutes(t *testing.T) {
 			t.Errorf("%s is refused", path)
 		}
 	}
-	for _, path := range []string{SignPath, VerifyPath, SlipPath, GitHubReadPath, MergeMintPath, "/v1/identity/ticket",
+	for _, path := range []string{SignPath, VerifyPath, SlipPath, GitHubReadPath, MergeMintPath, BitbucketMergePath, BitbucketDraftPath, "/v1/identity/ticket",
 		WorkflowSecretsPath, "/v1/messages/", BitbucketProxyPrefix + "../act"} {
 		if LocalRunRoute(path, projectpolicy.LocalRunsNoSecrets) {
 			t.Errorf("%s is admitted", path)

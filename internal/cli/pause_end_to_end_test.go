@@ -204,7 +204,7 @@ func pauseWorldUp(t *testing.T) *pauseWorld {
 			token.WithIAMEndpoint(w.iam.URL))
 	}
 	t.Cleanup(func() { credsvc.IdentitySignerFor = prevSigner })
-	w.itk = w.identityToolkit()
+	w.itk = identityToolkit(t, w.idToken)
 	w.meta = w.metadataServer()
 	w.publish(t)
 	w.pauseAnswers()
@@ -337,8 +337,8 @@ func (w *pauseWorld) pauseAnswers() {
 // key set `AuthConfig.Keys` publishes — so the exchange is the same exchange
 // (the custom token the launcher sealed, the developer claims Firebase
 // flattens) and only the signature is this fixture's own.
-func (w *pauseWorld) identityToolkit() *httptest.Server {
-	t := w.t
+func identityToolkit(t *testing.T, idToken func(uid string, extra map[string]any) string) *httptest.Server {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		switch r.URL.Path {
@@ -358,15 +358,15 @@ func (w *pauseWorld) identityToolkit() *httptest.Server {
 			uid, _ := claims["uid"].(string)
 			extra, _ := claims["claims"].(map[string]any)
 			writeJSONBody(rw, map[string]any{
-				"idToken": w.idToken(uid, extra), "refreshToken": "rt-" + uid,
+				"idToken": idToken(uid, extra), "refreshToken": "rt-" + uid,
 				"expiresIn": "3600", "isNewUser": true,
 			})
 		case "/v1/token":
 			form, _ := url.ParseQuery(string(body))
 			uid := strings.TrimPrefix(form.Get("refresh_token"), "rt-")
 			writeJSONBody(rw, map[string]any{
-				"access_token": w.idToken(uid, nil), "expires_in": "3600", "token_type": "Bearer",
-				"refresh_token": form.Get("refresh_token"), "id_token": w.idToken(uid, nil), "user_id": uid,
+				"access_token": idToken(uid, nil), "expires_in": "3600", "token_type": "Bearer",
+				"refresh_token": form.Get("refresh_token"), "id_token": idToken(uid, nil), "user_id": uid,
 			})
 		default:
 			t.Errorf("the identity toolkit was asked for %s, which is neither of the two calls Firebase Auth answers", r.URL.Path)

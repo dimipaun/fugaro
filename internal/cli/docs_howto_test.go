@@ -29,7 +29,6 @@ var gcpSetupHowTos = []string{
 	"model-ab-testing.md",
 	"project-skills.md",
 	"graph-refresh.md",
-	"merge-rules.md",
 }
 
 // TestDocsGCPSetupLinksEveryHowTo: the page is the short one, so each topic it

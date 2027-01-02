@@ -525,7 +525,7 @@
     },
     "from_findings": {
       "type": "boolean",
-      "description": "True marks a follow-up launched from a review's own findings (`fugaro run --pr N --review-run R`, task.Spec.FromFindings, R2/F30): such a run's task text is the rendered findings followed by the person's TEXT, and only the person's part is a brief — the rest is a reviewer's words, and quoting them as the spec would make a reviewer the author of the brief the next review judges against (F25). Absent — and so false — for every other launch, which is every spec written before this field, so such a spec is byte-identical to the previous release's."
+      "description": "True marks a run whose task text carries a review's findings: one a picked move launched, where `own_text` is the approved brief, or a follow-up launched from a review's own findings (`fugaro run --pr N --review-run R`, task.Spec.FromFindings, R2/F30): such a run's task text is the rendered findings followed by the person's TEXT, and only the person's part is a brief — the rest is a reviewer's words, and quoting them as the spec would make a reviewer the author of the brief the next review judges against (F25). Absent — and so false — for every other launch, which is every spec written before this field, so such a spec is byte-identical to the previous release's."
     },
     "own_text": {
       "type": "string",

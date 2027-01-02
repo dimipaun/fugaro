@@ -105,6 +105,9 @@ func readRouteAnswer(status int, body []byte) (identitywire.LaunchResponse, int,
 		return out, lrAbsent, ""
 	}
 	if _, ok := identitywire.LaunchReason(e.Error); ok {
+		if r, ok := identitywire.IntentReason(e.Reason); ok {
+			return out, lrRefused, r
+		}
 		forbidden := e.Error == identitywire.LaunchRejected && e.Message == identitywire.LaunchRefusalMessage(identitywire.LaunchRejectedForbidden)
 		if forbidden {
 			return out, lrRefused, identitywire.LaunchRejectedForbidden

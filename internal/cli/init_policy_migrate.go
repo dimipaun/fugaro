@@ -445,6 +445,17 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
 				Changed: strings.Join(changed, ", ") + " merged with this machine's entries"})
 		}
+		// So do the settings the node holds no value for.
+		for _, add := range settingsTheNodeLacks(lc, old) {
+			patched, err := patchPolicyJSON(base, add.key, add.v)
+			if err != nil {
+				return nil, true, userErr("editing %s: %v; nothing was written", projectpolicy.PathShared(), err)
+			}
+			add.set()
+			moved, base, m.moved = patched, patched, patched
+			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
+				Changed: fmt.Sprintf("%s is now %s, with this machine's values where none was published", add.key, jsonText(add.v))})
+		}
 		// The engines land the same way (D5103 as amended): the file's merged
 		// over the node's, and no other member of the node is touched. It asks
 		// the file and the node alone, so an update that stopped before this
@@ -3092,6 +3103,11 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 		var owed *policyOwedError
 		if errors.As(err, &owed) && s.e.r.pin != nil && s.e.r.pin.projectGen != 0 {
 			s.e.r.warn(owed.kind)
+			// Nothing was written, so Verify has no write to hold the node to; a node
+			// left at a version this release cannot read still fails there.
+			if !m.raisesVersion() {
+				s.forget()
+			}
 			return initflow.Outcome{Detail: "left for fugaro apply", Warned: true}, nil
 		}
 		return initflow.Outcome{}, err

@@ -69,7 +69,7 @@ func TestPlanNodeRoundTrip(t *testing.T) {
 	if etag == "" {
 		t.Fatal("an absent plan node loaded with no ETag: the first save would have no precondition")
 	}
-	if s.SchemaVersion != orchestrator.SchemaVersion || s.AgentID != daemonID || s.Role != orchestrator.RoleOrchestrator {
+	if s.SchemaVersion != orchestrator.HeldSchemaVersion || s.AgentID != daemonID || s.Role != orchestrator.RoleOrchestrator {
 		t.Fatalf("an absent plan node loaded as %+v, not this project's empty state", s)
 	}
 
@@ -189,7 +189,7 @@ func TestBacklogNodeRoundTrip(t *testing.T) {
 	if etag == "" {
 		t.Fatal("an absent backlog node loaded with no ETag: the first save would have no precondition")
 	}
-	if s.SchemaVersion != orchestrator.SchemaVersion || s.AgentID != daemonID || s.Role != orchestrator.RoleOrchestrator {
+	if s.SchemaVersion != orchestrator.HeldSchemaVersion || s.AgentID != daemonID || s.Role != orchestrator.RoleOrchestrator {
 		t.Fatalf("an absent backlog node loaded as %+v, not this project's empty state", s)
 	}
 

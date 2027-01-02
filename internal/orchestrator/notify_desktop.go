@@ -36,7 +36,7 @@ func (s *DesktopSink) Notify(ctx context.Context, n Notification) error {
 		next = s.Next.Notify(ctx, n)
 	}
 	switch n.Kind {
-	case NotifyDecisionNeeded, NotifyCycleBlocked, NotifyPauseHalted:
+	case NotifyDecisionNeeded, NotifyCycleBlocked, NotifyRunsSpent, NotifyPauseHalted:
 		return errors.Join(next, s.show(ctx, "", n.Line()))
 	}
 	return next

@@ -65,25 +65,9 @@ func BriefRun(body string) (runID string, ok bool) {
 // TransitionMarker is the marker that ends the comment the ladder posts when
 // an item moves to rung: the run that wrote it and the rung it moved to.
 // rung is one of the ladder's own names (R0-R4); a marker carrying anything
-// else is not one TransitionOf reads.
+// else is not one FugaroRun reads.
 func TransitionMarker(runID, rung string) string {
 	return transitionPrefix + runID + " rung=" + rung + markerSuffix
-}
-
-// TransitionOf reports whether body carries a ladder transition marker,
-// naming the run that posted it and the rung it moved the item to. It reads
-// the marker, so it reports a marker somebody typed as readily as one Fugaro
-// wrote: whether the comment is really Fugaro's is the caller's call, the
-// same one FugaroRun leaves to its caller (Comment.Self), and a caller that
-// acts on the rung has to make it. A rung the ladder has no name for is not a
-// transition this reads. The last transition marker in the body wins, for
-// FugaroRun's reason.
-func TransitionOf(body string) (runID, rung string, ok bool) {
-	if ms := transitionRE.FindAllStringSubmatch(body, -1); len(ms) > 0 {
-		last := ms[len(ms)-1]
-		return last[1], last[2], true
-	}
-	return "", "", false
 }
 
 // FugaroRun reports whether body is a comment Fugaro posted, and which run

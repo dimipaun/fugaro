@@ -14,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -166,6 +167,17 @@ func TestUnapproveRefusesAStartedItem(t *testing.T) {
 	}
 }
 
+func TestUnapproveOfAnItemInReviewNamesThePause(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	w := shardItem("wi-1", "In review", "small")
+	w.Phase = orchestrator.PhaseReview
+	seedV10(t, f, orchestratorPath(t, orchestrator.StateNode), orchestratorTestID, w)
+	_, _, err := runOrchestrator(t, "", "orchestrator", "unapprove", "wi-1")
+	if err == nil || !strings.Contains(err.Error(), "orchestrator pause") || strings.Contains(err.Error(), "fugaro cancel") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 // A printed line approves in the project it was printed for: two projects may
 // hold the same backlog id, and here the environment selects the other one.
 func TestApproveLineKeepsTheProjectItWasPrintedFor(t *testing.T) {
@@ -246,9 +258,11 @@ func TestUnapproveNamesWhatStopsASpentApproval(t *testing.T) {
 	at := orchestratorTestNow.Add(-2 * time.Hour)
 	spent := shardItem("wi-1", "Spent", "small")
 	spent.Phase, spent.RunID, spent.Attempts, spent.SpentApprovalAt = orchestrator.PhaseFailed, "20261107-100000-bbbb", 2, &at
+	spent.RunsLeft = new(int)
+	*spent.RunsLeft = 2
 	never := shardItem("wi-2", "Never approved", "small")
 	seed := func(path string, held bool) {
-		s := orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID,
+		s := orchestrator.State{SchemaVersion: 10, AgentID: orchestratorTestID,
 			Role: orchestrator.RoleOrchestrator, WorkItems: []orchestrator.WorkItem{spent, never}}
 		for n, run := range []string{"20261107-090000-aaaa", "20261107-100000-bbbb"} {
 			s.Intents = append(s.Intents, orchestrator.Intent{ID: orchestrator.IntentID("wi-1", n+1), RunID: run,
@@ -543,4 +557,33 @@ func TestPatchPlanApprovalNamesTheRunningItemItSkips(t *testing.T) {
 		t.Fatalf("err %v, --json %s", err, out)
 	}
 	orchestratorDocMatchesSchema(t, out)
+}
+
+// The limit an approval stores is the published one: neither this checkout's
+// config nor the patch can raise it, and one that cannot be read is the default.
+func TestApproveStoresThePublishedRunsPerTask(t *testing.T) {
+	for name, tc := range map[string]struct {
+		node any
+		want projectpolicy.RunsPerTask
+	}{
+		"published":   {map[string]any{"version": projectpolicy.Version, "orchestrator_runs_per_task": 3}, 3},
+		"unset":       {map[string]any{"version": projectpolicy.Version}, projectpolicy.DefaultRunsPerTask},
+		"unreadable":  {"not a policy", projectpolicy.DefaultRunsPerTask},
+		"unpublished": {nil, projectpolicy.DefaultRunsPerTask},
+	} {
+		f := newOrchestratorFixture(t)
+		asPerson(t)
+		if tc.node != nil {
+			f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+			f.db.Set(projectpolicy.PathShared(), tc.node)
+		}
+		f.appendConfig(t, "orchestrator_runs_per_task: 40\n")
+		seedOrchestratorState(t, f, workItemUpsert("a", "A"))
+		if out, _, err := runOrchestrator(t, "", "orchestrator", "approve", "a"); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		if w := storedOrchestratorState(t, f).WorkItems[0]; w.RunsLeft == nil || *w.RunsLeft != int(tc.want) {
+			t.Errorf("%s: %+v, want %d runs left", name, w, tc.want)
+		}
+	}
 }

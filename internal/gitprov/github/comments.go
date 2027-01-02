@@ -153,7 +153,8 @@ func (p *Provider) readAppSlug(ctx context.Context) (slug, what string, err erro
 			return "", "the credentials service's mint", err
 		}
 		if slug = src.AppSlug(); slug == "" {
-			return "", "the credentials service's mint", errNoAppKey
+			// Not for good: the service may have failed to read it, or be updated.
+			return "", "the credentials service's mint", errors.New("its answer names no App")
 		}
 		return slug, "the credentials service's mint", nil
 	}

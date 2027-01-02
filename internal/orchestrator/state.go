@@ -33,14 +33,16 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/escalation"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/tier"
 )
 
-// SchemaVersion is the state schema this release writes. A node carrying an
-// older one is raised by Migrate before it is used; one carrying a newer one
+// SchemaVersion is the newest state schema this release writes, once `fugaro
+// update` has raised it (RaisedPath); HeldSchemaVersion until then. A node
+// carrying an older one is raised before it is used; one carrying a newer one
 // is refused, because this release cannot know what a later one meant by it.
 //
 // It goes up whenever a field is added, and not only whenever one changes
@@ -50,12 +52,17 @@ import (
 // the version is what tells it to stop instead (F20 of docs/outer-loop-
 // escalation, where the ladder's ledger bought the same bump, and E12 of the
 // same plan, where the block's repo and run id did).
-const SchemaVersion = 9
+const SchemaVersion = 10
 
-// ApprovalAttempts is what one approval covers: the attempt the person
-// approved and at most one automatic retry of that same spec (the owner's
-// ruling of 2026-11-04). A second failure needs a new approval, which is why
-// the allowance is spent by the retry's own intent and not by the first.
+// HeldSchemaVersion is what is written until `fugaro update` has deployed a
+// credentials service that reads SchemaVersion: the one before it refuses a
+// field it does not know, and with it every launch of the daemon.
+const HeldSchemaVersion = 9
+
+// ApprovalAttempts is what a plan starts by itself under one approval: the
+// attempt the person approved and at most one automatic retry of that same spec
+// (the owner's ruling of 2026-11-04). The task's limit is WorkItem.RunsLeft's;
+// an approval that stored none covers these two runs and no more.
 const ApprovalAttempts = 2
 
 // RetentionWindow is the longest window any spawn cap counts over — the
@@ -123,14 +130,13 @@ const (
 	MaxIntents   = 64
 	MaxArchived  = 64
 	MaxDependsOn = 32
+	MaxFootprint = 64
 
 	// MaxEscalationTransitions bounds the ladder's ledger on one item. The
 	// transitions are append-only, so the bound is what keeps the ledger from
-	// growing without end on an item the ladder keeps acting on: the rungs it
-	// may enter are a handful (D2042's list is six runs at most), and this is
-	// the ceiling a bug cannot walk past.
+	// growing without end, and a release that still writes one is held to it.
 	MaxEscalationTransitions = 16
-	// MaxOuterAttempts bounds the ladder runs one item may spend, counted
+	// MaxOuterAttempts bounds the ladder runs one ledger may count, counted
 	// apart from ApprovalAttempts (D2042, G15).
 	MaxOuterAttempts = 16
 
@@ -145,6 +151,7 @@ const (
 	MaxAnswerRunes    = 600
 	MaxOutcomeRunes   = 80
 	MaxActorNameRunes = 100
+	MaxFootprintRunes = 200
 )
 
 // Phase is where a work item stands. It is the item's own vocabulary and not
@@ -185,7 +192,8 @@ func (p Phase) Known() bool {
 	return false
 }
 
-// Done reports whether p is a phase a work item never leaves.
+// Done reports whether p is a phase a work item never leaves, but for a cancelled
+// one whose pull request turns out to have merged (CanMove).
 func (p Phase) Done() bool { return p == PhaseDone || p == PhaseCancelled }
 
 // terminal reports whether p is a phase a run has stopped in: done, cancelled
@@ -211,9 +219,6 @@ func (p Phase) Startable() bool {
 	return p == PhaseQueued || p == PhaseFailed || p == PhaseBlocked
 }
 
-// NeedsApproval reports whether nothing runs for w until a person approves it.
-func (w WorkItem) NeedsApproval() bool { return w.Approved == nil && w.Phase.Startable() }
-
 // CanMoveTo reports whether an item may move from p to next, by the spec's
 // table: queued -> running -> review -> done, any active phase -> failed,
 // blocked or cancelled, and failed or blocked -> queued, which is the path a
@@ -236,6 +241,30 @@ func (p Phase) CanMoveTo(next Phase) bool {
 	return false
 }
 
+// CanMove is CanMoveTo with the moves landing and the next-move step make, which
+// wait for schema 10. They are not in CanMoveTo because the folds ask that one
+// whether a late report may move an item, and it may not reopen a stopped one.
+func (s State) CanMove(from, to Phase) bool {
+	if from.CanMoveTo(to) {
+		return true
+	}
+	if s.SchemaVersion < 10 {
+		return false
+	}
+	switch from {
+	case PhaseFailed:
+		return to == PhaseReview
+	case PhaseBlocked:
+		return to == PhaseReview || to == PhaseDone
+	case PhaseReview:
+		return to == PhaseQueued
+	case PhaseCancelled:
+		// Cancelled while it was landing, and the merge was faster.
+		return to == PhaseDone
+	}
+	return false
+}
+
 // Class is who is acting on the state: the person at a terminal, the session
 // that carries an item's work, the daemon's own tick, or the decision agent.
 // It is a field's whole provenance as well as an actor's identity, so Fact.By
@@ -245,7 +274,8 @@ type Class string
 // The four classes. A session acts for the person whose credentials it holds,
 // so it lands every op a person may — approving a work item or a plan's items,
 // setting the goal, closing a decision that waits on a person (the owner's
-// ruling of 2026-11-29, amending D1225). The daemon and the decision agent act
+// ruling of 2026-11-29, amending D1225) — but the word to land (applyLand)
+// and another approval of an item whose runs are used up (RunsSpentError). The daemon and the decision agent act
 // with nobody watching and land none of those: the daemon's cycle never
 // approves what it filed (D1226), and the decision agent proposes rather than
 // decides.
@@ -355,11 +385,9 @@ type Approval struct {
 // when it entered it, how many ladder runs it has spent, and every transition
 // that got it there (docs/outer-loop-escalation, E7).
 //
-// It is bookkeeping (bookkeepingFields), and that is what makes the ladder
-// usable: the ledger changes on every rung, and an approval that fell off at
-// each change would have the daemon asking a person for a go on work they
-// already approved (D2042). Only the daemon writes it, and the patch appends
-// to it rather than replacing it.
+// Nothing writes one any more: the next-move step replaced the ladder. An item of
+// an earlier release still carries its own, which is read and written back whole.
+// It is bookkeeping (bookkeepingFields), so it moves no approval (D2042).
 //
 // Nothing here is free text (G8). A rung, a reason code, a count, times, a
 // head, a repository name and a run id: every string is a value of a closed
@@ -373,12 +401,9 @@ type Escalation struct {
 	// (E12, F27): the reports job's grant covers this block and nothing above
 	// it, so a per-repository digest filters on Repo, and RunID is the join to
 	// the run record that carries the chain's pull request, hours and cost.
-	// Both are the daemon's: a patch that names neither writes a block without
-	// them, and only the daemon's own ladder writes these.
 	Repo  string `json:"repo,omitempty"`
 	RunID string `json:"run_id,omitempty"`
-	// Rung is the rung the item is at, and it is the highest it has entered:
-	// the ladder does not walk back down, and Apply refuses a patch that tries.
+	// Rung is the rung the item is at, and it is the highest it has entered.
 	Rung escalation.Rung `json:"rung"`
 	// EnteredAt is when the item entered that rung, on the server clock. It is
 	// the last transition's own time, so the two cannot disagree.
@@ -398,8 +423,7 @@ type Escalation struct {
 // entered, why, when, and the head it was looking at.
 type Transition struct {
 	// From is the rung the item was at. Absent on the first transition, which
-	// is an item entering the ladder: the zero Rung means "none" here as it
-	// does in escalation.Facts.Reached.
+	// is an item entering the ladder: the zero Rung means "none" here.
 	From escalation.Rung `json:"from,omitempty"`
 	// To is the rung it entered. It is never empty: a transition to nowhere
 	// records nothing.
@@ -410,9 +434,7 @@ type Transition struct {
 	// At is when it happened, on the server clock.
 	At time.Time `json:"at"`
 	// HeadSHA is the head the ladder was looking at, and it is what rung 0 is
-	// spent by: a head already in the ledger has had its rebase, so the ladder
-	// does not rebase it again (escalation.Facts.RebasedHeads). Absent when the
-	// rung has no head of its own.
+	// spent by. Absent when the rung has no head of its own.
 	HeadSHA string `json:"head_sha,omitempty"`
 }
 
@@ -490,21 +512,80 @@ type WorkItem struct {
 	Note     string `json:"note,omitempty"`
 	// Adopted marks an item the daemon wrote for a run already in flight when
 	// it took the id over (D2702): the run was started by something else, so
-	// the item is the daemon's record of it rather than a launch it planned,
-	// and the ladder skips every rung that merges until a person approves it.
+	// the item is the daemon's record of it rather than a launch it planned.
 	// It is the daemon's alone to write, and it is bookkeeping: an item marked
 	// adopted is still the work the same brief describes, and a mark that
 	// moved the digest would revoke an approval a person then has to give
 	// again for a run they did not start.
 	Adopted bool `json:"adopted,omitempty"`
-	// Escalation is the ladder's ledger, absent until the ladder first acts on
-	// the item. It is the daemon's alone to write (applyUpsert) and it is
-	// bookkeeping, so a rung change leaves a standing approval where it is.
+	// Escalation is the ledger the old ladder left on the item. No patch writes
+	// one, and it is bookkeeping.
 	Escalation *Escalation `json:"escalation,omitempty"`
 	// Bump is where the item's release bump stands. It is bookkeeping: the
 	// daemon moves it on each try, which must not revoke the approval.
 	Bump *BumpState `json:"bump,omitempty"`
+
+	// The fields below are schema 10's, and bookkeeping
+	// (docs/orchestrator-reliability/state-v10.md).
+
+	// Landing is the step the item's landing has reached.
+	Landing *Landing `json:"landing,omitempty"`
+	// LastMove is the last move picked for the item.
+	LastMove *LastMove `json:"last_move,omitempty"`
+	// RunsLeft is what is left of the limit the item's approval stored: 0 is
+	// spent. Absent is an approval from before the limit, or none, or a piece,
+	// whose count is its parent's. It is a field of its own, and not the
+	// approval's attempts, because every other reader takes only two there.
+	RunsLeft *int `json:"runs_left,omitempty"`
+	// RunsKept is what was left of the count when the approval came off, and 0 once
+	// the runs are used up: a session's approval goes on from it, and only a
+	// person's starts a new count. RunsLeft is 0 then, as nothing may start.
+	RunsKept *int `json:"runs_kept,omitempty"`
+	// SplitFrom is the item this one is a piece of.
+	SplitFrom string `json:"split_from,omitempty"`
+	// Land is a person's word to land the pull request at one head.
+	Land *LandWord `json:"land,omitempty"`
+	// Footprint is the paths the plan expects the task to touch. Absent is
+	// unknown, never "nothing".
+	Footprint []string `json:"footprint,omitempty"`
 }
+
+// Landing is where an item's landing stands, one of the LandStep names, and since
+// when.
+type Landing struct {
+	Step string    `json:"step"`
+	At   time.Time `json:"at"`
+}
+
+// LastMove is one picked move, when, and the head it was picked for.
+type LastMove struct {
+	Move    string    `json:"move"`
+	At      time.Time `json:"at"`
+	HeadSHA string    `json:"head_sha,omitempty"`
+}
+
+// LandWord is a person's word to land, good for HeadSHA and no other head.
+type LandWord struct {
+	By      string    `json:"by"`
+	At      time.Time `json:"at"`
+	HeadSHA string    `json:"head_sha"`
+}
+
+// IntentKind is what an intent starts.
+type IntentKind string
+
+const (
+	IntentRun      IntentKind = "run"
+	IntentFollowUp IntentKind = "follow-up"
+	IntentRebase   IntentKind = "rebase"
+	IntentReview   IntentKind = "review"
+	IntentJudge    IntentKind = "judge"
+	IntentLand     IntentKind = "land"
+)
+
+// IntentKinds is the whole vocabulary. An intent with no kind is from before
+// schema 10: a run, or a follow-up where it names a pull request.
+var IntentKinds = []IntentKind{IntentRun, IntentFollowUp, IntentRebase, IntentReview, IntentJudge, IntentLand}
 
 // BumpState counts the tries at replacing an upstream's prerelease pin.
 type BumpState struct {
@@ -536,11 +617,30 @@ type Intent struct {
 	PR int `json:"pr,omitempty"`
 	// ReleaseBump names the inputs this attempt replaces with a released version.
 	ReleaseBump []ReleaseBump `json:"release_bump,omitempty"`
+	// The fields below are schema 10's. Base is the base branch, and TaskDigest
+	// the digest of the task the daemon wrote.
+	Kind       IntentKind `json:"kind,omitempty"`
+	Engine     string     `json:"engine,omitempty"`
+	Base       string     `json:"base,omitempty"`
+	TaskDigest Digest     `json:"task_digest,omitempty"`
 }
 
 // isBump reports whether the intent is a bump, which spends none of an
 // approval's attempts and is never the item's own newest run.
 func (it Intent) isBump() bool { return len(it.ReleaseBump) > 0 }
+
+// Judges reports whether the intent's run only reads the pull request: what it
+// found is its record's to say, and nothing it reports is about the item's work.
+func (it Intent) Judges() bool { return it.Kind == IntentReview || it.Kind == IntentJudge }
+
+// besides reports whether the intent goes beside the item's own work: however it ends the item stays in its phase, and it is none
+// of the approval's attempts.
+func (it Intent) besides() bool {
+	return it.Judges() || it.Kind == IntentRebase || it.Kind == IntentLand
+}
+
+// ownRun reports whether the intent is a run of the item's own work.
+func (it Intent) ownRun() bool { return !it.isBump() && !it.besides() }
 
 // PublicationInput is one upstream version handed to a run.
 type PublicationInput struct {
@@ -564,6 +664,11 @@ type Archived struct {
 	ID      string    `json:"id"`
 	Outcome string    `json:"outcome"`
 	At      time.Time `json:"at"`
+	// RunsKept is the item's own (schema 10), for one filed again under its id.
+	RunsKept *int `json:"runs_kept,omitempty"`
+	// PlanTask is the plan task that used those runs (schema 10), so that no
+	// other item of it starts a count of its own.
+	PlanTask string `json:"plan_task,omitempty"`
 }
 
 // Decision is a question the loop could not answer itself. It waits on the
@@ -643,6 +748,10 @@ func HoldFactKey(id string) string { return HoldFactPrefix + id }
 // nextAttempt, which is the one place the pause changes what happens.
 func (s State) Holds(id string) bool {
 	_, ok := s.Facts[HoldFactKey(id)]
+	if w, _ := s.Item(id); !ok && w.SplitFrom != "" {
+		// Pausing a task pauses what it was split into.
+		_, ok = s.Facts[HoldFactKey(w.SplitFrom)]
+	}
 	return ok
 }
 
@@ -731,6 +840,27 @@ func (w WorkItem) clone() WorkItem {
 		b := *w.Bump
 		w.Bump = &b
 	}
+	if w.Landing != nil {
+		l := *w.Landing
+		w.Landing = &l
+	}
+	if w.LastMove != nil {
+		m := *w.LastMove
+		w.LastMove = &m
+	}
+	if w.RunsLeft != nil {
+		n := *w.RunsLeft
+		w.RunsLeft = &n
+	}
+	if w.RunsKept != nil {
+		n := *w.RunsKept
+		w.RunsKept = &n
+	}
+	if w.Land != nil {
+		l := *w.Land
+		w.Land = &l
+	}
+	w.Footprint = slices.Clone(w.Footprint)
 	w.DependsOn = copyOf(w.DependsOn)
 	// Nil when empty, unlike DependsOn: the wire omits these, and SpecDigest
 	// must read an empty list and an absent one as one spec.
@@ -825,11 +955,12 @@ func attemptsCommitted(s State, itemID string) int {
 // under the approval made at approvalAt. It is the count G4 reads: the first
 // attempt and its retry carry the approval's own At, so a later approval
 // cannot inherit an earlier one's attempts, and the plan compares it against
-// Approval.Attempts rather than against a counter. A bump is not one.
+// Approval.Attempts rather than against a counter. A run beside the item's own
+// work, a bump included, is not one.
 func AttemptsUnder(s State, itemID string, approvalAt time.Time) int {
 	n := 0
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(approvalAt) && !it.isBump() {
+		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(approvalAt) && it.ownRun() {
 			n++
 		}
 	}
@@ -864,16 +995,14 @@ func DecisionCalls(s State, now time.Time) Counters {
 // added to WorkItem later is digested without anyone remembering to add it
 // here (TestSpecDigestCoversEveryFieldButTheBookkeepingList pins the nine).
 //
-// The ledger is one of them, and it is the one whose absence would stop the
-// ladder: the daemon writes a transition every time it moves an item, and a
-// digested ledger would revoke the approval at each move, so an item would
-// have to be approved again for every rung it climbed (D2042, G12). The
-// adoption mark is one because it says how the item entered the node rather
+// The old ladder's ledger is one of them: an item approved with one keeps its
+// approval (D2042, G12). The adoption mark is one because it says how the item entered the node rather
 // than what the work is: the person approving an adopted item approves the
 // brief in front of them, and a digest that covered the mark would make "a
 // run the daemon took over" and "the work that was read" one question
 // (D2702).
-var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "spent_approval_by", "attempts", "note", "approved", "escalation", "adopted", "bump"}
+var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "spent_approval_by", "attempts", "note", "approved", "escalation", "adopted", "bump",
+	"landing", "last_move", "runs_left", "runs_kept", "split_from", "land", "footprint"}
 
 // SpecDigest is the digest of everything a person approves when they approve
 // a work item: every field but the bookkeeping list, hashed in declaration
@@ -973,23 +1102,18 @@ var digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 //   - 0 is the node from before the schema carried a version, so the stamp is
 //     the whole step.
 //   - 1 is the node from before the ladder kept its ledger. The ledger is
-//     optional — an item the ladder has not acted on carries none, and a rung
-//     is what a ledger is for — so the stamp is the whole step here too, and
-//     the daemon's next tick writes the first transition of an item it acts on.
+//     optional, so the stamp is the whole step here too.
 //   - 2 is the node from before a work item carried a spec, which SpecDigest
 //     covers. This is one of the two steps that rewrite something a person
 //     wrote: the walk sees one field more, so every digest stored under the old
 //     walk is a digest the item no longer digests to, and a standing approval
 //     left that way is an approval that never launches again (nextAttempt
-//     refuses it, recovery abandons the intent as an edited spec, and the ladder
-//     has nothing to stand on). redigest rewrites exactly those and nothing else.
+//     refuses it, and recovery abandons the intent as an edited spec). redigest rewrites exactly those and nothing else.
 //   - 3 is the node from before the ladder's ledger named the item it is on.
 //     The block is what the reports job may read and the item beside it is what
 //     that reader is refused (E12, F27), so a ledger written before `repo` and
 //     `run_id` joined it is a ledger a per-repository digest cannot place. Both
-//     values are already on the item, so fillEscalationV3 copies them across;
-//     the ladder rewrites the whole block at the item's next move anyway, and
-//     this step is what covers an item that has stopped moving.
+//     values are already on the item, so fillEscalationV3 copies them across.
 //   - 4 is the node from before a work item carried the ticket it came from,
 //     that ticket's body hash and its plan task (X1, D2720, D2728). All three
 //     are digested — the person approving a ticket item approves the body they
@@ -1007,13 +1131,18 @@ var digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 //     gone from such a node, so the stamp is the whole step.
 //   - 8 is the node from before a brief could live outside it. An item without
 //     brief_sha256 digests as it did, so the stamp is the whole step.
+//   - 9 is the node from before landing and the next move. Nothing it added is
+//     digested, so the stamp is the whole step, and `fugaro update` is what
+//     allows it (RaisedPath).
 //
 // A state newer than this release is left exactly as it is and reported as
 // unchanged: the caller's validator refuses it, which is the fail-closed
 // answer for a document a later release wrote.
-func Migrate(s State) (State, bool) {
+func Migrate(s State) (State, bool) { return migrateTo(s, SchemaVersion) }
+
+func migrateTo(s State, version int) (State, bool) {
 	changed := false
-	for s.SchemaVersion >= 0 && s.SchemaVersion < SchemaVersion {
+	for s.SchemaVersion >= 0 && s.SchemaVersion < version {
 		switch s.SchemaVersion {
 		case 0:
 			s.SchemaVersion = 1
@@ -1037,6 +1166,8 @@ func Migrate(s State) (State, bool) {
 			s.SchemaVersion = 8
 		case 8:
 			s.SchemaVersion = 9
+		case 9:
+			s.SchemaVersion = 10
 		default:
 			// A version with no step of its own is one this release cannot
 			// place — the chain has a hole in it, which is a bug here rather
@@ -1104,8 +1235,7 @@ func redigest(s *State, skip []string) {
 // the `at` of carries nothing finer to copy — which is the same value a block
 // written today carries when the rung that entered it launched nothing. An
 // item with no run keeps an empty RunID, which is the absence the reader
-// already handles; the ladder rewrites the whole block at the item's next move
-// anyway, and this step is what covers an item that has stopped moving.
+// already handles.
 //
 // A block that already names either one is left as it is: this release's own
 // ledger has them, and a guess never overwrites a value.
@@ -1248,7 +1378,7 @@ func retainItems(s State, now time.Time) ([]WorkItem, []Archived, int) {
 		kept := make([]WorkItem, 0, len(work))
 		for _, w := range work {
 			if finished > keptTerminal && agedOut(work, s.Intents, s.Decisions, w, now) == nil && !awaitsRetry(s, w) {
-				archived = append(archived, Archived{ID: w.ID, Outcome: string(w.Phase), At: now})
+				archived = append(archived, s.archivedLine(w, string(w.Phase), now))
 				finished--
 				dropped = true
 				continue
@@ -1501,7 +1631,7 @@ func shrinkOne(s *State, now time.Time, unreferenced ...string) (string, bool) {
 // age is no reason to drop it.
 func awaitsRetry(s State, w WorkItem) bool {
 	a := w.Approved
-	if a == nil || w.Phase != PhaseFailed || a.SpecDigest != SpecDigest(w) {
+	if a == nil || w.Phase != PhaseFailed || a.SpecDigest != SpecDigest(w) || runsLeft(s, w) == 0 {
 		return false
 	}
 	n := normalRunsUnder(s, w, *a)
@@ -1674,16 +1804,15 @@ func lastMove(w WorkItem, age time.Time, hasAge bool) (time.Time, bool) {
 }
 
 // heldByAQuestion reports the refusal for the item a question on the node still
-// waits on a person's answer to: the stop the stalled rule recorded and the rung
-// the ladder asked about, each named after the item.
+// waits on a person's answer to: a stop on its pull request and the rung
+// the old ladder asked about, each named after the item.
 //
 // A question about an item the work list no longer holds is one nobody can
 // answer, and the item it names is the only thing that says which pull request
 // or which rung the question is about, so the item outlives its own grace and
 // its retention for as long as the question stands. The ladder's ledger is not
-// this rule's: an item the ladder is still walking is held by the ledger's own
-// age (agedOut's retentionElapsed), and one it walked days ago is the abandoned
-// tail the retention exists to clear.
+// this rule's: an item with one is held by the ledger's own age (agedOut's
+// retentionElapsed).
 func heldByAQuestion(decisions []Decision, w WorkItem) error {
 	ids := []string{stalledQuestionID(w.ID), ladderQuestionID(w.ID)}
 	// A later attempt's question carries the attempt in its name (foldOps).
@@ -1724,6 +1853,9 @@ func heldByOthers(work []WorkItem, intents []Intent, w WorkItem) error {
 	for _, o := range work {
 		if o.ID == w.ID {
 			continue
+		}
+		if o.ID == w.SplitFrom && !o.Phase.Done() {
+			return fmt.Errorf("%w: %q is a piece of %q, which is not finished", ErrInvalid, safetext.OneLine(w.ID), safetext.OneLine(o.ID))
 		}
 		if o.Names(w.ID) {
 			return fmt.Errorf("%w: %q is still named by %q, and a dependency that is not there is not done", ErrInvalid, safetext.OneLine(w.ID), safetext.OneLine(o.ID))
@@ -1770,8 +1902,8 @@ func TierKnown(name string) bool { return tier.Known(tier.Tier(name)) }
 // follows it up as it does one it launched itself.
 //
 // What it writes is three ops of the two classes that own them, and the order
-// is the fence's: the declaration as a session (what a run is about is a
-// session's to write), the approval as a session acting for the person, and the
+// is the fence's: the declaration and the approval as the class that launched
+// (a person, or a session acting for one), and the
 // attempt — the phase, the run id, the count — as the daemon, which is the one
 // class applyUpsert leaves those to. Nothing here is a new rule: the item is
 // the shape adoption writes for a run already in flight (adoptedRun), the
@@ -1798,10 +1930,14 @@ type LaunchItem struct {
 	// beside it, so an item cannot name one plan in its spec and another in its
 	// plan task.
 	PlanTask string
-	// By names the person whose launch this is: the approval's By and the
-	// session the declaration and the approval are written as (D1225 as amended
-	// 2026-11-29).
+	// RunsPerTask is Actor.RunsPerTask, for the approval this launch may be.
+	RunsPerTask projectpolicy.RunsPerTask
+	// By names the person whose launch this is: the approval's By and the name
+	// the declaration and the approval are written under.
 	By string
+	// Class is who launched: the person, or an agent's Session, whose launch
+	// starts no new count once the item's runs are used up.
+	Class Class
 }
 
 // LaunchShard is the node a launch's item belongs in: the plan's own where the
@@ -1858,7 +1994,7 @@ func RegisterLaunch(s State, in LaunchItem, now time.Time) (State, string, error
 	if err != nil {
 		return s, "", err
 	}
-	person := Actor{Class: Session, Name: cleanLine(in.By, MaxActorNameRunes), Now: now}
+	person := Actor{Class: in.Class, Name: cleanLine(in.By, MaxActorNameRunes), Now: now, RunsPerTask: in.RunsPerTask}
 	w, exists := s.Item(id)
 	if !exists || w.Approved == nil {
 		// The declaration is written for a new item, and for one that stands

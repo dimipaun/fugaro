@@ -81,3 +81,18 @@ func newRetiredProjectProfileCmd() *cobra.Command {
 		},
 	}
 }
+
+// newRetiredEscalationCmd is the hidden `escalation`: the ladder it read is
+// gone, and the orchestrator's health says what is stuck and why.
+func newRetiredEscalationCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:                "escalation",
+		Short:              "Retired: fugaro orchestrator health",
+		Hidden:             true,
+		DisableFlagParsing: true,
+		Args:               cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return userErr("fugaro escalation is gone: fugaro orchestrator health says what is stuck and why")
+		},
+	}
+}

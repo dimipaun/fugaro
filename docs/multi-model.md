@@ -388,7 +388,7 @@ An engine is a named lineup of crafts, each set to one model ID or a [list](#mod
 - **Run.** `fugaro run --engine NAME` starts one run on an engine; a `--pr` follow-up keeps its PR's engine unless you give another. A name the published catalog lacks is refused before anything is written. `fugaro engines list` shows the catalog, the picks and the engine this checkout starts from.
 - **Read the cost.** The run record, `runs ls` and the pull request name the engine; `fugaro report --by engine` groups spend by it (`none` for a run with no engine).
 
-An engine's models beat every project model key. Its `strength` (`fugaro engines set NAME --strength N`) is how the escalation ladder picks a stronger engine for rung 2.
+An engine's models beat every project model key. Its `strength` (`fugaro engines set NAME --strength N`) is how the orchestrator picks a stronger engine for a stalled pull request.
 
 ## Model lists
 

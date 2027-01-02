@@ -93,8 +93,9 @@ test('every response carries the strict headers', () => {
   })
 })
 
-test('a deploy goes to this page’s own site, never the project’s default one', () => {
-  assert.equal(hosting.site, 'fugaro-join')
+// Google signs nobody in on a site that another project than the accounts' hosts.
+test('a deploy goes to this page’s own site, in the identity project', () => {
+  assert.equal(hosting.site, 'fugaro-identity-join')
 })
 
 test('hosting serves the link files as built, with no redirect', () => {

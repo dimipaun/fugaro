@@ -174,9 +174,9 @@ func TestCheckInstallationNamesEachGap(t *testing.T) {
 	}
 }
 
-// The ladder's three reads are optional: absent they are not missing, held at
+// Landing's three reads are optional: absent they are not missing, held at
 // read they are not extra, and a write is still extra.
-func TestInstallationNamesTheLaddersOptionalPermissions(t *testing.T) {
+func TestInstallationNamesLandingsOptionalPermissions(t *testing.T) {
 	perms := maps.Clone(fullPermsForTest)
 	perms["actions"] = "read"
 	srv, _ := installServer(t, 200, perms)
@@ -187,21 +187,29 @@ func TestInstallationNamesTheLaddersOptionalPermissions(t *testing.T) {
 	var got []string
 	for _, g := range rep.Optional {
 		got = append(got, g.Display())
-		if !IsLadderPermission(g.Display()) {
-			t.Errorf("%s is not the ladder's", g.Display())
+		if !IsLandingPermission(g.Display()) {
+			t.Errorf("%s is not landing's", g.Display())
 		}
 	}
 	if want := []string{"Administration: Read", "Checks: Read", "Commit statuses: Read"}; !slices.Equal(got, want) || len(rep.Missing) != 0 || len(rep.Extra) != 0 {
 		t.Errorf("optional %v, want %v (report %+v)", got, want, rep)
 	}
-	if IsLadderPermission("Actions: Read") {
-		t.Error("Actions: Read is not the ladder's")
+	if IsLandingPermission("Actions: Read") {
+		t.Error("Actions: Read is not landing's")
 	}
 	perms["checks"], perms["statuses"], perms["administration"] = "read", "read", "write"
 	srv, _ = installServer(t, 200, perms)
 	rep, err = CheckInstallation(context.Background(), checkOpts(t, srv.URL))
 	if err != nil || len(rep.Optional) != 0 || !slices.Equal(rep.Extra, []string{"Administration: Write"}) {
 		t.Errorf("held: %+v, %v", rep, err)
+	}
+}
+
+// An answer with no permissions in it is unread: neither missing nor granted.
+func TestCheckInstallationWithNoPermissionsIsUnread(t *testing.T) {
+	srv, _ := installServer(t, 200, nil)
+	if rep, err := CheckInstallation(context.Background(), checkOpts(t, srv.URL)); err == nil {
+		t.Errorf("read as %+v, want an error", rep)
 	}
 }
 

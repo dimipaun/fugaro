@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"maps"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -196,6 +197,10 @@ func decodeTree(tree map[string]any) (*Config, []Problem) {
 	// writes it, so the field would be refused as an unknown key without this.
 	tree, _ = dropRetiredAuth(tree)
 	tree = dropRetiredGrades(tree)
+	if _, ok := tree["merge"]; ok {
+		tree = maps.Clone(tree)
+		delete(tree, "merge")
+	}
 	out, err := yaml.Marshal(tree)
 	if err != nil {
 		return nil, []Problem{{Message: "resolving: " + err.Error()}}

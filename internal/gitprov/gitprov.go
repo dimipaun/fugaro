@@ -486,6 +486,12 @@ func ReadTreeFiles(ctx context.Context, items []TreeItem, limit TreeLimit,
 // limit its caller gave: more files, or more bytes, than the read returns.
 var ErrTreeTooLarge = errors.New("the tree is larger than a tree read returns")
 
+// DraftMarker is a Provider that can undo MarkReady with the credential and the
+// head check of MarkReady.
+type DraftMarker interface {
+	MarkDraft(ctx context.Context, number int, expectedHeadSHA string) error
+}
+
 // Provider is what the runner needs from the git host.
 type Provider interface {
 	// EnsurePR creates the pull request for spec.Branch or, if one already
@@ -600,6 +606,11 @@ type Provider interface {
 	// ErrChecksPermission — the same refusal as any other failed read, named
 	// so it is not read as a commit with no checks.
 	Checks(ctx context.Context, number int, sha string) ([]CheckRun, error)
+	// LandRead reads what landing pull request number at head sha needs. It
+	// answers for that head alone: another one is ErrHeadMoved, a pull request
+	// that is not open ErrPRNotOpen, and a part that cannot be read an error,
+	// each beside the pull request's own fields when those were read.
+	LandRead(ctx context.Context, number int, sha string) (LandRead, error)
 }
 
 // Opener opens the provider of kind (KindGitHub or KindBitbucket) for repo

@@ -8,6 +8,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/pricing"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // meta_single.go is SM4 of docs/console-improvements/implementation-plan.md:
@@ -110,6 +111,21 @@ var singleMeta = map[string]Meta{
 		Group:       GroupRepositories,
 		Type:        TypeString,
 		Format:      FormatBranch,
+	},
+	"landing_policy": {
+		Label:       "Landing policy",
+		Description: "What a ready pull request needs before the orchestrator lands it by itself.",
+		Group:       GroupRuns,
+		Type:        TypeEnum,
+		Enum:        []string{"manual", "signed-all", "signed-sensitive", "in-job"},
+	},
+	"orchestrator_runs_per_task": {
+		Label:       "Runs per task",
+		Description: "How many runs one approval of a task covers.",
+		Group:       GroupRuns,
+		Type:        TypeInt,
+		Min:         "1",
+		Max:         strconv.Itoa(int(projectpolicy.MaxRunsPerTask)),
 	},
 	"local_runs.max_jobs": {
 		Label:       "Local runs at once",

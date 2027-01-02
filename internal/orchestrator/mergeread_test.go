@@ -78,6 +78,27 @@ func (r *mergeReader) State(_ context.Context, repo string, number int) (orchest
 	return r.states[key], nil
 }
 
+// ownHost shows every pull request a run's report names as that run's own.
+type ownHost struct {
+	*landHost
+	h *harness
+	// other is a number that is somebody else's.
+	other int
+}
+
+func (o ownHost) LandFacts(_ context.Context, _, runID string, _ ...orchestrator.TaskPin) (orchestrator.LandFacts, error) {
+	for _, r := range o.h.reader.reports {
+		if r.RunID == runID && r.PRNumber > 0 {
+			f := landPR(runID, r.PRNumber)
+			if r.PRNumber == o.other {
+				f.Read.PR.SourceBranch = "fugaro/" + mergeRunC + "--other-work"
+			}
+			return f, nil
+		}
+	}
+	return orchestrator.LandFacts{}, nil
+}
+
 // mergeLines is the log a merge test reads.
 type mergeLines struct{ lines []string }
 

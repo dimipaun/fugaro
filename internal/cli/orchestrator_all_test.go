@@ -413,14 +413,6 @@ func TestSupervisorServesAJoinedProject(t *testing.T) {
 		if !lc.Published() || lc.Path() != "" {
 			t.Errorf("published = %v, path %q", lc.Published(), lc.Path())
 		}
-		// The merge step re-reads a file this config does not have.
-		merge := orchestratorLadderMerge{orchestratorLadderReader{&orchestratorTriage{env: &cloudEnv{lc: lc}}}}
-		if on, err := merge.enabled(); on || err == nil || !strings.Contains(err.Error(), "without a file") {
-			t.Errorf("the merge step: %v, %v, want a skip with its cause", on, err)
-		}
-		if _, err := merge.rulesOf(context.Background(), "acme/app"); err == nil || !strings.Contains(err.Error(), "without a file") {
-			t.Errorf("the merge rules: %v, want a skip with its cause", err)
-		}
 		return nil
 	}
 	r.run(t)

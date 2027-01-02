@@ -275,9 +275,6 @@ func TestDaemonLaunchesReadTheConfigEachTime(t *testing.T) {
 	launches := map[string]func() error{
 		"check":     func() error { return l.base.CheckLaunch(ctx, req.Spec) },
 		"follow-up": func() error { return l.LaunchFollowUp(ctx, req) },
-		"ladder": func() error {
-			return (&orchestratorLadderLauncher{base: l.base}).LaunchLadder(ctx, orchestrator.LadderRequest{Item: req.Item, RunID: req.RunID, Recipe: orchestrator.RecipeRebase})
-		},
 		"launch": func() error {
 			_, err := l.base.Launch(ctx, orchestrator.Spec{ItemID: "wi-1", Title: "Start", Repo: "acme/app", Brief: "Start."}, "20261109-101500-abcd")
 			return err

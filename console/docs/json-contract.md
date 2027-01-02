@@ -1994,7 +1994,7 @@ here is authorised by an item's text, and no row is a URL a screen may link.
 | `version` | int | no | the document's version, `1` (`backlogOutputVersion`): a field's meaning never changes inside one, and a rename is a new version |
 | `kind` | string | no | `"backlog"`, the document's own name — what a screen switches on when it holds a document it did not ask for |
 | `project` | string | no | the project the two nodes were read in, as this machine's config names it (the newest `--project` value, the selected one or the name minted from the project ID, §8). It is the name a screen shows, not an ID |
-| `waiting` | int | no | how many of the rows are **unfinished** work no person has approved: a filed item arrives queued and unapproved and **nothing runs it until a person approves it** (D2717), so this is the figure a screen shows as the work waiting on the person. A row whose phase is `done` or `cancelled` is **not** counted, and that is not a rounding: the state model refuses an approval on a terminal item, and the last few finished items stay in the node's work list as a record, so counting them would print a figure that never clears and no action can change. It is a count of the document rather than a second reading |
+| `waiting` | int | no | how many of the rows are **unfinished** work no person has approved (a `split` row is not counted): a filed item arrives queued and unapproved and **nothing runs it until a person approves it** (D2717), so this is the figure a screen shows as the work waiting on the person. A row whose phase is `done` or `cancelled` is **not** counted, and that is not a rounding: the state model refuses an approval on a terminal item, and the last few finished items stay in the node's work list as a record, so counting them would print a figure that never clears and no action can change. It is a count of the document rather than a second reading |
 | `items` | `[]backlogRow` | no | `[]` when neither node holds a spec-less item — never absent and never `null`, so a screen renders an empty backlog without a second guess. One row per item, sorted by `id`, which is to say by the day the item was filed |
 
 `backlogRow` is one item of the listing.
@@ -2007,6 +2007,7 @@ here is authorised by an item's text, and no row is a URL a screen may link.
 | `repo` | string | no | the repository the item is about, `owner/name`, as the item carries it |
 | `node` | string | no | `"backlog"` or `"state"`: which node of the project's own subtree the row was read from (`orchestrator.BacklogNode` or `orchestrator.StateNode`). A screen may group by it, and it is the one fact that tells a row filed into the backlog from one a session queued in the main node |
 | `approved` | bool | no | whether a person has approved the item (D2717). **It is the person's own word and not a property of the text**: an unapproved item is one nothing will run, and a screen must not read this as "will run later" |
+| `split` | bool | yes | the item was split: its pieces run under the approval it had, so it waits for none, and approving it again stops them. Absent when it was not |
 
 **Flags** (`newBacklogListCmd`): `--json`, plus the cloud flags.
 

@@ -266,6 +266,9 @@ func TestMain(m *testing.M) {
 	// with fakeUnitService. The unit's file is still written, under whatever
 	// home the test isolated — unitHome for a test that reads it back.
 	orchestratorService = func() (service.Manager, error) { return &unitFake{platform: "test"}, nil }
+	// An update from a binary outside the temp directory takes over this machine's
+	// plugin and login unit, so a `go test -c` binary kept elsewhere failed (#7840).
+	orchestratorExecutable = func() (string, error) { return filepath.Join(os.TempDir(), "fugaro-test", "fugaro"), nil }
 	// A switched-on launch asks the installation's credentials service for the
 	// run's slip, and that call presents the launcher's own Google ID token to
 	// the URL a fixture made up: an https host that is not there, reached

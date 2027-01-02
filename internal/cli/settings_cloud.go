@@ -155,6 +155,10 @@ func (r *settingsRead) readPolicyLayer(ctx context.Context) {
 		p = &projectpolicy.Policy{}
 	}
 	r.policy = cloudLayer{status: stateOK, ms: ms, note: projectpolicy.PathShared(), values: policyValues(p)}
+	if !found {
+		// The daemon lands nothing by itself under a policy it did not read.
+		r.policy.values["landing_policy"] = string((*projectpolicy.Policy)(nil).Landing())
+	}
 	r.drift = policyDriftSet(r.local, p)
 	r.node = p
 }
@@ -195,6 +199,12 @@ func policyValues(p *projectpolicy.Policy) map[string]string {
 	// does not have to carry the word to be honest about it.
 	if m := p.Budget.Mode; m != "" {
 		out["budget.mode"] = policy.Mode(m).Effective()
+	}
+	if p.LandingPolicy != "" {
+		out["landing_policy"] = string(p.LandingPolicy)
+	}
+	if p.RunsPerTask != 0 {
+		out["orchestrator_runs_per_task"] = strconv.Itoa(int(p.RunsPerTask.Effective()))
 	}
 	if p.LocalRuns != nil && p.LocalRuns.Mode != "" {
 		out["local_runs.mode"] = string(p.LocalRuns.Mode)

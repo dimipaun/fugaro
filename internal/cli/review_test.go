@@ -575,8 +575,19 @@ var fixBriefKey = func() []byte {
 // field of.
 func fixBriefSign(repository, run string, data []byte) string {
 	sum := sha256.Sum256(data)
+	return fixBriefMAC("v1\n" + repository + "\n" + run + "\n" + hex.EncodeToString(sum[:]))
+}
+
+// fixBriefSignTask is the same service's second signature, which also covers
+// the digest of the task the run was launched with.
+func fixBriefSignTask(repository, run string, data []byte, taskDigest string) string {
+	sum := sha256.Sum256(data)
+	return fixBriefMAC("v2\n" + repository + "\n" + run + "\n" + hex.EncodeToString(sum[:]) + "\n" + taskDigest)
+}
+
+func fixBriefMAC(frame string) string {
 	mac := hmac.New(sha256.New, fixBriefKey)
-	mac.Write([]byte("v1\n" + repository + "\n" + run + "\n" + hex.EncodeToString(sum[:])))
+	mac.Write([]byte(frame))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -595,10 +606,12 @@ var fixBriefVerifyStart = sync.OnceValue(func() *fixBriefVerify {
 		v.mu.Lock()
 		v.calls = append(v.calls, req)
 		v.mu.Unlock()
-		mac := hmac.New(sha256.New, fixBriefKey)
-		mac.Write([]byte("v1\n" + req.Repository + "\n" + req.Run + "\n" + req.Digest))
+		want := fixBriefMAC("v1\n" + req.Repository + "\n" + req.Run + "\n" + req.Digest)
+		if req.TaskDigest != "" {
+			want = fixBriefMAC("v2\n" + req.Repository + "\n" + req.Run + "\n" + req.Digest + "\n" + req.TaskDigest)
+		}
 		_ = json.NewEncoder(w).Encode(map[string]bool{
-			"valid": hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(req.Signature)),
+			"valid": hmac.Equal([]byte(want), []byte(req.Signature)),
 		})
 	}))
 	return v

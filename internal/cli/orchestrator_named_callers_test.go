@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 )
 
@@ -125,10 +124,6 @@ func sessionActor() orchestrator.Actor {
 	return orchestrator.Actor{Class: orchestrator.Session, Name: "session", Now: orchestratorTestNow}
 }
 
-func daemonActor() orchestrator.Actor {
-	return orchestrator.Actor{Class: orchestrator.Daemon, Name: "ladder", Now: orchestratorTestNow}
-}
-
 // seedNamedNode writes one node of the named orchestrator the way its own
 // writer would leave it: O0's Apply, so the document a command reads is held to
 // every rule a real one is.
@@ -179,8 +174,7 @@ func auditLine(t *testing.T, f *budgetFixture, id, subject, transition string) {
 // orchestrator's nodes are untouched.
 //
 // Mutation: drop the name from any one of them — openOrchestrator, the patch
-// runner's resolved id, the plan import's shard, the dump import's target, the
-// escalation view's id — and that case's positive half fails; keep it for the
+// runner's resolved id, the plan import's shard, the dump import's target — and that case's positive half fails; keep it for the
 // read but build the node from the default id and both halves fail.
 func TestNamedCallersTouchOnlyTheirNode(t *testing.T) {
 	t.Run("state", func(t *testing.T) {
@@ -399,80 +393,6 @@ func TestNamedCallersTouchOnlyTheirNode(t *testing.T) {
 		// built its node from the default id would land here.
 		if v := r.f.db.Value(planImportPath(t, "demo")); v != nil {
 			t.Errorf("the import wrote %s, which is the project's own orchestrator's node for that plan: %v", planImportPath(t, "demo"), v)
-		}
-
-		r.onlyTheNamedNode(t)
-	})
-
-	t.Run("escalation", func(t *testing.T) {
-		r := newNamedCallersRig(t)
-		escalationRun(t, r.f, escalationRunID, orchestratorTestNow.Add(-2*time.Hour), 1.25)
-		seedNamedNode(t, r.f, namedStatePath(t), daemonActor(),
-			escalationItemOp(namedCallersNamedItem, escalationRunID, escalationLedger(escalation.R2, 2,
-				orchestrator.Transition{To: escalation.R0, Reason: escalation.ReasonRebase, At: orchestratorTestNow.Add(-3 * time.Hour), HeadSHA: "0f1e2d3"},
-				orchestrator.Transition{From: escalation.R0, To: escalation.R2, Reason: escalation.ReasonAttempts, At: orchestratorTestNow.Add(-1 * time.Hour)},
-			)))
-		// The project's own orchestrator has an escalated item of its own, at a
-		// different rung: a read of the wrong node would list that one, and the
-		// rung it is at would say so.
-		seedEscalationState(t, r.f, escalationItemOp(namedCallersDefaultItem, escalationRunID, escalationLedger(escalation.R0, 0,
-			orchestrator.Transition{To: escalation.R0, Reason: escalation.ReasonRebase, At: orchestratorTestNow.Add(-4 * time.Hour)},
-		)))
-		r.saw(t)
-
-		out, _, err := runOrchestrator(t, "", "escalation", "ls", "--json", "--name", namedCallerName)
-		if err != nil {
-			t.Fatalf("`escalation ls --name %s`: %v\n%s", namedCallerName, err, out)
-		}
-		escalationDocMatchesSchema(t, out)
-		var ls escalationLsDoc
-		if err := json.Unmarshal([]byte(out), &ls); err != nil {
-			t.Fatal(err)
-		}
-		if ls.Project != namedOrchestratorID {
-			t.Errorf("the document names the project %q, and `--name %s` reads %s", ls.Project, namedCallerName, namedOrchestratorID)
-		}
-		if len(ls.Items) != 1 || ls.Items[0].ID != namedCallersNamedItem {
-			t.Fatalf("the ladder listed %v, and %s's own node holds one escalated item, %s", ls.Items, namedOrchestratorID, namedCallersNamedItem)
-		}
-		if ls.Items[0].Rung != escalation.R2 || ls.Items[0].CostUSD == nil || *ls.Items[0].CostUSD != 1.25 {
-			t.Errorf("the row is %+v, and the named item's own ledger is at rung %s with one run that billed $1.25", ls.Items[0], escalation.R2)
-		}
-
-		out, _, err = runOrchestrator(t, "", "escalation", "show", namedCallersNamedItem, "--json", "--name", namedCallerName)
-		if err != nil {
-			t.Fatalf("`escalation show --name %s`: %v\n%s", namedCallerName, err, out)
-		}
-		escalationDocMatchesSchema(t, out)
-		var show escalationShowDoc
-		if err := json.Unmarshal([]byte(out), &show); err != nil {
-			t.Fatal(err)
-		}
-		if show.Project != namedOrchestratorID || show.Item.ID != namedCallersNamedItem {
-			t.Errorf("show read %q's item %q, and `--name %s` reads %s", show.Project, show.Item.ID, namedCallerName, namedOrchestratorID)
-		}
-		// The project's own orchestrator's item is not one of the named
-		// orchestrator's items, and the refusal says which of the two an item
-		// has to be in to be read at all: the read is the named node's.
-		_, _, err = runOrchestrator(t, "", "escalation", "show", namedCallersDefaultItem, "--name", namedCallerName)
-		if err == nil {
-			t.Fatalf("`escalation show %s --name %s` read the project's own orchestrator's item", namedCallersDefaultItem, namedCallerName)
-		}
-		if !strings.Contains(err.Error(), "no work item") {
-			t.Errorf("the refusal does not say the item is not in the named orchestrator: %v", err)
-		}
-		// And with no flag the ladder is the project's own: its own item, at its
-		// own rung.
-		out, _, err = runOrchestrator(t, "", "escalation", "ls", "--json")
-		if err != nil {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		if err := json.Unmarshal([]byte(out), &ls); err != nil {
-			t.Fatal(err)
-		}
-		if ls.Project != orchestratorTestID || len(ls.Items) != 1 || ls.Items[0].ID != namedCallersDefaultItem || ls.Items[0].Rung != escalation.R0 {
-			t.Errorf("`escalation ls --json` with no --name read %q holding %v, and the project's own orchestrator holds %s at rung %s",
-				ls.Project, ls.Items, namedCallersDefaultItem, escalation.R0)
 		}
 
 		r.onlyTheNamedNode(t)

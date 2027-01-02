@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/tier"
@@ -351,5 +352,59 @@ func TestTheLastAttemptPromisesNoRetry(t *testing.T) {
 	}
 	if strings.Contains(errOut, "retries it once") {
 		t.Errorf("the launch promises a retry nothing makes:\n%s", errOut)
+	}
+}
+
+// A launch is its item's approval, so it stores the published limit too.
+func TestARunLaunchRecordsAnItemWithTheRunsPerTask(t *testing.T) {
+	f := newCloudFixture(t)
+	adoptedBudget(t, f)
+	node, _ := f.ledgerDB.Value(projectpolicy.PathShared()).(map[string]any)
+	if node == nil {
+		node = map[string]any{"version": projectpolicy.Version}
+	}
+	node["orchestrator_runs_per_task"] = 3
+	f.ledgerDB.Set(projectpolicy.PathShared(), node)
+	f.ledgerDB.Set(orchestrator.RaisedPath, orchestrator.SchemaVersion)
+	runWithTitle(t, f, "20261201-120000-a1b2", nil, "Fix the flaky test\n\nIt fails on CI.")
+	if w := launchItems(t, f).WorkItems[0]; w.RunsLeft == nil || *w.RunsLeft != 2 {
+		t.Errorf("after the launch itself: %+v, want 2 of 3 runs left", w)
+	}
+}
+
+// The owner's own launch approves an archived task whose runs are used up; an
+// agent's session records nothing.
+func TestARunLaunchOfAUsedUpTaskIsRecordedForTheOwner(t *testing.T) {
+	const runID = "20261201-120000-a1b2"
+	for name, agent := range map[string]string{"the owner": "", "an agent": "1"} {
+		t.Run(name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			adoptedBudget(t, f)
+			clearAgentMarkers(t)
+			t.Setenv("CLAUDECODE", agent)
+			f.ledgerDB.Set(orchestrator.RaisedPath, orchestrator.SchemaVersion)
+			path := demoPlanPath(t)
+			raw, err := orchestrator.EncodeState(orchestrator.State{SchemaVersion: 10, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
+				Archived: []orchestrator.Archived{{ID: "wi-1", Outcome: "stopped", At: orchestratorTestNow, RunsKept: new(int)}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.ledgerDB.Set(path, json.RawMessage(raw))
+			writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
+			_, errOut, err := execute(t, "run", "--repo", "acme/app", "--run-id", runID, "--plan-task", "demo/wi-1", "Fix the flaky test")
+			if err != nil {
+				t.Fatalf("%v\n%s", err, errOut)
+			}
+			items := launchItemsAt(t, f, path).WorkItems
+			if agent != "" {
+				if len(items) != 0 {
+					t.Errorf("an agent's launch started a new count: %+v", items)
+				}
+				return
+			}
+			if len(items) != 1 || items[0].RunID != runID || items[0].RunsLeft == nil || *items[0].RunsLeft != 4 {
+				t.Errorf("the owner's launch left %+v\n%s", items, errOut)
+			}
+		})
 	}
 }

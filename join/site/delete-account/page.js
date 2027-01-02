@@ -14,9 +14,9 @@ export const NOTICES = {
   CANCELLED: 'The Google sign-in was cancelled.',
   GOOGLE_REFUSED: 'The Google sign-in didn’t work. Try again.',
   ENDED: 'That sign-in has ended. Sign in again.',
-  OTHER_SIGN_IN: 'This address signs in with a password. Enter it here, or reset it.',
+  OTHER_SIGN_IN: 'This address signs in with a password. Go back and enter it, or reset it.',
   // Google may answer this for an address whose account has only a password.
-  NO_ACCOUNT: 'No Fugaro account uses that Google sign-in. If you chose a password in the app, sign in with it here.',
+  NO_ACCOUNT: 'No Fugaro account uses that Google sign-in. If you chose a password in the app, go back and sign in with it.',
   NEW_ACCOUNT_LEFT: 'You had no account with that Google sign-in, but one was just made. Sign in with Google again to delete it.',
   OFFLINE: 'The sign-in service isn’t answering. Try again in a few minutes.',
   WORKING: 'Working…',
@@ -25,6 +25,9 @@ export const NOTICES = {
   ACCOUNT_LEFT: 'Your saved project list is deleted, but your account may not be. Try again.',
   SIGN_IN_AGAIN: 'Your saved project list is deleted, but your account isn’t yet. Sign in again to finish.',
 }
+
+/** `GOOGLE_REFUSED` with the reason given for it. An address can carry one too, so only a bare code is shown. */
+export const refusedFor = (reason) => (/^[A-Za-z_]{3,60}$/.test(reason) ? NOTICES.GOOGLE_REFUSED.replace('.', ` (${reason}).`) : NOTICES.GOOGLE_REFUSED)
 
 /** What Firebase answers a reset with when only the address is why. None of them is told apart. */
 const ABOUT_THE_ADDRESS = ['EMAIL_NOT_FOUND', 'USER_DISABLED', 'RESET_PASSWORD_EXCEED_LIMIT', 'TOO_MANY_ATTEMPTS_TRY_LATER']
@@ -67,7 +70,7 @@ export function start(document, { apiKey, listUrl, fetch }) {
       })
       const body = await response.json().catch(() => null)
       // Firebase may add a sentence after its reason: "TOO_MANY_ATTEMPTS_TRY_LATER : ...".
-      return { status: response.status, body, reason: String(body?.error?.message ?? '').split(' ')[0] }
+      return { status: response.status, body, reason: String(body?.error?.message ?? '').split(' : ')[0] }
     } catch {
       return null
     }
@@ -75,9 +78,18 @@ export function start(document, { apiKey, listUrl, fetch }) {
 
   const ask = (method, fields) => send(`${ACCOUNTS}:${method}?key=${encodeURIComponent(apiKey)}`, { method: 'POST', body: JSON.stringify(fields) })
 
+  /** Say `text`, and bring it into view: under the form it is off the bottom of most screens. */
+  function say(text) {
+    at('notice').textContent = text
+    if (text) at('notice').scrollIntoView({ block: 'nearest' })
+  }
+
+  /** One screen at a time: the form with what it is about, the question, a result with its way back, or none. */
   function show(id) {
+    at('about').hidden = id !== 'sign-in'
     at('sign-in').hidden = id !== 'sign-in'
     at('question').hidden = id !== 'question'
+    at('again').hidden = id !== 'again'
   }
 
   function forget() {
@@ -95,7 +107,7 @@ export function start(document, { apiKey, listUrl, fetch }) {
     try {
       const notice = await step()
       // With nothing to say, what leaving the page put there stays.
-      if (notice !== null || mine === visit) at('notice').textContent = notice ?? ''
+      if (notice !== null || mine === visit) say(notice ?? '')
     } finally {
       busy = false
     }
@@ -124,7 +136,7 @@ export function start(document, { apiKey, listUrl, fetch }) {
   function googleFailure(answer) {
     if (!answer || answer.status === 429 || answer.status >= 500) return NOTICES.OFFLINE
     if (answer.status === 200) return answer.body ? null : NOTICES.OFFLINE
-    return NOBODY.includes(answer.reason) ? NOTICES.NO_ACCOUNT : NOTICES.GOOGLE_REFUSED
+    return NOBODY.includes(answer.reason) ? NOTICES.NO_ACCOUNT : refusedFor(answer.reason)
   }
 
   async function goToGoogle() {
@@ -154,7 +166,7 @@ export function start(document, { apiKey, listUrl, fetch }) {
   async function comeBack(sessionId, returned) {
     const mine = visit
     const error = new URL(returned).searchParams.get('error')
-    if (error) return error === 'access_denied' ? NOTICES.CANCELLED : NOTICES.GOOGLE_REFUSED
+    if (error) return error === 'access_denied' ? NOTICES.CANCELLED : refusedFor(error)
     // `autoCreate` is described only in the reference of this method's v3: it refuses a person with no account.
     const answer = await ask('signInWithIdp', { requestUri: returned, sessionId, returnSecureToken: true, autoCreate: false })
     const failure = googleFailure(answer)
@@ -229,6 +241,11 @@ export function start(document, { apiKey, listUrl, fetch }) {
   at('reset').addEventListener('click', () => run(reset))
   at('delete').addEventListener('click', () => run(erase))
   at('cancel').addEventListener('click', () => run(async () => forget()))
+  at('again').addEventListener('click', () => run(async () => {
+    show('sign-in')
+    at('google').focus()
+    return null
+  }))
   // The browser may keep the page as it is, and show it again on Back.
   view.addEventListener('pagehide', () => {
     ended = busy || idToken !== null
@@ -241,7 +258,9 @@ export function start(document, { apiKey, listUrl, fetch }) {
   view.addEventListener('pageshow', (event) => {
     if (!event.persisted) return
     const kept = takeKept()
-    if (kept || ended) at('notice').textContent = NOTICES.ENDED
+    if (!kept && !ended) return
+    show('again')
+    say(NOTICES.ENDED)
   })
 
   const kept = takeKept()
@@ -250,12 +269,14 @@ export function start(document, { apiKey, listUrl, fetch }) {
   const isAnswer = query.has('code') || query.has('error')
   if (isAnswer) view.history.replaceState(null, '', '/delete-account/')
   if (isAnswer && kept) {
+    show(null)
     return run(async () => {
       const notice = await comeBack(kept, returned)
-      if (idToken === null) show('sign-in')
+      if (notice !== null) show('again')
+      else if (idToken === null) show('sign-in')
       return notice
     })
   }
-  show('sign-in')
-  if (isAnswer || kept) at('notice').textContent = NOTICES.ENDED
+  show(isAnswer || kept ? 'again' : 'sign-in')
+  if (isAnswer || kept) say(NOTICES.ENDED)
 }

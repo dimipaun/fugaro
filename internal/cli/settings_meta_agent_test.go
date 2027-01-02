@@ -13,15 +13,15 @@ import (
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
-// settingsMetaAgentFamilies is the six prefixes SM1 backfills (docs/
+// settingsMetaAgentFamilies is the five prefixes SM1 backfills (docs/
 // console-improvements/implementation-plan.md, D2908): a run's own settings —
 // the agent, the review ladder, the stages, the orchestrator and the issues —
 // and the repositories block. The walk is the registry's, not a list here, so
 // a key one of these blocks gains is a key the completeness test reads on the
 // day it lands.
-var settingsMetaAgentFamilies = []string{"agent.", "escalation.", "stages.", "orchestrator.", "issues.", "repos."}
+var settingsMetaAgentFamilies = []string{"agent.", "stages.", "orchestrator.", "issues.", "repos."}
 
-// settingsMetaAgentFamilyKey reports whether key belongs to one of the six
+// settingsMetaAgentFamilyKey reports whether key belongs to one of the five
 // blocks, whatever the generic path does with it.
 func settingsMetaAgentFamilyKey(key string) bool {
 	for _, p := range settingsMetaAgentFamilies {
@@ -79,15 +79,11 @@ func TestSettingsMetaAgentComplete(t *testing.T) {
 // settingsMetaAgentWildcards is the concrete spelling the boundary test writes
 // a wildcard row at: a row whose varying segment is a name the loader reads
 // has no spelling of its own, and the test needs one to write. The name is a
-// value the loader accepts for that segment — a rigor mode for the ladder's
-// table, a repository for the repositories block, a stage for the stage
+// value the loader accepts for that segment — a repository for the repositories block, a stage for the stage
 // accounts — and never a spelling the registry carries.
 var settingsMetaAgentWildcards = map[string]string{
-	"escalation.modes.*.r2_after_attempts": "pro",
-	"escalation.modes.*.r2_after_hours":    "pro",
-	"escalation.modes.*.r2_coder":          "pro",
-	"repos.*.provider":                     "acme/app",
-	"stages.*.claude_account":              "review",
+	"repos.*.provider":        "acme/app",
+	"stages.*.claude_account": "review",
 }
 
 // settingsMetaAgentSpelling is the key a write lands on for a registry row:

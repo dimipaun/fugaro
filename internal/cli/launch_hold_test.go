@@ -254,25 +254,14 @@ func TestHoldRefusesTheOrchestrator(t *testing.T) {
 			return nil, remote(errors.New("503"))
 		}
 		t.Cleanup(func() { readRepoConfigAtRef = prev })
-		issue, unread, item := spec, req, req.Item
+		issue, unread := spec, req
 		issue.External = "github:acme/app#12"
 		unread.Spec.PR = 8 // a chain that cannot be resolved
-		item.Repo, item.RunID = "acme/app", rootID
-		ladder := &orchestratorLadderLauncher{base: l.base}
 		for name, launch := range map[string]func() error{
 			"launch":               func() error { _, err := l.base.Launch(ctx, spec, runID); return err },
 			"launch of an issue":   func() error { _, err := l.base.Launch(ctx, issue, runID); return err },
 			"follow-up":            func() error { return l.LaunchFollowUp(ctx, req) },
 			"unreadable follow-up": func() error { return l.LaunchFollowUp(ctx, unread) },
-			"ladder review": func() error {
-				return ladder.LaunchLadder(ctx, orchestrator.LadderRequest{Item: item, RunID: fuID, Recipe: reviewOnlyRecipe})
-			},
-			"ladder rebase": func() error {
-				return ladder.LaunchLadder(ctx, orchestrator.LadderRequest{Item: item, RunID: fuID, Recipe: orchestrator.RecipeRebase})
-			},
-			"ladder judge": func() error {
-				return ladder.LaunchLadder(ctx, orchestrator.LadderRequest{Item: item, RunID: fuID, Recipe: orchestrator.RecipeMergeJudge})
-			},
 		} {
 			err := launch()
 			if !errors.As(err, new(*orchestrator.LaunchHeld)) || !strings.Contains(err.Error(), holdSays) || errors.Is(err, orchestrator.ErrFollowUpRefused) || orchestrator.ErrKind(err).Dependency != "" {

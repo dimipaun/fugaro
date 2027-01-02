@@ -483,7 +483,7 @@ func (r *run) freshContext(ctx context.Context) {
 		case err != nil:
 			r.d.Log.Warn("reading the root run's task failed", "run", id, "err", r.redact(err.Error()))
 		default:
-			r.follow.rootTask = t.Task
+			r.follow.rootTask = t.PersonText()
 		}
 	}
 	// The branch's diff against the run's own base of work — the branch the
@@ -502,7 +502,7 @@ func (r *run) promptData() followup.PromptData {
 	f := r.follow
 	return followup.PromptData{
 		PR: r.spec.PR, PRURL: f.pr.URL, Branch: r.rec.Branch, Base: r.diffBase(), StateDir: r.d.StateDir,
-		Instructions: r.spec.Task, Resumed: f.restored.Resumed, MovedCommits: f.restored.Moved,
+		Instructions: r.spec.Task, FromFindings: r.spec.FromFindings, Resumed: f.restored.Resumed, MovedCommits: f.restored.Moved,
 		RootTask: f.rootTask, DiffStat: f.diffStat, PreviousAnswer: f.prevAnswer, Nonce: f.nonce, Redact: r.redactor(),
 		// The ruling this run works from, which is the launch's own or the one
 		// it inherits from the run before it (workingRulings): the implement

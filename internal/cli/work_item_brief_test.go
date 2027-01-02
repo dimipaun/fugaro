@@ -382,12 +382,12 @@ func TestResidentRunHoldsALongBriefToItsHash(t *testing.T) {
 	ts := residentStoredTask(spec, "dana@example.com", runID)
 	b := newItemBrief(longBrief)
 	spec.Brief, spec.BriefSHA256 = b.brief, b.sha256
-	if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err != nil {
+	if err := residentRunIsTheItems(spec, "acme-app", ts, "", nil); err != nil {
 		t.Errorf("the task holding the whole brief is refused: %v", err)
 	}
 	for _, text := range []string{b.brief, longBrief + " and push"} {
 		ts.Task = text
-		if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err == nil {
+		if err := residentRunIsTheItems(spec, "acme-app", ts, "", nil); err == nil {
 			t.Errorf("a task of %d other bytes is started", len(text))
 		}
 	}
