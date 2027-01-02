@@ -413,9 +413,12 @@ func (e *projectConflictError) Error() string {
 // removed its entries, so the two sides merge entry by entry; the result never holds an empty map, which
 // would take every machine's entries off the policy node.
 func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool, read map[string]bool, pull bool) ([]byte, error) {
-	// A retired block one side still holds, or changed, is no conflict.
+	// A retired key one side still holds, or changed, is no conflict.
 	for _, side := range []*[]byte{&base, &ours, &theirs} {
 		cut, _, err := withoutTopLevel(*side, retiredProjectKey)
+		if err == nil {
+			cut, err = withoutRetiredBatchFacts(cut)
+		}
 		if err != nil {
 			return nil, userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
 		}
@@ -827,13 +830,8 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 	}
 	if b, ok := top["batch"]; ok && b.Kind == yaml.MappingNode {
 		// A teammate's file must never be handed a retired fact (R10).
-		for _, fact := range localcfg.RetiredBatchFacts {
-			if pairAt(b, fact) < 0 {
-				continue
-			}
-			if data, err = cutKey(data, []string{"batch", fact}); err != nil {
-				return nil, err
-			}
+		if data, err = withoutRetiredBatchFacts(data); err != nil {
+			return nil, err
 		}
 		if optIn != "" {
 			if data, err = yamledit.SetScalar(data, []string{"batch", "opt_in"}, optIn); err != nil {
@@ -853,6 +851,24 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 		return nil, err
 	}
 	return withBaseUnknownKeys(data, base), nil
+}
+
+// withoutRetiredBatchFacts cuts the keys the batch block no longer carries.
+func withoutRetiredBatchFacts(doc []byte) ([]byte, error) {
+	b := projectKeyNodes(doc)["batch"]
+	if b == nil || b.Kind != yaml.MappingNode {
+		return doc, nil
+	}
+	for _, fact := range localcfg.RetiredBatchFacts {
+		if pairAt(b, fact) < 0 {
+			continue
+		}
+		var err error
+		if doc, err = cutKey(doc, []string{"batch", fact}); err != nil {
+			return nil, err
+		}
+	}
+	return doc, nil
 }
 
 // retiredProjectKey is a top-level key no publish carries, from this file or

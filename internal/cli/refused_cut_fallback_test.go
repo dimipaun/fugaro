@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -116,6 +117,27 @@ func TestProjectOursCutsEveryRetiredBatchFact(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "machine_type: e2-standard-8") {
 		t.Errorf("the publish lost the rest of the block:\n%s", out)
+	}
+}
+
+// A release behind may still change a retired batch key: that is no conflict,
+// and the merge carries none of them (#7856).
+func TestARetiredBatchFactNeverConflicts(t *testing.T) {
+	doc := func(v string) []byte {
+		b := "batch:\n  machine_type: e2-standard-8\n"
+		for _, fact := range localcfg.RetiredBatchFacts {
+			if v != "" {
+				b += "  " + fact + ": " + v + "\n"
+			}
+		}
+		return []byte(b)
+	}
+	got, err := mergeProject(doc("x"), doc(""), doc("y"), configmerge.Resolution{}, io.Discard, false, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(doc("")) {
+		t.Errorf("merged:\n%s\nwant the block with no retired key", got)
 	}
 }
 
