@@ -77,6 +77,10 @@ func governingPaths(t *testing.T, node string) map[string]map[string]any {
 // "restrict nothing" (internal/cli's accessJudge). A client that could read it
 // learns which installations hold a roster at all, which is the same disclosure
 // reading the node is.
+//
+// The map of people's git accounts (access.PathAccounts) is held to it too: it
+// names addresses, and a client that could write it would choose who steers a
+// follow-up.
 func TestNoRunTokenReadsTheAccessNode(t *testing.T) {
 	for _, p := range []struct {
 		field string
@@ -85,6 +89,7 @@ func TestNoRunTokenReadsTheAccessNode(t *testing.T) {
 	}{
 		{"access.PathNode", access.PathNode, "config/admin/access"},
 		{"access.PathMigrated", access.PathMigrated, "config/admin/access_migrated"},
+		{"access.PathAccounts", access.PathAccounts, "config/admin/git_accounts"},
 	} {
 		if p.path != p.want {
 			t.Fatalf("%s = %q, want %s: sitting under the subtree the document denies is the security property (F28)", p.field, p.path, p.want)
@@ -95,7 +100,7 @@ func TestNoRunTokenReadsTheAccessNode(t *testing.T) {
 	}
 
 	paths := generatedPaths(t)
-	for _, node := range []string{access.PathNode, access.PathMigrated} {
+	for _, node := range []string{access.PathNode, access.PathMigrated, access.PathAccounts} {
 		assertNoClientReachesTheFencedPath(t, paths, node)
 	}
 

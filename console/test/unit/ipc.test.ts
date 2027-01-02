@@ -704,12 +704,12 @@ const CLI_COMMANDS: readonly CliCommand[] = [
   // **The roles group, classified by what each of its six words does** (RS5
   // and RS7, the roles-and-scopes plan). `user ls` is the one the surface
   // drives: the installation's grants as `fugaro user ls --json` prints them,
-  // which is the Members view. The other five each change who may do what --
+  // which is the Members view. The others each change who may do what --
   // `grant` and `revoke` write the installation's grants node, `add` and `rm`
   // rewrite this machine's own copy of the two IAM lists (F42), and `offboard`
   // drops every roster grant naming the member and has the intake delete the
-  // secrets they stored (DS2.4, D1935) -- so all five are `mutating` and all
-  // five are on `NEVER_REACHABLE` below, both as a command and as a word of
+  // secrets they stored (DS2.4, D1935), and `link` and `unlink` write which git
+  // accounts are a person's -- so all are `mutating` and all are on `NEVER_REACHABLE` below, both as a command and as a word of
   // `user`. The group is deliberate and not incidental: a command path that
   // reads its own subcommand from the renderer is the shape section 3.4 rule 2
   // refuses.
@@ -719,6 +719,10 @@ const CLI_COMMANDS: readonly CliCommand[] = [
   { command: 'user add', kind: 'mutating', where: 'internal/cli/user.go:129' },
   { command: 'user rm', kind: 'mutating', where: 'internal/cli/user.go:134' },
   { command: 'user offboard', kind: 'mutating', where: 'internal/cli/offboard.go:106' },
+  { command: 'user link', kind: 'mutating', where: 'internal/cli/user_link.go' },
+  { command: 'user unlink', kind: 'mutating', where: 'internal/cli/user_link.go' },
+  // A read of the git hosts' accounts, for the person who links one.
+  { command: 'user accounts', kind: 'unused', where: 'internal/cli/user_accounts.go' },
   // **The console's one write** (design §5.1 rule 11, D22). `run` was the
   // first writer in this list and the one no argv could drive; since V2.5.1a it
   // is a command the allow-list admits, in exactly one argv, so it is `allowed`
@@ -1526,10 +1530,10 @@ describe("the allow-list's read-only invariant", () => {
     ).toThrow(/models\.write drives add/)
   })
 
-  it('reaches no `user` word but `ls`, and refuses each of the five writes in both shapes', () => {
+  it('reaches no `user` word but `ls`, and refuses each of the seven writes in both shapes', () => {
     // **The user group's fence** (the roles-and-scopes plan's RS7). `fugaro
     // user ls --json` is the one word of this group the console may drive --
-    // the Members view's read -- and the group's other five words each change
+    // the Members view's read -- and the group's other seven words each change
     // who may do what, so the table draws them in the two shapes the models
     // group's fence is drawn in: a `command` row per write and an `argv` row
     // per word. Both are read back here in an argv that could actually be
@@ -1550,7 +1554,7 @@ describe("the allow-list's read-only invariant", () => {
     // flag is its own refusal.
     expect(refusedBy('user ls', ['--json', '--repo', 'example-owner/example-repo'])).toBeNull()
 
-    for (const word of ['grant', 'revoke', 'add', 'rm', 'offboard'] as const) {
+    for (const word of ['grant', 'revoke', 'add', 'rm', 'offboard', 'link', 'unlink'] as const) {
       expect(
         NEVER_REACHABLE.filter((row) => row.shape === 'command' && row.value === `user ${word}`),
         word,

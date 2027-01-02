@@ -401,6 +401,40 @@
               },
               "description": "Display name to the number of that author's comments used."
             },
+            "author_reasons": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "listed",
+                    "fugaro_role",
+                    "write_access",
+                    "default_reviewer"
+                  ]
+                }
+              },
+              "description": "Why each of `authors` counted; accounts that share a display name keep each reason."
+            },
+            "author_links": {
+              "type": "object",
+              "additionalProperties": {
+                "enum": [
+                  "linked",
+                  "not_linked",
+                  "unknown"
+                ]
+              },
+              "description": "Whether each of `authors` is linked to a person in Fugaro. It decides nothing."
+            },
+            "trust_notes": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+                "type": "string"
+              },
+              "description": "Who could not be asked about, and why."
+            },
             "untrusted_authors": {
               "type": "array",
               "maxItems": 20,

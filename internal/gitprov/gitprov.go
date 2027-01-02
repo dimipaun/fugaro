@@ -176,6 +176,8 @@ type Comment struct {
 	Kind         CommentKind `json:"kind"`
 	Author       string      `json:"author,omitempty"`       // display name or login, for the report
 	AuthorID     string      `json:"author_id,omitempty"`    // stable account ID, for the trust rule
+	AuthorUUID   string      `json:"author_uuid,omitempty"`  // Bitbucket only: what its default reviewers are named by
+	Bot          bool        `json:"bot,omitempty"`          // the host says the author is an app, not a person
 	Collaborator bool        `json:"collaborator,omitempty"` // GitHub: author_association OWNER, MEMBER or COLLABORATOR; Bitbucket: always true
 	Self         bool        `json:"self,omitempty"`         // posted as the identity Fugaro uses
 	SelfKnown    bool        `json:"self_known,omitempty"`   // the adapter could tell (its identity lookup worked)

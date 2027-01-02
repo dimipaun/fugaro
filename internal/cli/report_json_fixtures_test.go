@@ -34,6 +34,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/diagnoseagent"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/intake"
@@ -1069,6 +1070,14 @@ var jsonCases = map[string]jsonCase{
 			releaseBuild(t, "0.3.0")
 			wiringCheckout(t, "{}")
 			return []string{"update-skills", "--check"}
+		},
+	},
+	"user accounts": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			standAccounts(t, map[string]creds.PersonCheckAnswer{"github/acme/app": {Accounts: pickPeople}})
+			newBudgetFixture(t, "")
+			return []string{"user", "accounts"}
 		},
 	},
 	"user ls": {

@@ -5037,6 +5037,9 @@ hash of it and sends no mail.
 keeps their role unless --role names another. The change is the one
 `fugaro user grant` makes at project scope, with the same checks.
 
+--github and --bitbucket also link them to their git account, by ID, handle or
+display name, and --ask picks it from a list, as `fugaro user link` does.
+
 Inviting again replaces the link, and the old one stops working.
 `fugaro invite ls` lists the open invitations and `fugaro invite cancel` voids one.
 
@@ -5049,12 +5052,16 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `--ask` | bool | `false` | no | pick each account from a numbered list, at your own terminal |
+| `--bitbucket` | string | "" | no | the person's Bitbucket account: its account_id, nickname or display name |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `--github` | string | "" | no | the person's GitHub account: its ID (digits alone), login or display name |
 | `-h`, `--help` | bool | `false` | no | help for invite |
 | `--json` | bool | `false` | no | print the invitation as JSON; its link field carries the link |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--repo` | string | "" | no | the repository whose people a name is looked up among (default: the checkout's, else the project's only one on that host) |
 | `--role` | string | "" | no | their role at project scope: viewer, operator or admin (required for a new person) |
 
 Subcommands:
@@ -7921,7 +7928,7 @@ Subcommands:
 - `fugaro project routing` -- The project's Claude routing switch: where a run's Claude calls go
 - `fugaro project show` -- Show the effective project: caps, policy, allow-list, repositories running now
 - `fugaro project sync` -- Offer the provider's repositories that the allow-list does not admit
-- `fugaro project trusted` -- The accounts whose pull request comments a follow-up acts on
+- `fugaro project trusted` -- The extra accounts whose pull request comments a follow-up acts on
 - `fugaro project use` -- Set, or print, the default project for commands outside a checkout
 - `fugaro project verifiers` -- The accounts that may ask the credentials service to verify a signature
 
@@ -9247,9 +9254,11 @@ This command has no subcommands.
 
 ## `fugaro project trusted`
 
-The accounts whose pull request comments a follow-up acts on
+The extra accounts whose pull request comments a follow-up acts on
 
-The accounts whose pull request comments a follow-up acts on (`followup.trusted`).
+The extra accounts whose pull request comments a follow-up acts on (`followup.trusted`).
+
+GitHub writers, Bitbucket default reviewers, and operators and admins linked with fugaro user link count without being listed. This list is for anyone else.
 
 An ACCOUNT is the ID that survives a rename: the numeric user ID on GitHub, the account_id on Bitbucket.
 
@@ -9268,7 +9277,7 @@ Flags:
 Subcommands:
 
 - `fugaro project trusted add` -- Add one item to followup.trusted
-- `fugaro project trusted ls` -- The accounts whose pull request comments a follow-up acts on
+- `fugaro project trusted ls` -- The extra accounts whose pull request comments a follow-up acts on
 - `fugaro project trusted rm` -- Remove one item from followup.trusted
 - `fugaro project trusted set` -- Replace the whole of followup.trusted
 
@@ -9300,9 +9309,9 @@ This command has no subcommands.
 
 ## `fugaro project trusted ls`
 
-The accounts whose pull request comments a follow-up acts on
+The extra accounts whose pull request comments a follow-up acts on
 
-The accounts whose pull request comments a follow-up acts on: the published list, which is the one a run reads.
+The extra accounts whose pull request comments a follow-up acts on: the published list, which is the one a run reads.
 
 An item this machine's config adds or leaves out is marked: the next publish makes that change.
 
@@ -10513,10 +10522,11 @@ the run's own record — continue the pull request it left with fugaro run --pr 
 launch a new run once it has ended without one, or wait while it is still going.
 
 --pr N continues Fugaro's pull request N: the run acts on the PR's review comments
-by the authors fugaro.yaml's followup.trusted lists, read on the base branch, on the
-PR's own branch, with the base branch and workflow of the runs before it. TEXT,
-or --task-file, is optional then, and adds instructions, which the run posts as a
-comment on the PR.
+by people who count, on the PR's own branch, with the base branch and workflow of
+the runs before it. GitHub writers, Bitbucket default reviewers, and operators and
+admins linked with fugaro user link count; followup.trusted, read on the base
+branch, is for anyone else. TEXT, or --task-file, is optional then, and adds
+instructions, which the run posts as a comment on the PR.
 
 --recipe NAME --pr N, NAME naming a mode: review recipe such as review-only or pick,
 reviews any open pull request of the repository instead (not only Fugaro's own) and
@@ -13259,13 +13269,48 @@ Flags:
 
 Subcommands:
 
+- `fugaro user accounts` -- List the git accounts people can be linked to
 - `fugaro user add` -- Add a person to the installation's operators or admins
 - `fugaro user grant` -- Give a person a role at a scope
+- `fugaro user link` -- Link a person to their GitHub or Bitbucket account
 - `fugaro user ls` -- List the installation's grants, and the role held in a repository
 - `fugaro user offboard` -- Take a member off the installation: their roster grants, and the secrets they stored
 - `fugaro user onboarding-instructions` -- Print the setup steps to send to a new person
 - `fugaro user revoke` -- Take a role and scope pair away from a person
 - `fugaro user rm` -- Remove a person from the installation's operators or admins
+- `fugaro user unlink` -- Unlink a person from their git accounts
+
+## `fugaro user accounts`
+
+List the git accounts people can be linked to
+
+List the accounts on each git host the project uses: the ID, the handle, the
+display name and who each is linked to. fugaro user link and fugaro invite take any
+of the three.
+
+GitHub lists the repository's collaborators, and Bitbucket the workspace's members.
+Without a workspace token that may read them, Bitbucket's list is the people on the
+repository's latest pull requests, and newcomers may be missing.
+
+It only reads, and the credentials service answers project admins alone.
+
+Usage: `fugaro user accounts`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for accounts |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--repo` | string | "" | no | the repository whose host is asked (default: the checkout's, else the project's only one on that host) |
+
+Subcommands:
+
+This command has no subcommands.
 
 ## `fugaro user add`
 
@@ -13369,6 +13414,42 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro user link`
+
+Link a person to their GitHub or Bitbucket account
+
+Link a person to their git accounts, so that a follow-up listens to their
+pull request comments wherever they are an operator or admin.
+
+Name an account by its ID, its handle (GitHub login, Bitbucket nickname) or its
+display name, whole and in any case. Digits alone are read as a GitHub ID. A name
+that fits no account or several links nobody and prints the candidates; --ask
+shows a numbered list instead. fugaro user accounts prints the accounts.
+
+Linking again replaces that host's account and keeps the other. A link gives no
+role: fugaro user grant does. Only a project admin links people, at their own
+terminal.
+
+Usage: `fugaro user link user:EMAIL`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--ask` | bool | `false` | no | pick each account from a numbered list, at your own terminal |
+| `--bitbucket` | string | "" | no | the person's Bitbucket account: its account_id, nickname or display name |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `--github` | string | "" | no | the person's GitHub account: its ID (digits alone), login or display name |
+| `-h`, `--help` | bool | `false` | no | help for link |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--repo` | string | "" | no | the repository whose people a name is looked up among (default: the checkout's, else the project's only one on that host) |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro user ls`
 
 List the installation's grants, and the role held in a repository
@@ -13393,6 +13474,8 @@ Legacy members are listed as legacy: the group:, domain: and serviceAccount:
 members in this machine's own config, which the last fugaro update here wrote.
 Their IAM grants are the installation's, and the resolver ranks none of them,
 because the CLI cannot read a caller's groups.
+
+Each person's linked git accounts are listed too: fugaro user link writes them.
 
 --me prints your own role and the scope it is held at, and nothing about anybody
 else. It reads the same grants node and the same resolver the commands gate on:
@@ -13615,6 +13698,30 @@ Flags:
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--role` | string | "" | no | which list to change: operator or admin (required) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro user unlink`
+
+Unlink a person from their git accounts
+
+Unlink a person from their GitHub and Bitbucket accounts. Their role stays:
+fugaro user revoke takes it away. Only a project admin unlinks people, at their
+own terminal.
+
+Usage: `fugaro user unlink user:EMAIL`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for unlink |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 

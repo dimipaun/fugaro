@@ -176,8 +176,7 @@ func mergeError(err error) error {
 	}
 	switch se.Status {
 	case http.StatusForbidden:
-		// A rate limit is a 403 too, and it passes.
-		if se.RetryAfter != "" || strings.Contains(strings.ToLower(se.Body), "rate limit") {
+		if rateLimited(se) {
 			return err
 		}
 	case http.StatusMethodNotAllowed:
@@ -202,6 +201,11 @@ func mergeError(err error) error {
 		sentinel = gitprov.ErrHeadMoved
 	}
 	return fmt.Errorf("%w: %s", sentinel, orGitHubMessage(b.Message))
+}
+
+// rateLimited tells a 403 that is a rate limit, which passes, from a refusal.
+func rateLimited(se *httpjson.StatusError) bool {
+	return se.RetryAfter != "" || strings.Contains(strings.ToLower(se.Body), "rate limit")
 }
 
 // orGitHubMessage keeps a refusal readable when GitHub sends no message with

@@ -297,7 +297,7 @@ func TestPersonCheckAudited(t *testing.T) {
 	// A refusal writes one line too.
 	s2, _, _ := personCheckSvc(t)
 	resp, body = s2.personCheckCall(t, creds.PersonCheckRequest{Check: "other"}, s2.personToken(testPersonAccount))
-	proxyRefused(t, resp, body, StatusRequestRefused, ErrorRequestRefused, "no check")
+	proxyRefused(t, resp, body, StatusRequestRefused, ErrorRequestRefused, "bitbucket-repositories and git-accounts")
 	if got := auditField(s2.onlyAuditLine(t), "status"); got != ErrorRequestRefused {
 		t.Errorf("the refusal's line status = %q", got)
 	}

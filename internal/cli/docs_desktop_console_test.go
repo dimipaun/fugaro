@@ -1844,8 +1844,9 @@ func TestDocsDesktopConsoleDesignAllowListIsExactArgv(t *testing.T) {
 		// grants as `fugaro user ls --json` prints them, and — with `--repo R`
 		// — the role each person holds in one repository. Read-only in the
 		// strongest sense this table can state: every other word of the group
-		// that changes a roster, `user grant`, `user revoke`, `user add`,
-		// `user rm` and `user offboard`, is on the never table below.
+		// that writes, `user grant`, `user revoke`, `user add`, `user rm`,
+		// `user offboard`, `user link` and `user unlink`, is on the never
+		// table below.
 		// `--repo` is the operation's one argument and it is optional, so the
 		// row spells the command's own argv with the argument the schema fills
 		// and the two project flags every cloud read carries (rule 3).
@@ -2246,9 +2247,9 @@ func TestDocsDesktopConsoleDesignAllowListIsReadOnlyInTheCode(t *testing.T) {
 	// seat estimate `seats --json` (the subscriptions plan's S4.2, D439), the
 	// launch `fugaro run` (V2.5.1a) and the members read
 	// `user ls --json --repo R` (the roles-and-scopes plan's RS7, roles.md
-	// D691(b)), whose one argument is optional and whose five writing relatives
-	// -- `user grant`, `user revoke`, `user add`, `user rm` and `user offboard`
-	// -- the never table below keeps off this list, and the pending-steps read
+	// D691(b)), whose one argument is optional and whose seven writing relatives
+	// -- `user grant`, `user revoke`, `user add`, `user rm`, `user offboard`,
+	// `user link` and `user unlink` -- the never table below keeps off this list, and the pending-steps read
 	// `apply --status --json` (docs/composite-commands, D1569, AP8), which
 	// shares its command with the chain the console runs after a management
 	// command saved a change (D1572): the two are two argvs and one command. The

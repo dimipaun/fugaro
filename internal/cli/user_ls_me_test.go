@@ -289,7 +289,7 @@ func TestUserLsRosterUnchanged(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &keys); err != nil {
 		t.Fatalf("the roster document does not decode: %v\n%s", err, out)
 	}
-	want := []string{"admins", "effective", "gcp_project", "grants", "legacy", "project", "run_operators", "version"}
+	want := []string{"admins", "effective", "gcp_project", "git_accounts", "grants", "legacy", "project", "run_operators", "version"}
 	got := make([]string, 0, len(keys))
 	for k := range keys {
 		got = append(got, k)

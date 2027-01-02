@@ -145,7 +145,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 ## Slice 5: `join`
 
 ### T4: a follow-up asks who counts
-- Acceptance: R1, R9 and R10. `prepareFollowUp` asks about undecided authors only: the service first, then the host, when its adapter is a `gitprov.TrustReader`. No undecided author, no trust question. Authors with no ID are never asked about, each ID is asked once, and the service is asked only about authors who pass the `Collaborator` check, which every Bitbucket author does: this file names no host. Each ask gets three attempts (`prAttempts`, `RetryDelay`), then the run stops, as an unreadable comment list does. A refused host, a service without the route and a job with no service address count nobody, and each leaves one line in `trust_notes`, the report and the log. Authors past the host's cap leave a line too. Link states are filled as R14 says: no second request when every author who counts was already answered, none at all when nobody counts, and a failure of it stops nothing. `SECURITY.md` states the GitHub, role and list rows and the residuals (R3, U4, an agent using a person's own account), in each place it states the rule, "Keep `followup.trusted` to people with write access" included; T7 adds the Bitbucket reviewers.
+- Acceptance: R1, R9 and R10. `prepareFollowUp` asks about undecided authors only: the service first, then the host, when its adapter is a `gitprov.TrustReader`. No undecided author, no trust question. Authors with no ID are never asked about, each ID is asked once, and the service is asked only about authors who pass the `Collaborator` check, which every Bitbucket author does: this file names no host. Each ask gets three attempts (`prAttempts`, `RetryDelay`), then the run stops, as an unreadable comment list does. A refused host, a service without the route and a job with no service address count nobody, and each leaves one line in `trust_notes`, in the record and `comments.json`, the report and the log. Authors past the host's cap leave a line too. Link states are filled as R14 says: no second request when every author who counts was already answered, none at all when nobody counts, and a failure of it stops nothing. `SECURITY.md` states the GitHub, role and list rows and the residuals (R3, U4, an agent using a person's own account), in each place it states the rule, "Keep `followup.trusted` to people with write access" included; T7 adds the Bitbucket reviewers.
 - Files: `internal/runner/trust.go` (new), `internal/runner/trust_test.go` (new), `internal/runner/followup.go`, `internal/runner/report.go`, `internal/creds/followuptrust_client.go` (new), `internal/creds/followuptrust_client_test.go` (new), `internal/gitprov/fake/fake.go`, `SECURITY.md`, `website/content/security.md`, `website/src/pages/security.astro`, `website/test/security.mjs`, `internal/cli/docs_security_test.go`.
 - Size: twelve files, four of them tests; the last pins "its list is the only gate there", which stops being true, and the security page quotes `SECURITY.md` word for word and does not build when a quoted phrase is gone; one decision and the page that states it.
 - Reuses: `readPRRetrying`'s loop; `ServiceRunProjects` as the client's pattern; `askRunProjects` for the address, job and tokens; `slipRouteAbsent`'s rule (404 and 405), restated in the client because it is private to the runner.
@@ -233,26 +233,17 @@ One: if Check 1850 shows a reviewer is named by something other than `uuid` or `
 
 ### Check 1850: a Bitbucket token may read who reviews (owner-run, before T3)
 
-With the partner's kind of access token, on a repository that has at least one default reviewer of its own and one inherited from its project. Set the first two lines to that repository and token file.
+With the partner's kind of access token, on a repository that has at least one default reviewer of its own and one inherited from its project. The script asks for the token and keeps it hidden.
 
 ```bash
-[ -z "${CLAUDECODE:-}" ] || { echo "Check 1850 stopped: you run this, not a coding agent" >&2; exit 1; }
-: "${BB_REPO:?export BB_REPO=workspace/repository}" "${BB_TOKEN_FILE:?export BB_TOKEN_FILE=the file holding the access token}"
-out=$(mktemp)
-printf 'header = "Authorization: Bearer %s"\n' "$(cat "$BB_TOKEN_FILE")" |
-  curl -sS -K - -o "$out" -w 'status %{http_code}\n' "https://api.bitbucket.org/2.0/repositories/$BB_REPO/effective-default-reviewers?pagelen=100"
-jq '{reviewers: (.values | length), kinds: ([.values[].reviewer_type] | unique), user_fields: ([.values[].user | keys[]] | unique), more_pages: has("next")}' "$out"
-curl_bb() { printf 'header = "Authorization: Bearer %s"\n' "$(cat "$BB_TOKEN_FILE")" | curl -sS -K - -o "$out" -w "$1 %{http_code}\n" "https://api.bitbucket.org/2.0/$2"; }
-curl_bb members "workspaces/${BB_REPO%%/*}/members?pagelen=10"
-jq '{people: (.values // [] | length), user_fields: ([.values[]?.user | keys[]] | unique)}' "$out"
-curl_bb people "repositories/$BB_REPO/pullrequests?state=OPEN&state=MERGED&state=DECLINED&pagelen=10&fields=%2Bvalues.participants,%2Bvalues.reviewers"
-jq '{author_fields: ([.values[]?.author // {} | keys[]] | unique), participants: ([.values[]?.participants[]?] | length), reviewers: ([.values[]?.reviewers[]?] | length)}' "$out"
-rm -f "$out"
+bash scripts/live-checks/check-1850-bitbucket-people.sh workspace/repository
 ```
 
 **Passes when** the status is 200, both kinds of reviewer are counted and `user_fields` holds `uuid`. It prints no name. **Fails on** a 403 or 404 there: T3 is dropped and the design returns to the owner. An API token of a person's own signs in with basic authentication instead and is not what this checks.
 
 The last two answers block nothing; record them. `members` 200 means the full list of people works with this kind of token; 403 or 404 means names come from pull requests. `people` should be 200 with `account_id` among `author_fields`; no participants and no reviewers means authors alone (U6).
+
+**Result 2027-01-01: PASSED, in two runs.** With one person to add, the owner set them as default reviewer on the repository, then on its project instead. Each run answered 200 with that one kind, and `user_fields` held `uuid` and `account_id`, so the script itself printed INCOMPLETE twice. The token was a repository access token with Repositories: Read and Pull requests: Read. `members` answered 403; `people` answered 200 with `account_id`, 10 participants and no reviewers over 10 pull requests. Not seen: both kinds in one answer, and the partner's own token.
 
 ### Check 1851: Bitbucket end to end (owner-run, after the release and `fugaro update`)
 

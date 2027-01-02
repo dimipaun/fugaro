@@ -259,6 +259,8 @@ func TestFencedCommandRefusesUnmanaged(t *testing.T) {
 			{"runs digest", nil},
 			{"user grant", []string{"user:me@example.com", "--role", "viewer", "--scope", "project"}},
 			{"user revoke", []string{"user:me@example.com", "--role", "viewer", "--scope", "project"}},
+			{"user link", []string{"user:me@example.com", "--github", "1001"}},
+			{"user unlink", []string{"user:me@example.com"}},
 		} {
 			t.Run(tc.path, func(t *testing.T) {
 				before := len(exemptWorldCalls(world))

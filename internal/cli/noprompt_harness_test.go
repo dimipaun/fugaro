@@ -593,6 +593,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro stats runs":   {args: []string{"--project", "proj-1234"}},
 	"fugaro user add":     {args: []string{"someone@example.com"}},
 	"fugaro user grant":   {args: []string{"someone@example.com", "--role", "operator", "--scope", "project"}},
+	"fugaro user link":    {args: []string{"user:someone@example.com", "--github", "1001"}},
+	"fugaro user unlink":  {args: []string{"user:someone@example.com"}},
 	"fugaro user revoke":  {args: []string{"someone@example.com", "--role", "operator", "--scope", "project"}},
 	// Offboarding takes the member's address as its argument, and the body it
 	// then reaches refuses here: this world selects no project, so there is no
@@ -796,6 +798,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro troubleshoot":  "refuses from inside its body: this world's machine has logged no failed command, and a bare run takes the newest one",
 	"fugaro update":        "refuses on this world's runs bucket name before its first stage",
 	"fugaro update-skills": "reports that a development build has no release to pin the plugin to",
+	"fugaro user accounts": "prints the no-project-config refusal",
 	"fugaro user ls":       "prints the no-project-config refusal",
 	"fugaro validate":      "refuses with no fugaro.yaml in the world",
 	"fugaro version":       "prints the version",

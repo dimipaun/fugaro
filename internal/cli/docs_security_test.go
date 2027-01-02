@@ -40,11 +40,20 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 		// node, and a repository's own list wins where its file writes one.
 		// Because a project list trusts its people in every repository of the
 		// project, it holds only people with write access to all of them —
-		// Bitbucket has no collaborator check, so its list is the only gate
-		// there, and GitHub's admits an organisation member who may only read.
+		// Bitbucket has no collaborator check, so nothing else checks a listed
+		// account there, and GitHub's admits an organisation member who may only read.
 		"the repository's own list on the base branch where its file writes one, and otherwise the project's, read from the owner-published policy node",
 		"A project list trusts its people in every repository of the project",
-		"Bitbucket has no collaborator check, so its list is the only gate there, and GitHub's admits an organisation member who may only read",
+		"Bitbucket has no collaborator check, so nothing else checks a listed account there, and GitHub's admits an organisation member who may only read",
+		// Who else counts, and what that leaves open (docs/followup-trust R1-R4, U4).
+		"an admin linked their account to a person whose stored grants make them operator or admin on the repository",
+		"GitHub says the account can write to the repository",
+		"the account is one of the Bitbucket repository's default reviewers, its own or inherited from its project, who may not be able to push",
+		"A question that keeps failing stops it; a refused one adds nobody more, and the report says so",
+		"A project admin can list the host's accounts through the credentials service",
+		"an agent that comments from a person's own account counts as that person",
+		"Nothing checks that a linked account belongs to the person",
+		"A run's agent can ask the service, without limit, which account IDs hold a role or are linked here",
 		"docs/design/v1.md",
 		"docs/bucket-iam/spec.md",
 		// The gap the release now ships, where the document used to say the

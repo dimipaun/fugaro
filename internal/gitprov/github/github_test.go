@@ -623,12 +623,15 @@ func TestGitHubCommentsSelf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	self := map[string]bool{}
+	self, bots := map[string]bool{}, map[string]bool{}
 	for _, c := range got {
 		if !c.SelfKnown {
 			t.Errorf("%s: SelfKnown is false", c.ID)
 		}
 		self[c.ID] = c.Self
+		if c.Bot {
+			bots[c.ID] = true
+		}
 	}
 	want := map[string]bool{"PRRC_21": true, "PRRC_22": false, "PRRC_23": false, "IC_kwDOA621": true, "IC_kwDOA622": false}
 	if len(self) != len(want) {
@@ -638,6 +641,10 @@ func TestGitHubCommentsSelf(t *testing.T) {
 		if self[id] != w {
 			t.Errorf("%s: Self = %t, want %t", id, self[id], w)
 		}
+	}
+	// Another app's comment is a bot's too, over GraphQL and REST alike.
+	if want := map[string]bool{"PRRC_21": true, "PRRC_23": true, "IC_kwDOA621": true}; !maps.Equal(bots, want) {
+		t.Errorf("bots = %v, want %v", bots, want)
 	}
 }
 

@@ -63,5 +63,8 @@
     { "member": "domain:example.com", "role": "operator" },
     { "member": "group:fugaro-admins@example.com", "role": "admin" },
     { "member": "serviceAccount:fugaro-admin@example-project.iam.gserviceaccount.com", "role": "admin" }
+  ],
+  "git_accounts": [
+    { "user": "user:admin@example.com", "github": "1001", "bitbucket": "" }
   ]
 }

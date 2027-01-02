@@ -911,7 +911,7 @@
           "default": "unset = false"
         },
         "followup.trusted": {
-          "default": "unset = nobody"
+          "default": "unset = nobody extra"
         },
         "gcp_project": {
           "default": "unset = the installation's GCP project"

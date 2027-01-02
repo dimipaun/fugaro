@@ -28,7 +28,7 @@ const PersonCheckPath = "/v1/git/check"
 // PersonIdentityHeader repeats the person's token beside Authorization: a front end replaces Authorization.
 const PersonIdentityHeader = "X-Fugaro-Person-Identity"
 
-// The three checks the route answers.
+// The checks the route answers.
 const (
 	// PersonCheckApp lists the repositories the App is installed on, or, with a
 	// repository, what that installation grants.
@@ -39,12 +39,15 @@ const (
 	// PersonCheckBitbucketRepos lists one Bitbucket workspace with the
 	// installation's token: every project, and only the names allow_repos admits.
 	PersonCheckBitbucketRepos = "bitbucket-repositories"
+	// PersonCheckGitAccounts lists the accounts of one repository's host, for a
+	// project admin. Repository is canonical here, unlike in the App check.
+	PersonCheckGitAccounts = "git-accounts"
 )
 
 const (
 	personCheckMaxAnswer = 256 << 10
-	// personCheckMaxListing is the workspace listing's cap: 2000 long names
-	// pass the default one.
+	// personCheckMaxListing is the two listings' cap: 2000 long names pass the
+	// default one.
 	personCheckMaxListing = 1 << 20
 	personCheckMaxMessage = 240
 )
@@ -99,6 +102,10 @@ type PersonCheckAnswer struct {
 	// BitbucketProjects and NotAdmitted answer the workspace listing.
 	BitbucketProjects []PersonCheckBitbucketProject `json:"bitbucket_projects,omitempty"`
 	NotAdmitted       int                           `json:"not_admitted,omitempty"`
+	// Accounts, Partial and Public answer the accounts listing (GitAccounts).
+	Accounts []PersonCheckAccount `json:"accounts,omitempty"`
+	Partial  bool                 `json:"partial,omitempty"`
+	Public   bool                 `json:"public,omitempty"`
 }
 
 // ServicePersonCheck is the check route reached over HTTP at the installation's
@@ -160,6 +167,10 @@ func (s *ServicePersonCheck) call(ctx context.Context, req PersonCheckRequest) (
 		if req.AppID != "" || req.Repository != "" || !workspaceShape(req.Workspace) {
 			return PersonCheckAnswer{}, fmt.Errorf("%w: the listing takes one workspace slug and nothing else", ErrPersonCheck)
 		}
+	case PersonCheckGitAccounts:
+		if req.AppID != "" || !canonicalRepoShape(req.Repository) {
+			return PersonCheckAnswer{}, fmt.Errorf("%w: the accounts listing takes one repository (provider/owner/name) and nothing else", ErrPersonCheck)
+		}
 	default:
 		return PersonCheckAnswer{}, fmt.Errorf("%w: the call names no check this route answers", ErrPersonCheck)
 	}
@@ -192,7 +203,7 @@ func (s *ServicePersonCheck) call(ctx context.Context, req PersonCheckRequest) (
 	}
 	defer resp.Body.Close()
 	limit := personCheckMaxAnswer
-	if req.Check == PersonCheckBitbucketRepos {
+	if req.Check == PersonCheckBitbucketRepos || req.Check == PersonCheckGitAccounts {
 		limit = personCheckMaxListing
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))

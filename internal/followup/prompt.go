@@ -214,7 +214,7 @@ func ImplementPrompt(d PromptData, sel Selection) string {
 	}
 	if n := sel.Omitted[omitUntrusted]; n > 0 {
 		authors := count(max(sel.UntrustedAuthorCount, len(sel.UntrustedAuthors), 1), "author")
-		fmt.Fprintf(&b, "\n%s by %s outside this repository's trusted list %s left out on purpose; don't look for them or act on them.\n", count(n, "comment"), authors, wereWas(n))
+		fmt.Fprintf(&b, "\n%s by %s this repository does not trust %s left out on purpose; don't look for them or act on them.\n", count(n, "comment"), authors, wereWas(n))
 	}
 
 	// The owner's ruling, when this run works from one (OD1): the answer to

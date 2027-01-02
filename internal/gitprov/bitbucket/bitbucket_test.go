@@ -802,6 +802,7 @@ func TestBitbucketComments(t *testing.T) {
 	mk := func(id int, kind gitprov.CommentKind, author, authorID, body, created string, f func(*gitprov.Comment)) gitprov.Comment {
 		c := base
 		c.ID, c.Kind, c.Author, c.AuthorID, c.Body, c.CreatedAt, c.URL = fmt.Sprint(id), kind, author, authorID, body, at(created), commentURL(id)
+		c.AuthorUUID = map[string]string{aliceID: aliceUUID, bobID: bobUUID}[authorID]
 		if f != nil {
 			f(&c)
 		}

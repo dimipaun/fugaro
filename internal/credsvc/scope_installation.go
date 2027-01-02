@@ -164,8 +164,8 @@ func aheadOfTheSharedParse(r *http.Request) bool {
 		// other run call (B1.6).
 		return r.Header.Get(HeaderBuild) != "" || r.Header.Get(HeaderPersonProxy) != ""
 	}
-	if r.URL.Path == RunProjectsPath {
-		// A caller of another class is refused by name (repoprojectroute.go).
+	if r.URL.Path == RunProjectsPath || r.URL.Path == FollowUpTrustPath {
+		// A caller of another class is refused by name (refuseOutsider).
 		return r.Header.Get(HeaderRunIdentity) == ""
 	}
 	switch r.URL.Path {

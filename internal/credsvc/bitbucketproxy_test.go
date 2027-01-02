@@ -2845,3 +2845,24 @@ func TestUpstreamKeepsListingSlash(t *testing.T) {
 		t.Errorf("an empty segment reached upstream (status %d)", resp.StatusCode)
 	}
 }
+
+func TestDefaultReviewersURL(t *testing.T) {
+	s, up, _ := proxySvc(t, admitPersons(t))
+	up.answerWith(http.StatusOK, `{"values":[]}`)
+	path := proxyRESTPath("/effective-default-reviewers?pagelen=100&page=2")
+	if resp, ans := s.proxyCall(t, http.MethodGet, proxyPath(path), nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the read answered %d (%s)", resp.StatusCode, ans)
+	}
+	resp, ans := s.personProxyCall(t, http.MethodGet, path, s.personToken(testPersonAccount))
+	refused := proxyRefused(t, resp, ans, http.StatusBadRequest, ErrorRequestRefused, gitproxy.ReasonCallNotAllowed)
+	if !strings.HasSuffix(refused.Message, " "+gitproxy.ReasonCallNotAllowed) {
+		t.Errorf("the refusal is %q, and bitbucket.HostTrust reads the class at its end", refused.Message)
+	}
+	calls := up.calls()
+	if len(calls) != 1 {
+		t.Fatalf("the upstream saw %d calls, want the run's alone: %+v", len(calls), calls)
+	}
+	if want := "/2.0/repositories/" + testBitbucketRepo + "/effective-default-reviewers"; calls[0].path != want || calls[0].query != "page=2&pagelen=100" {
+		t.Errorf("upstream = %q?%q, want %q", calls[0].path, calls[0].query, want)
+	}
+}

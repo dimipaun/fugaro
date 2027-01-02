@@ -533,10 +533,11 @@ func newRunCmd() *cobra.Command {
 			"the run's own record — continue the pull request it left with fugaro run --pr N,\n" +
 			"launch a new run once it has ended without one, or wait while it is still going.\n\n" +
 			"--pr N continues Fugaro's pull request N: the run acts on the PR's review comments\n" +
-			"by the authors fugaro.yaml's followup.trusted lists, read on the base branch, on the\n" +
-			"PR's own branch, with the base branch and workflow of the runs before it. TEXT,\n" +
-			"or --task-file, is optional then, and adds instructions, which the run posts as a\n" +
-			"comment on the PR.\n\n" +
+			"by people who count, on the PR's own branch, with the base branch and workflow of\n" +
+			"the runs before it. GitHub writers, Bitbucket default reviewers, and operators and\n" +
+			"admins linked with fugaro user link count; followup.trusted, read on the base\n" +
+			"branch, is for anyone else. TEXT, or --task-file, is optional then, and adds\n" +
+			"instructions, which the run posts as a comment on the PR.\n\n" +
 			"--recipe NAME --pr N, NAME naming a mode: review recipe such as review-only or pick,\n" +
 			"reviews any open pull request of the repository instead (not only Fugaro's own) and\n" +
 			"never pushes or opens one; repeat --pr (2 to 4 times) for pick, which compares them.\n" +

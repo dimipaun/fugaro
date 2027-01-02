@@ -1143,7 +1143,7 @@ func TestCloudFollowUpOnePR(t *testing.T) {
 		}
 	}
 	report := pr.Comments[3]
-	for _, want := range []string{"### Fugaro run `" + task.ShortRun(second) + "`", "#### Follow-up", "`" + task.ShortRun(first) + "`", "`alice` (2)", "`mallory`", "untrusted author"} {
+	for _, want := range []string{"### Fugaro run `" + task.ShortRun(second) + "`", "#### Follow-up", "`" + task.ShortRun(first) + "`", "`alice` (2, listed)", "`mallory`", "untrusted author"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the follow-up's report lacks %q:\n%s", want, report)
 		}
