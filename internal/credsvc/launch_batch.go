@@ -133,7 +133,7 @@ func (s *Server) publishedBatch(ctx context.Context) (batchDoc, error) {
 	// A VM boots from the image, so a document that names another project's
 	// must not reach a run; the CLI's readers hold the same three (internal/cli/sharedcfg.go).
 	for field, name := range map[string]string{"boot_image": doc.Batch.BootImage, "network": doc.Batch.Network, "subnetwork": doc.Batch.Subnetwork} {
-		if name != "" && !strings.HasPrefix(name, "projects/"+s.cfg.GCPProject+"/") {
+		if name != "" && (!strings.HasPrefix(name, "projects/"+s.cfg.GCPProject+"/") || strings.Contains(name, "..")) {
 			return doc, fmt.Errorf("batch.%s %q is not project %s's", field, name, s.cfg.GCPProject)
 		}
 	}

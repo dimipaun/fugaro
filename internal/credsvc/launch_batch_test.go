@@ -255,6 +255,9 @@ func TestABatchLaunchIsRefused(t *testing.T) {
 		{name: "another project's boot_image", rig: foreign("boot_image"), status: StatusUnavailable, code: ErrorStateUnavailable},
 		{name: "another project's network", rig: foreign("network"), status: StatusUnavailable, code: ErrorStateUnavailable},
 		{name: "another project's subnetwork", rig: foreign("subnetwork"), status: StatusUnavailable, code: ErrorStateUnavailable},
+		{name: "a boot image that climbs out of the project", rig: func(b *batchRig) {
+			b.publish(strings.Replace(testBatchConfig, "aurora-dev/global/images", "aurora-dev/../other/global/images", 1))
+		}, status: StatusUnavailable, code: ErrorStateUnavailable},
 		{name: "no client", config: func(c *Config) { c.OpenBatch = nil }, status: StatusUnavailable, code: ErrorStateUnavailable},
 		{name: "no link to check its VM", config: func(c *Config) { c.Identity.VMIdentity = nil }, status: StatusUnavailable, code: ErrorStateUnavailable},
 		{name: "the job is not deployed", rig: func(b *batchRig) { b.jobs.missing = true }, status: StatusRequestRefused, code: identitywire.LaunchNotDeployed},
