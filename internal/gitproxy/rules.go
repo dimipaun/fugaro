@@ -125,6 +125,10 @@ const (
 	CallPRComment   Call = "pr_comment"   // POST .../pullrequests/{id}/comments
 	CallCommentList Call = "comment_list" // GET .../pullrequests/{id}/comments
 
+	// CallDefaultReviewers decides who steers a follow-up, so Decide serves it
+	// to a run that may write and to nobody else.
+	CallDefaultReviewers Call = "default_reviewers" // GET .../effective-default-reviewers
+
 	// The three reads below are a person's alone (Identity.Person): Decide
 	// refuses them for every run and build, so a run's admission is what it was.
 	CallSrcRead    Call = "src_read"    // GET .../src/{rev}/{path}
@@ -648,10 +652,10 @@ func finishLFS(kind LFSKind, workspace, repo, oid string) (Request, error) {
 // classifyREST reads the REST paths the Bitbucket adapter calls, given the
 // path's segments after "/repositories". Each shape is the adapter's own
 // (internal/gitprov/bitbucket): the repository, a commit, the pull-request
-// list with its q= query, one pull request, its comments, and the three writes
-// of a run's own pull request. Everything else - /workspaces, the pipelines
-// and settings routes, merge, approve, decline - is refused, and so is a
-// route spelled with the wrong method.
+// list with its q= query, one pull request, its comments, the default
+// reviewers, and the three writes of a run's own pull request. Everything else
+// - /workspaces, the pipelines and settings routes, merge, approve, decline -
+// is refused, and so is a route spelled with the wrong method.
 func classifyREST(method string, segs []string, query url.Values) (Request, error) {
 	if len(segs) < 2 {
 		return Request{}, &Refusal{Reason: ReasonCallNotAllowed}
@@ -675,6 +679,8 @@ func classifyREST(method string, segs []string, query url.Values) (Request, erro
 		return req, nil
 	case len(tail) >= 1 && tail[0] == "pullrequests":
 		return classifyPullRequest(method, repo, tail[1:], query)
+	case len(tail) == 1 && tail[0] == "effective-default-reviewers" && method == http.MethodGet:
+		return restCall(CallDefaultReviewers, repo, 0, query)
 	case len(tail) >= 2 && tail[0] == "src" && method == http.MethodGet:
 		req, err := restCall(CallSrcRead, repo, 0, query)
 		if err != nil {
@@ -742,13 +748,13 @@ func restCall(call Call, repo string, number int, query url.Values) (Request, er
 
 // allowedParams are the query parameters one call may carry: exactly the ones
 // the adapter's own code sends it. The pull-request list carries its BBQL
-// filter, the comment list carries the pagination Bitbucket's own next links
-// use, and no other call carries anything.
+// filter, the comment list and the default reviewers carry the pagination
+// Bitbucket's own next links use, and no other call carries anything.
 func allowedParams(call Call) []string {
 	switch call {
 	case CallPRList:
 		return []string{"q"}
-	case CallCommentList:
+	case CallCommentList, CallDefaultReviewers:
 		return []string{"pagelen", "page"}
 	case CallSrcRead:
 		return []string{"pagelen", "page", "max_depth"}
@@ -954,6 +960,9 @@ func DecideIn(ctx context.Context, r projectpolicy.ProjectResolver, pins map[str
 		return decidePush(req, id), nil
 	case KindREST:
 		if req.Call.personOnly() && !id.Person {
+			return Verdict{Reason: ReasonCallNotAllowed}, nil
+		}
+		if req.Call == CallDefaultReviewers && (id.Person || id.ReadOnly || id.Branch == "") {
 			return Verdict{Reason: ReasonCallNotAllowed}, nil
 		}
 		if id.ReadOnly && req.Call.writes() {
