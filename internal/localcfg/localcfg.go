@@ -1112,7 +1112,23 @@ type Config struct {
 	// removalHold is the engines_removed names a publish made from this value
 	// leaves on the node (SetRemovalHold); no file carries it.
 	removalHold map[string]bool
+	// imagesBase is the image maps of the project config this value was written
+	// from before the run published it again (SetImagesBase); no file carries it.
+	imagesBase *ImageKeys
 }
+
+// ImageKeys are the project config's maps a publish merges with the policy's.
+type ImageKeys struct {
+	RepoImages   map[string]string `yaml:"repo_images"`
+	ImageMap     map[string]string `yaml:"image_map"`
+	ImageCatalog *config.Catalog   `yaml:"image_catalog"`
+}
+
+// SetImagesBase records the image maps a removal is judged against.
+func (c *Config) SetImagesBase(k *ImageKeys) { c.imagesBase = k }
+
+// ImagesBase is what SetImagesBase recorded, nil for none.
+func (c *Config) ImagesBase() *ImageKeys { return c.imagesBase }
 
 // SetRemovalHold records the listed engines a publish made from this value
 // must not drop: the project file no longer removes them, or could not be asked.

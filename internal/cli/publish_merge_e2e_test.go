@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
@@ -108,9 +109,40 @@ func TestPublishKeepsAnotherMachinesImages(t *testing.T) {
 	}
 }
 
+// TestUpdateKeepsImagesNoConfigHeld: an image only the node holds stays and is
+// counted, since nobody is known to have removed it. A leak-scan allowance no
+// config lists goes (#7883).
+func TestUpdateKeepsImagesNoConfigHeld(t *testing.T) {
+	for _, gen := range []string{"recorded", "behind"} {
+		t.Run(gen, func(t *testing.T) {
+			w := newImageWorld(t, mineCatalog+mineImages, func(node map[string]any) {
+				node["image_scan_allow"] = []any{map[string]any{"rule": "private-key", "path": "usr/share/sample", "entry": "theirs"}}
+			})
+			w.shareDocument(t)
+			w.record(t, generationOld)
+			if gen == "recorded" {
+				w.record(t, nodeEtagOf(t, w.convergeRig))
+			}
+			for i := range 2 {
+				out := w.run(t, "update")
+				p := convergeNode(t, w.convergeRig)
+				if p.RepoImages["github/acme/other"] != "theirs" || !slices.Equal(catalogNames(p), []string{"mine", "theirs"}) || len(p.EgressFor("theirs")) != 1 {
+					t.Fatalf("published %v, %v\n%s", p.RepoImages, catalogNames(p), out)
+				}
+				if len(p.ImageScanAllow) != 0 {
+					t.Errorf("the allowance stayed: %v", p.ImageScanAllow)
+				}
+				if i == 0 && (!strings.Contains(out, "repo_images: kept 1 not in this config") || !strings.Contains(out, "image_catalog: kept 1 not in this config")) {
+					t.Errorf("the update does not say what it kept:\n%s", out)
+				}
+			}
+		})
+	}
+}
+
 // TestRemovedImagesLeaveTheNode: a repo_images key and a leak-scan allowance
-// this machine removed leave the node, whenever the project config was
-// published.
+// this machine removed leave the node, though the update publishes the project
+// config first.
 func TestRemovedImagesLeaveTheNode(t *testing.T) {
 	published := func(node map[string]any) {
 		node["repo_images"] = policyMapBlockOn(t, projectpolicy.RepoImages{
@@ -130,12 +162,6 @@ func TestRemovedImagesLeaveTheNode(t *testing.T) {
 			}
 		}
 	}
-	t.Run("config published before the policy", func(t *testing.T) {
-		w := newImageWorld(t, mineCatalog+mineImages, published)
-		teammatePublishes(t, w)
-		w.record(t, nodeEtagOf(t, w.convergeRig))
-		gone(t, w)
-	})
 	t.Run("a teammate's edit waits in the project config", func(t *testing.T) {
 		w := newImageWorld(t, mineCatalog+mineAllow+mineImages+goneImage, published)
 		b := w.shareDocument(t)
@@ -159,6 +185,34 @@ func TestRemovedImagesLeaveTheNode(t *testing.T) {
 		w.record(t, nodeEtagOf(t, w.convergeRig))
 		gone(t, w)
 	})
+}
+
+// TestImageRmReachesAPublishedEntryNoConfigHeld: `image rm` from a config that
+// names no catalog takes the entry out of the node, and with --no-apply, which
+// nothing later could finish, it refuses (#7883).
+func TestImageRmReachesAPublishedEntryNoConfigHeld(t *testing.T) {
+	w := newImageWorld(t, "", func(node map[string]any) {
+		delete(node, "repo_images")
+		cat := node["image_catalog"].(map[string]any)
+		cat["entries"] = append(cat["entries"].([]any), map[string]any{
+			"name": "spare", "source": map[string]any{"kind": "image", "image": "example.com/spare:1"}})
+		node["image_egress"] = map[string]any{"theirs": []any{"example.org:443"}, "spare": []any{"example.org:443"}}
+	})
+	w.shareDocument(t)
+	w.record(t, nodeEtagOf(t, w.convergeRig))
+	w.run(t, "update")
+	userPairAs(t, settingsAccessProjectUser)
+	w.db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(settingsAccessProjectUser, accesslib.RoleAdmin)))
+	before := readFileString(t, w.cfg)
+	if _, _, err := executeStdin(t, "", "image", "rm", "spare", "--no-apply"); err == nil || !strings.Contains(err.Error(), "without --no-apply") || readFileString(t, w.cfg) != before {
+		t.Errorf("--no-apply: %v, file changed %v", err, readFileString(t, w.cfg) != before)
+	}
+	for _, args := range [][]string{{"image", "rm", "spare"}, {"update"}} {
+		out := w.run(t, args...)
+		if got := catalogNames(convergeNode(t, w.convergeRig)); !slices.Equal(got, []string{"theirs"}) {
+			t.Fatalf("after %v: published %v\n%s", args, got, out)
+		}
+	}
 }
 
 // TestBehindWithNoProjectConfigAddsNoAllowance: an allowance another machine

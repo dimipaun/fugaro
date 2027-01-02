@@ -845,6 +845,13 @@ func runImageRm(cmd *cobra.Command, o cloudOptions, name string, noApply bool) e
 		fmt.Fprintf(cmd.ErrOrStderr(), "note: cannot tell whether %s still runs %s: this machine has no checkout of them, so the image_name: and needs: of their fugaro.yaml are not read here\n",
 			pluginwire.Printable(strings.Join(unasked, ", ")), pluginwire.Printable(name))
 	}
+	if onDisk.ImageCatalog == nil {
+		// Only this run knows the entry was removed: no config ever listed it.
+		if noApply {
+			return userErr("nothing was removed: this config names no image catalog, so run it without --no-apply")
+		}
+		cmd.SetContext(context.WithValue(cmd.Context(), carriedCatalogKey{}, cat))
+	}
 	next, err := catalogWith(seeded, func(c *config.Catalog) error {
 		c.Entries = slices.DeleteFunc(c.Entries, func(e config.Entry) bool { return e.Name == name })
 		return nil

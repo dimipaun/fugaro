@@ -210,7 +210,7 @@ func TestUpdateAddsTheFirstCatalogWithNoGenerationRecorded(t *testing.T) {
 }
 
 // The same file behind a policy that holds images the project config lacks:
-// the update stops, and takes none of them away (#7869).
+// the update adds its own and takes none of them away (#7869, #7883).
 func TestUpdateWithNoGenerationRecordedKeepsPublishedImages(t *testing.T) {
 	w := newImageWorld(t, mineCatalog+mineImages, nil)
 	w.shareDocument(t)
@@ -218,10 +218,10 @@ func TestUpdateWithNoGenerationRecordedKeepsPublishedImages(t *testing.T) {
 		return yamledit.RemoveKey(b, []string{"project_config_generation"})
 	})
 	w.record(t, generationOld)
-	_, _, err := executeStdin(t, "", "update")
+	w.run(t, "update")
 	p := convergeNode(t, w.convergeRig)
-	if err == nil || !slices.Equal(catalogNames(p), []string{"theirs"}) || p.RepoImages["github/acme/other"] != "theirs" {
-		t.Errorf("update: %v; published %v, %v", err, catalogNames(p), p.RepoImages)
+	if !slices.Equal(catalogNames(p), []string{"mine", "theirs"}) || p.RepoImages["github/acme/other"] != "theirs" || p.RepoImages["github/acme/mine"] != "mine" {
+		t.Errorf("published %v, %v", catalogNames(p), p.RepoImages)
 	}
 }
 

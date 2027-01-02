@@ -14,11 +14,11 @@ import (
 // mergeEntries is what a publish writes for a map several machines share
 // (#6764): this file's entries over the node's. base and now are the project
 // config the file was written from and the published one. A node entry the file
-// lacks stays only if now holds it and base does not hold it unchanged, so a
-// removal holds whether or not the project config was published first. A file
-// behind the node lets the node win the entries it did not change (all of them
-// with nodeWins). kept counts the node's entries the file lacks and keeps.
-func mergeEntries[V any](own, node, base, now map[string]V, behind, nodeWins bool) (out map[string]V, kept int) {
+// lacks stays unless base holds it unchanged: then this machine removed it. With
+// listed it stays only if now holds it too. A file behind the node lets the node
+// win the entries it did not change (all of them with nodeWins). kept counts the
+// node's entries the file lacks and keeps.
+func mergeEntries[V any](own, node, base, now map[string]V, behind, nodeWins, listed bool) (out map[string]V, kept int) {
 	eq := func(a, b V) bool { return jsonText(a) == jsonText(b) }
 	out = map[string]V{}
 	for key, theirs := range node {
@@ -26,7 +26,7 @@ func mergeEntries[V any](own, node, base, now map[string]V, behind, nodeWins boo
 			continue
 		}
 		was, inBase := base[key]
-		if _, inNow := now[key]; inNow && !(inBase && eq(was, theirs)) {
+		if _, inNow := now[key]; (inNow || !listed) && !(inBase && eq(was, theirs)) {
 			out[key] = theirs
 			kept++
 		}
@@ -48,10 +48,25 @@ func mergeEntries[V any](own, node, base, now map[string]V, behind, nodeWins boo
 }
 
 // publishedKeys are the project config's maps a publish merges.
-type publishedKeys struct {
-	RepoImages   map[string]string `yaml:"repo_images"`
-	ImageMap     map[string]string `yaml:"image_map"`
-	ImageCatalog *config.Catalog   `yaml:"image_catalog"`
+type publishedKeys = localcfg.ImageKeys
+
+// carriedCatalogKey holds the published catalog a command carried into a file
+// that stated none: what it then took out was removed by the person.
+type carriedCatalogKey struct{}
+
+// holdImagesBase reads the run's imagesBase, once.
+func (e *initEngine) holdImagesBase(ctx context.Context) *localcfg.ImageKeys {
+	if !e.imagesBaseRead {
+		e.imagesBaseRead = true
+		var base, now publishedKeys
+		if _, ok := projectDocuments(ctx, e.path, &base, &now); ok {
+			if cat, ok := ctx.Value(carriedCatalogKey{}).(*config.Catalog); ok && base.ImageCatalog == nil {
+				base.ImageCatalog = cat
+			}
+			e.imagesBase = &base
+		}
+	}
+	return e.imagesBase
 }
 
 // mergePublishedImages is mergeImageKeys judged against the project configs of
@@ -64,6 +79,9 @@ func mergePublishedImages(ctx context.Context, path string, lc *localcfg.Config,
 	var base, now publishedKeys
 	if _, ok := projectDocuments(ctx, path, &base, &now); !ok {
 		return lc, nil, false
+	}
+	if b := lc.ImagesBase(); b != nil {
+		base = *b
 	}
 	out, lines := mergeImageKeys(lc, node, base, now, behind, nodeWins)
 	return out, lines, true
@@ -81,12 +99,12 @@ func mergeImageKeys(lc *localcfg.Config, node *projectpolicy.Policy, base, now p
 		}
 	}
 	if lc.RepoImages != nil {
-		m, n := mergeEntries(lc.RepoImages, node.RepoImages, base.RepoImages, now.RepoImages, behind, nodeWins)
+		m, n := mergeEntries(lc.RepoImages, node.RepoImages, base.RepoImages, now.RepoImages, behind, nodeWins, false)
 		out.RepoImages = m
 		kept("repo_images", n)
 	}
 	if lc.ImageMap != nil {
-		m, n := mergeEntries(lc.ImageMap, node.ImageMap, base.ImageMap, now.ImageMap, behind, nodeWins)
+		m, n := mergeEntries(lc.ImageMap, node.ImageMap, base.ImageMap, now.ImageMap, behind, nodeWins, false)
 		out.ImageMap = m
 		kept("image_map", n)
 	}
@@ -112,8 +130,9 @@ func mergeImageKeys(lc *localcfg.Config, node *projectpolicy.Policy, base, now p
 			}
 			return m
 		}
-		entries, n := mergeEntries(byName(lc.ImageCatalog), byName(&theirs), byName(base.ImageCatalog), byName(now.ImageCatalog), behind, nodeWins)
-		allow, allowKept := mergeEntries(byRule(lc.ImageCatalog), byRule(&theirs), byRule(base.ImageCatalog), byRule(now.ImageCatalog), behind, nodeWins)
+		entries, n := mergeEntries(byName(lc.ImageCatalog), byName(&theirs), byName(base.ImageCatalog), byName(now.ImageCatalog), behind, nodeWins, false)
+		// An allowance loosens the leak scan, so one no config lists does not stay.
+		allow, allowKept := mergeEntries(byRule(lc.ImageCatalog), byRule(&theirs), byRule(base.ImageCatalog), byRule(now.ImageCatalog), behind, nodeWins, true)
 		kept("image_catalog", n)
 		kept("image_scan_allow", allowKept)
 		cat := *lc.ImageCatalog

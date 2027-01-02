@@ -262,6 +262,11 @@ type initEngine struct {
 	inFlightErr    error
 	// enginesRemovedSaid is the removed engines the door's note named.
 	enginesRemovedSaid []string
+	// imagesBase is the image maps of the project config this machine's file was
+	// written from, read once, before the run's own publish makes it look as if
+	// what the person removed was never there.
+	imagesBase     *localcfg.ImageKeys
+	imagesBaseRead bool
 	// removalHold is takenBackRemovals' newest answer; removalUnchecked is
 	// whether the run said the project file could not be asked.
 	removalHold      map[string]bool
