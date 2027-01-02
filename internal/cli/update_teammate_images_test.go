@@ -14,8 +14,10 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -256,5 +258,66 @@ func TestBatchStageKeepsTheRunOnOneConfig(t *testing.T) {
 	r.publishSharedConfig(context.Background(), later)
 	if e.lc.MaxParallel != 40 {
 		t.Errorf("a later merge did not reach the engine: max_parallel %d, the merge holds %d", e.lc.MaxParallel, later.MaxParallel)
+	}
+}
+
+// A policy write that lost a race leaves the To do list once the late default
+// catalog entry publishes the policy in the same update (#7887). One that leaves the local
+// edits out settles nothing, and another step's lost race stays.
+func TestALatePolicyPublishSettlesTheLostRace(t *testing.T) {
+	t.Run("whole", func(t *testing.T) { latePolicyPublish(t, false) })
+	t.Run("migration only", func(t *testing.T) { latePolicyPublish(t, true) })
+}
+
+func latePolicyPublish(t *testing.T, cut bool) {
+	t.Helper()
+	w := &imagesWorld{ownImageRig(t)}
+	convergeOn(t, w.convergeRig, []string{"policy-vs-jobs"})
+	w.cfg = installationConfigPath()
+	node := maps.Clone(w.db.Value(projectpolicy.PathShared()).(map[string]any))
+	delete(node, "image_catalog")
+	w.db.Set(projectpolicy.PathShared(), node)
+	rewriteRigConfig(t, w.imagesRig, func(lc *localcfg.Config) { lc.ImageCatalog = nil })
+	w.shareDocument(t)
+	w.record(t, nodeEtagOf(t, w.convergeRig))
+	node = maps.Clone(node)
+	node["max_parallel"] = 7
+	if cut {
+		noTerminal(t)
+		t.Setenv("CLAUDECODE", "")
+		node["budget"] = map[string]any{"mode": "off", "per_run_usd": 5}
+		w.edit(t, func(b []byte) ([]byte, error) { return yamledit.SetScalar(b, []string{"budget", "per_run_usd"}, "50") })
+	}
+	w.db.Set(projectpolicy.PathShared(), node)
+	if cut {
+		w.record(t, nodeEtagOf(t, w.convergeRig))
+	}
+	lc := w.localConfig(t)
+	var said strings.Builder
+	cmd := &cobra.Command{}
+	cmd.SetContext(t.Context())
+	r := &initRun{cmd: cmd, o: &initOptions{}, w: &said, lc: lc, rep: report.New(report.Options{Out: io.Discard, Getenv: func(string) string { return "" }, NoColor: true})}
+	e := &initEngine{r: r, lc: lc, path: w.cfg}
+	e.policy = newPolicyMigrateStage(e)
+	res := &initflow.Result{Stages: []initflow.StageResult{{Name: initflow.Policy, State: initflow.Done, Warned: true, Todo: []string{policyMovedTodo}}}}
+	if b := e.summaryBlock(res, report.Outcome{}); !slices.Contains(b.Todo, policyMovedTodo) {
+		t.Fatalf("the lost race is not in the To do list: %q", b.Todo)
+	}
+	if err := e.defaultCatalogEntryAfterMove(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{defaultCatalogEntryName}
+	if cut {
+		want = nil
+	}
+	if p := convergeNode(t, w.convergeRig); !slices.Equal(catalogNames(p), want) {
+		t.Fatalf("the late publish wrote %v, want %v:\n%s", catalogNames(p), want, &said)
+	}
+	if b := e.summaryBlock(res, report.Outcome{}); slices.Contains(b.Todo, policyMovedTodo) != cut {
+		t.Errorf("the To do list after the late publish: %q", b.Todo)
+	}
+	res.Stages = append(res.Stages, initflow.StageResult{Name: initflow.EffortPublish, State: initflow.Done, Warned: true, Todo: []string{policyMovedTodo}})
+	if b := e.summaryBlock(res, report.Outcome{}); !slices.Contains(b.Todo, policyMovedTodo) {
+		t.Errorf("a later step's lost race is not in the To do list: %q", b.Todo)
 	}
 }

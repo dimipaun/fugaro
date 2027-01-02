@@ -78,7 +78,11 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 	other := 0
 	var todo []string
 	for _, it := range items {
-		todo = append(todo, it.todo...)
+		for _, t := range it.todo {
+			if t != policyMovedTodo || it.name != initflow.Policy || !r.policyLanded {
+				todo = append(todo, t)
+			}
+		}
 		if it.undone != "" {
 			todo = append(todo, initflow.DisplayName(it.name)+": "+strings.TrimSpace(strings.SplitN(it.undone, "\n", 2)[0]))
 		}

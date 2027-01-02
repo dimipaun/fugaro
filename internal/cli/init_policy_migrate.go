@@ -3651,7 +3651,12 @@ func (e *initEngine) defaultCatalogEntryAfterMove(ctx context.Context, _ []repoV
 	if err != nil {
 		return fmt.Errorf("entry not published: %w", err)
 	}
-	return entryNotPublished(out)
+	if err := entryNotPublished(out); err != nil {
+		return err
+	}
+	// A warned write left the local edits out, so the step is still owed.
+	e.r.policyLanded = !out.Warned
+	return nil
 }
 
 // entryNotPublished is the error for a publish that returned no error and wrote
