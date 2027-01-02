@@ -465,7 +465,6 @@ func batchOptions(lc *localcfg.Config) batch.Options {
 	if b := lc.Batch; b != nil {
 		o.MachineType, o.BootImage = b.MachineType, b.BootImage
 		o.Network, o.Subnetwork = b.Network, b.Subnetwork
-		o.Secrets = b.Secrets
 		o.Docker = batch.Docker{SocketGID: b.SocketGID}
 	}
 	return o

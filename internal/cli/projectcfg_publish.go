@@ -789,7 +789,7 @@ func projectConflictLine(c configmerge.Conflict, hideBase bool) string {
 
 // projectOurs is this machine's side of the merge: the project half of its
 // file, as written (R2). The converge's own edits (R19) are made to those bytes:
-// the registry host it derives, the retired batch.secrets, and the opt-in fact
+// the registry host it derives, the batch block's retired facts, and the opt-in fact
 // a writer of it passes. The top-level keys of the base this release does not
 // know are carried at the end, so a key a newer release wrote is never read as
 // a deletion here (R16). A config with no file (a job's) is marshalled.
@@ -826,10 +826,12 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 		}
 	}
 	if b, ok := top["batch"]; ok && b.Kind == yaml.MappingNode {
-		// The Secret Manager mounts are retired (R10): a teammate's bootstrap
-		// must never be handed one.
-		if pairAt(b, "secrets") >= 0 {
-			if data, err = cutKey(data, []string{"batch", "secrets"}); err != nil {
+		// A teammate's file must never be handed a retired fact (R10).
+		for _, fact := range localcfg.RetiredBatchFacts {
+			if pairAt(b, fact) < 0 {
+				continue
+			}
+			if data, err = cutKey(data, []string{"batch", fact}); err != nil {
 				return nil, err
 			}
 		}

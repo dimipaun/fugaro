@@ -74,12 +74,10 @@ const (
 // built on this block is an installation whose claim can be made, so a check
 // that fails here is a check failing for the reason the case names.
 const batchBlock = `batch:
-  image: us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro:1
   machine_type: e2-standard-4
   boot_image: projects/proj-1234/global/images/family/fugaro-preload-abc12345
   network: projects/proj-1234/global/networks/fugaro
   subnetwork: projects/proj-1234/regions/us-east5/subnetworks/fugaro
-  service_account: fugaro-batch-job@proj-1234.iam.gserviceaccount.com
   socket_gid: 989
   opt_in: in
 `
@@ -1335,8 +1333,6 @@ var batchGateConditions = []batchGateCondition{
 		alter: func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
 			f.logging.AddExclusion("proj-1234", infra.LogExclusion, batchCloudRunArm)
 		}},
-	{name: "the block naming the batch job account", id: "batch-run-accounts", want: "not the batch job account",
-		block: strings.Replace(batchBlock, "service_account: "+batchRunAccount, "service_account: "+batchReaperAccount, 1)},
 	{name: "the batch job account", id: "batch-run-accounts", want: "does not exist",
 		without: []string{batchStepRunAcct}},
 	{name: "the batch job account's two project roles", id: "batch-run-account-roles", want: "roles/batch.agentReporter",
@@ -1523,49 +1519,6 @@ func failingChecks(o doctorOutput) []doctorCheck {
 		}
 	}
 	return out
-}
-
-// batchSecretBlock is batchBlock with the one `secrets:` entry a block of the
-// release behind still carries: an environment variable name and a Secret
-// Manager secret's own resource name, never a value (localcfg's Batch.Secrets).
-// `fugaro update` removes the key in place (R10), so until an installation's
-// next update the block is READ rather than refused -- and read by no check:
-// nothing of a secret reaches a Batch job any more (D3104, D3107).
-var batchSecretBlock = batchBlock + "  secrets: { OPENROUTER_API_KEY: projects/proj-1234/secrets/" + batchSecretID + " }\n"
-
-// batchSecretID is the secret the block above names, and the one the fake is
-// seeded with: a project secret this installation did NOT create, which is the
-// entry the retired `batch-secrets` check refused.
-const batchSecretID = "fugaro-openrouter-key"
-
-// TestDoctorHasNoBatchSecretsCheck is D3104's rule as a test: a Batch run's
-// credentials come from the credentials service alone, so nothing of a secret
-// is put on the job and doctor has no check about the block's `secrets:` at
-// all. The map survives in the block until `fugaro update` removes it (R10),
-// and an entry naming a secret this installation did not create -- the finding
-// the retired `batch-secrets` check made -- is a config fact now, refused by
-// nothing.
-//
-// Mutation (restore doctorBatchSecrets): a check with this id comes back and
-// the scan fails.
-func TestDoctorHasNoBatchSecretsCheck(t *testing.T) {
-	r, f := newDoctorRig(t), newBatchFakes(t)
-	batchProvisioned(t, r, f)
-	r.sm.Seed(batchSecretID, map[string]string{"owner": "teammate"}, []byte("not-a-real-value"))
-	r.withBatchSelected(t, f, batchSecretBlock, batchLists)
-
-	o := r.runDoctorJSON(t)
-	for _, c := range o.Checks {
-		if c.ID == "batch-secrets" {
-			t.Errorf("doctor reports a batch-secrets check: a Batch job mounts nothing (D3104, D3107), so no check reads the block's `secrets:` map: %+v", c)
-		}
-		if strings.HasPrefix(c.ID, "batch-") && strings.Contains(c.Problem+c.Fix, "batch.secrets") {
-			t.Errorf("check %s reads the block's `secrets:` map: %s %s", c.ID, c.Problem, c.Fix)
-		}
-	}
-	if !o.OK {
-		t.Errorf("an installation whose block still names a secret is refused: the map is read and not gated on (R10): %+v", failingChecks(o))
-	}
 }
 
 // TestDoctorBatchNamesTheArtifactBoundary: Global Constraint 13 asks doctor to

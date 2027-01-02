@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -884,10 +882,10 @@ func (s *computeStage) prepare(ctx context.Context) error {
 
 // recordBatchBlock writes the `batch:` block this provisioning answers for into
 // this machine's project config: the block names the boot image family the
-// preload publishes, the network and subnetwork a run's VMs are placed in, and
-// the batch job account they run as. Before this, the block was written by hand
-// -- the stage applied the root and left the config alone -- so an installation that had provisioned still could not run
-// on the backend until someone typed four lines out of `terraform output`.
+// preload publishes, and the network and subnetwork a run's VMs are placed in.
+// Before this, the block was written by hand -- the stage applied the root and
+// left the config alone -- so an installation that had provisioned still could
+// not run on the backend until someone typed four lines out of `terraform output`.
 //
 // What it does NOT do is switch the backend: the selection is
 // `fugaro backends use`'s, at the owner's own terminal (announceBackend says
@@ -906,11 +904,11 @@ func (s *computeStage) prepare(ctx context.Context) error {
 //
 // A fact the block no longer carries leaves the file HERE, in place, whatever
 // else this run writes. The block is written whenever the file still names the
-// retired key: the merge this stage writes through has stopped carrying it, so
+// retired key: the merge this stage writes through does not carry it, so
 // the write is what removes it, and the file's own text is what decides that
 // there is a write to make. Nothing else could: the merged block and the
 // effective one compare EQUAL in every field this stage reads -- which is why
-// the check is a name read off the text (retiredBlockFacts) rather than a
+// the check is a name read off the text (localcfg.RetiredBatchFacts) rather than a
 // comparison of the two blocks -- so without it a machine whose block is
 // otherwise current would keep the key fact for good, its update having nothing
 // left to say about it (R10). The publish at the end carries the same removal
@@ -977,20 +975,6 @@ func (s *computeStage) recordBatchBlock(ctx context.Context) error {
 	return nil
 }
 
-// retiredBlockFacts are the facts the `batch:` block no longer carries, by the
-// name the config file's own text gives them: the key fact a Batch launch
-// carried before a run's identity came from the claims service. Each is a key
-// this stage's own writing never contains, so a file that still names one is a
-// file the release behind wrote and this run has to rewrite (R10).
-//
-// The name is TEXT and never the Go field and its type. Those have to stay in
-// internal/localcfg until the deletion that follows this task runs -- a file
-// still carrying them has to load (O10) -- and a writer that named them would be
-// a file that deletion has to reach into: what it removes is the field, its
-// validation and its doc, so this stage knows the fact only as the word the
-// config file spells.
-var retiredBlockFacts = []string{"seal_key"}
-
 // namesRetiredBlockFact reports whether the project config's text still names a
 // retired fact inside its `batch:` block. It reads the file as lines rather than
 // as a document because that is all it needs to be: what it answers is whether
@@ -1011,7 +995,7 @@ func namesRetiredBlockFact(src []byte) bool {
 		if !in || strings.HasPrefix(line, "#") {
 			continue
 		}
-		for _, name := range retiredBlockFacts {
+		for _, name := range localcfg.RetiredBatchFacts {
 			if strings.HasPrefix(strings.TrimLeft(line, " \t"), name+":") {
 				return true
 			}
@@ -1025,8 +1009,7 @@ func namesRetiredBlockFact(src []byte) bool {
 //
 // Every field comes from the apply: the family from the root's own outputs (with
 // the values the root was given as the fallback for a state an older release
-// wrote), and the account the root creates. The image a run's job runs is not
-// one of them: the credentials service takes it from the deployed Cloud Run job.
+// wrote).
 func (s *computeStage) batchBlock() (*localcfg.Batch, string) {
 	network, subnetwork := s.outs.Network, s.outs.Subnetwork
 	if network == "" {
@@ -1055,42 +1038,28 @@ func (s *computeStage) batchBlock() (*localcfg.Batch, string) {
 		// bootDisk.image takes the resource (doctor's batch-image-family reads
 		// the same shape, infra.ComputeOutputs.PreloadImage is where the bare
 		// name is explained).
-		BootImage:      "projects/" + s.spec.Project + "/global/images/family/" + family,
-		Network:        network,
-		Subnetwork:     subnetwork,
-		ServiceAccount: identitywire.BatchJobAccount(s.spec.Project),
+		BootImage:  "projects/" + s.spec.Project + "/global/images/family/" + family,
+		Network:    network,
+		Subnetwork: subnetwork,
 	}, ""
 }
 
 // mergeBatch is the block that gets written: what this stage formed, with every
 // field the owner has already written left alone. The owner's value wins field
-// by field -- a hand-set machine type, a network they placed the VMs in, an
-// image they built themselves, a socket gid they measured -- and the fields
-// they left empty take this stage's answer. The block has no field this stage
+// by field -- a hand-set machine type, a network they placed the VMs in, a
+// socket gid they measured -- and the fields they left empty take this stage's answer. The block has no field this stage
 // CLEARS: an owner value is never replaced with an empty one. The opt-in fact is
 // carried the same way and is the reason the rule matters most: this stage forms
 // its block out of the root's outputs and has no answer for it, so a block
 // written without it would delete what an operator wrote (R2, R15).
 //
-// The account is the one field where this stage wins: every Batch job runs as
-// the batch job account, and a block written by an earlier release names a run
-// account nobody may act as any more.
-//
-// Two of the block's fields are NOT carried, and that is the whole of what this
-// stage does to them: the key fact and `secrets` are facts the block no longer
-// carries (R10), so the block this merge returns holds neither, and a file that
-// carried one loses it at the first write. This merge names neither of them:
-// the deletion that follows this task takes the key's field and its type out of
-// the tree, so what this stage knows of that fact is the word its config file
-// spells (retiredBlockFacts) and nothing else.
+// The retired facts (localcfg.RetiredBatchFacts) are not fields of the block, so
+// a file that carried one loses it at the first write.
 func mergeBatch(owner, want *localcfg.Batch) *localcfg.Batch {
 	if owner == nil {
 		return want
 	}
 	out := *want
-	if owner.Image != "" {
-		out.Image = owner.Image
-	}
 	if owner.MachineType != "" {
 		out.MachineType = owner.MachineType
 	}
@@ -1115,18 +1084,16 @@ func mergeBatch(owner, want *localcfg.Batch) *localcfg.Batch {
 	return &out
 }
 
-// sameBatch reports whether two blocks carry the same fields, nil included. The
-// mounts a file may still carry are compared as they are read; the retired key
-// is not compared at all, because the merge drops it, so a file still naming it
-// is told apart by the file's own text (retiredBlockFacts), never here.
+// sameBatch reports whether two blocks carry the same fields, nil included. A
+// retired fact is no field, so a file still naming one is told apart by its own
+// text (namesRetiredBlockFact), never here.
 func sameBatch(a, b *localcfg.Batch) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.Image == b.Image && a.MachineType == b.MachineType && a.BootImage == b.BootImage &&
-		a.Network == b.Network && a.Subnetwork == b.Subnetwork && a.ServiceAccount == b.ServiceAccount &&
-		maps.Equal(a.Secrets, b.Secrets) && a.SocketGID == b.SocketGID && a.TaskTimeout == b.TaskTimeout &&
-		a.OptIn == b.OptIn
+	return a.MachineType == b.MachineType && a.BootImage == b.BootImage &&
+		a.Network == b.Network && a.Subnetwork == b.Subnetwork && a.SocketGID == b.SocketGID &&
+		a.TaskTimeout == b.TaskTimeout && a.OptIn == b.OptIn
 }
 
 // announceBackend is the one line the stage ends with while the installation

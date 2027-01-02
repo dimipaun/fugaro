@@ -532,8 +532,11 @@ const (
 //
 // #7640 retires `stages.*.claude_account`, so its eight named rows leave the
 // allowlist for the accounts family.
+//
+// #7856 retires `batch.image`, `batch.service_account` and `batch.secrets`:
+// three rows, none of them named.
 const (
-	cfmRegistryRows   = 625
+	cfmRegistryRows   = 622
 	cfmAllowlistNamed = 140
 )
 

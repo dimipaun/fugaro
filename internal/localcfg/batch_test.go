@@ -10,7 +10,7 @@ import (
 // keyFact is the two lines the release behind wrote for the key fact, at the
 // indentation a `batch:` block's own fields carry. BR23 retires the fact and
 // the field, and a machine that has not run `fugaro update` still holds one, so
-// this fixture is what TestAnOldBlockWithAKeyFactStillLoads parses.
+// this fixture is what TestABlockWithRetiredFactsStillLoads parses.
 func keyFact() string {
 	return "  seal_key:\n" +
 		"    version: projects/my-project/locations/us-central1/keyRings/fugaro-batch/cryptoKeys/seal-key/cryptoKeyVersions/1\n" +
@@ -23,44 +23,46 @@ func keyFact() string {
 // batchWith parses a config whose `batch:` block is the smallest valid one plus
 // extra lines the caller wrote at that block's indentation.
 func batchWith(extra string) (*Config, error) {
-	const block = "  image: us-central1-docker.pkg.dev/my-project/fugaro/fugaro:1\n" +
-		"  machine_type: e2-standard-4\n" +
+	const block = "  machine_type: e2-standard-4\n" +
 		"  boot_image: projects/my-project/global/images/family/fugaro-base-1\n" +
 		"  network: projects/my-project/global/networks/fugaro-runs\n" +
 		"  subnetwork: projects/my-project/regions/us-central1/subnetworks/fugaro-runs\n" +
-		"  service_account: fugaro-batch@my-project.iam.gserviceaccount.com\n" +
 		"  socket_gid: 412\n" +
 		"  task_timeout: 6h\n"
 	const head = "version: 1\nname: aurora\ngcp_project: my-project\nregion: us-central1\nruns_bucket: my-runs\n"
 	return Parse([]byte(head + "batch:\n" + block + extra))
 }
 
-// TestAnOldBlockWithAKeyFactStillLoads: a `batch:` block a machine of the
-// release behind still holds names the retired key fact, and it loads — the
-// reader drops that one key rather than refusing the block (R21, BR23). The
-// machine's file is `fugaro update`'s to rewrite in place, and until it does, a
-// file that carries the fact is read rather than refused, the rule that holds
-// for a block still carrying `batch.secrets`.
-func TestAnOldBlockWithAKeyFactStillLoads(t *testing.T) {
-	lc, err := batchWith("  opt_in: in\n" + keyFact())
+// launchFacts are the lines earlier releases wrote for the image, the account
+// and the secrets, with a value in each that the deleted fields' checks refused:
+// a retired key is dropped whatever it holds.
+const launchFacts = "  image: not an image\n" +
+	"  service_account: not-an-account\n" +
+	"  secrets:\n    NPM: not-a-secret-name\n"
+
+// TestABlockWithRetiredFactsStillLoads: a local file still naming any retired
+// key loads without it, keeps the rest of the block, and publishes none of them.
+// The machine that holds one is the one that has not run `fugaro update` yet.
+func TestABlockWithRetiredFactsStillLoads(t *testing.T) {
+	lc, err := batchWith("  opt_in: in\n" + launchFacts + keyFact())
 	if err != nil {
-		t.Fatalf("a block still carrying the retired key fact did not load: %v", err)
+		t.Fatalf("a block still carrying retired keys did not load: %v", err)
 	}
-	if lc.Batch == nil {
-		t.Fatal("the block was dropped with the retired fact")
+	if lc.Batch == nil || !lc.Batch.OptedIn() || lc.Batch.SocketGID != 412 || lc.Batch.MachineType != "e2-standard-4" {
+		t.Fatalf("the retired keys took the rest of the block with them: %+v", lc.Batch)
 	}
-	if !lc.Batch.OptedIn() {
-		t.Fatalf("the opt-in fact reads %q and the block says %q", lc.Batch.OptIn, BatchOptInOn)
-	}
-	// The retired key is dropped and not carried: what a reader gets has no
-	// field for it and nothing to read, which is what makes it unrepublishable
-	// to a machine that never held one.
 	out, err := lc.Shared().Marshal()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(out), "seal_key") {
-		t.Errorf("the retired key fact came back through a publish:\n%s", out)
+	for _, key := range RetiredBatchFacts {
+		if strings.Contains(string(out), " "+key+":") {
+			t.Errorf("the retired key %s came back through a publish:\n%s", key, out)
+		}
+	}
+	// Only the retired keys are let through: the reader stays strict.
+	if _, err := batchWith("  imagee: x\n"); err == nil {
+		t.Error("a key the block never had was accepted")
 	}
 }
 

@@ -586,7 +586,7 @@ func TestSettingsUnsetTakesTheLayerBlocksItEmpties(t *testing.T) {
 // reaches a family's key only where the generic path's own list carries it
 // (spec §4.4), and the sentence for every other one is the one it always was.
 // `bitbucket_api_roots` is a key the writer table answers for, so the refusal
-// prints the line that writes it; `batch.secrets` is a key no command of this
+// prints the line that writes it; `bitbucket_tokens.*.name` is a key no command of this
 // binary writes, so the refusal names the family — the family's sentence and
 // not the allowlist's, which is the one the removal path has to keep asking for
 // on its own.
@@ -599,11 +599,11 @@ func TestSettingsUnsetStillRefusesAKeyOutsideTheGenericPathsList(t *testing.T) {
 	if !strings.Contains(err.Error(), "fugaro secrets set --bitbucket-api-root") {
 		t.Errorf("the refusal does not print the line that writes the key: %v", err)
 	}
-	_, _, err = execute(t, "settings", "unset", "batch.secrets", "--layer", "local")
+	_, _, err = execute(t, "settings", "unset", "bitbucket_tokens.*.name", "--layer", "local")
 	if err == nil {
 		t.Fatal("settings unset removed a key no command writes")
 	}
-	if !strings.Contains(err.Error(), "batch.secrets is written by fugaro secrets, not by the generic path") {
+	if !strings.Contains(err.Error(), "bitbucket_tokens.*.name is written by fugaro secrets, not by the generic path") {
 		t.Errorf("the refusal does not name the family: %v", err)
 	}
 	if strings.Contains(err.Error(), "is not a key the generic path writes") {

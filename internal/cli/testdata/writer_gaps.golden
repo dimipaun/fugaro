@@ -60,12 +60,9 @@ agent.recipe	open:writer-unproven
 backend	label:file
 base_images	label:plumbing
 batch.boot_image	label:file
-batch.image	label:file
 batch.machine_type	label:file
 batch.network	label:file
 batch.opt_in	label:file
-batch.secrets	label:file
-batch.service_account	label:file
 batch.socket_gid	label:file
 batch.subnetwork	label:file
 batch.task_timeout	label:file

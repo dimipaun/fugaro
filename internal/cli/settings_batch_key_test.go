@@ -9,14 +9,15 @@ import (
 	"github.com/dimipaun/fugaro/internal/settings"
 )
 
-// TestTheSettingsRegistryHasNoBatchKeyFact: the two rows the retired key fact
-// carried left the registry with it (BR23, R21), and the block's opt-in row is
+// TestTheSettingsRegistryHasNoBatchKeyFact: the rows of the block's retired facts
+// left the registry with them (BR23, R21), and the block's opt-in row is
 // the one that stays. A row nothing writes and no block declares is a read the
 // generic path would offer a person for a key no file holds.
 func TestTheSettingsRegistryHasNoBatchKeyFact(t *testing.T) {
-	for _, key := range []string{"batch.seal_key", "batch.seal_key.public_key", "batch.seal_key.version"} {
+	for _, key := range []string{"batch.seal_key", "batch.seal_key.public_key", "batch.seal_key.version",
+		"batch.image", "batch.service_account", "batch.secrets"} {
 		if r, ok := settings.Lookup(key); ok {
-			t.Errorf("%s: the registry still carries the retired key fact (%+v)", key, r)
+			t.Errorf("%s: the registry still carries a retired fact of the batch block (%+v)", key, r)
 		}
 	}
 	for _, r := range settings.Rows() {

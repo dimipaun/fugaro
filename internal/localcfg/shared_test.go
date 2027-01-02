@@ -149,11 +149,7 @@ func TestSharedSubsetNeverLeaksOwnerOrPersonalFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The build account's own email rather than the word "service_account":
-	// batch.service_account is published (it is an installation fact, not the
-	// deprecated build one), so the forbidden word would fail on the block
-	// this file now carries.
-	for _, forbidden := range []string{"terraform:", "launchers", "alert_email", "user:", "endpoints:", "bucket_url", "registry:", "providers:", "openrouter", "routing:", "claude-sonnet-5-5", "base_branch", "fugaro-build@my-project.iam.gserviceaccount.com", "claude_accounts:", "acme-personal", "credentials:", "openrouter-main", "claude-one", "pools:", "claude-pool", "crafts:", "deepseek-v4-1", "engines:", "engine:", "thorough", "update_check", "commit_name", "commit_email", "Someone Else", "someone-else@users.noreply.github.com", "secret_rotation_days", "secret_expires", "2027-01-15"} {
+	for _, forbidden := range []string{"terraform:", "launchers", "alert_email", "user:", "endpoints:", "bucket_url", "registry:", "providers:", "openrouter", "routing:", "claude-sonnet-5-5", "base_branch", "service_account", "GITHUB_TOKEN", "fugaro-build@my-project.iam.gserviceaccount.com", "claude_accounts:", "acme-personal", "credentials:", "openrouter-main", "claude-one", "pools:", "claude-pool", "crafts:", "deepseek-v4-1", "engines:", "engine:", "thorough", "update_check", "commit_name", "commit_email", "Someone Else", "someone-else@users.noreply.github.com", "secret_rotation_days", "secret_expires", "2027-01-15"} {
 		if strings.Contains(string(out), forbidden) {
 			t.Errorf("published file contains %q:\n%s", forbidden, out)
 		}
@@ -290,11 +286,11 @@ func TestMergeSharedLocalRepoWinsAndNewIsAdded(t *testing.T) {
 // out.Batch = published.Batch }` from MergeShared: the first assertion fails
 // on a nil block, and no other test does.
 func TestMergeSharedKeepsThePublishedBatchBlock(t *testing.T) {
-	block := "batch:\n  image: us-central1-docker.pkg.dev/my-project/fugaro/acme-web:1\n  service_account: fugaro-batch@my-project.iam.gserviceaccount.com\n  socket_gid: 412\n"
+	block := "batch:\n  machine_type: e2-standard-4\n  socket_gid: 412\n"
 	existing := sharedBase(t, block)
 	local := sharedBase(t, "")
 	got := MergeShared(existing, local)
-	if got.Batch == nil || got.Batch.SocketGID != 412 || got.Batch.ServiceAccount != "fugaro-batch@my-project.iam.gserviceaccount.com" {
+	if got.Batch == nil || got.Batch.SocketGID != 412 || got.Batch.MachineType != "e2-standard-4" {
 		t.Fatalf("a publish from a machine with no batch: block dropped the published one: %+v", got.Batch)
 	}
 	out, err := got.Marshal()
@@ -331,10 +327,10 @@ func TestMergeSharedKeepsThePublishedBatchBlock(t *testing.T) {
 
 // sharedBatchBlock is a publishing machine's own `batch:` block — the compute
 // facts it carries into the published object (BR19) — and it is a machine's,
-// not the installation's: the image, the machine type and the socket gid are
+// not the installation's: the machine type and the socket gid are
 // what this machine's own compute was provisioned with, which is why the local
 // block wins them (MergeShared's whole-block rule, kept).
-const sharedBatchBlock = "batch:\n  image: us-central1-docker.pkg.dev/my-project/fugaro/acme-web:1\n  machine_type: e2-standard-4\n  service_account: fugaro-batch@my-project.iam.gserviceaccount.com\n  socket_gid: 412\n"
+const sharedBatchBlock = "batch:\n  machine_type: e2-standard-4\n  socket_gid: 412\n"
 
 // sharedBatchBlockOptIn is sharedBatchBlock with the opt-in fact on it, or the
 // block itself for "": the fact is absent from a block that never chose Batch
@@ -488,21 +484,21 @@ func TestAStaleLocalOptInDoesNotOverwriteAWithdrawal(t *testing.T) {
 // TestEveryOtherBatchFieldMergesAsBefore: the opt-in fact is the one field of
 // the block that is read the other way round (R15), and every other field keeps
 // the rule the block has always merged by, which is the whole block's: the
-// publishing machine's own block wins where it has one — its image and its
+// publishing machine's own block wins where it has one — its machine type and its
 // socket gid are what its own compute was provisioned with — and the published
 // block is adopted where the machine has none. A publish must not become a
-// merge of the block field by field: splicing one machine's image onto another's
-// account is a job that boots under an account that may not read that image.
+// merge of the block field by field: one machine's socket gid is wrong for
+// another's boot image.
 //
 // Mutation (verified, run and restored): take the published block whenever the
 // local one is not nil (`out = *published` beside the copy in mergeBatchBlock)
-// — the first case below fails with the published machine's image and gid, and
+// — the first case below fails with the published machine's type and gid, and
 // nothing else in this package notices.
 func TestEveryOtherBatchFieldMergesAsBefore(t *testing.T) {
 	published := sharedBase(t, sharedBatchBlockOptIn(BatchOptInOn))
-	local := sharedBase(t, strings.Replace(strings.Replace(sharedBatchBlockOptIn(BatchOptInWithdrawn), "412", "998", 1), "acme-web:1", "acme-web:2", 1))
+	local := sharedBase(t, strings.Replace(strings.Replace(sharedBatchBlockOptIn(BatchOptInWithdrawn), "412", "998", 1), "e2-standard-4", "e2-standard-8", 1))
 	got := MergeShared(published, local)
-	if got.Batch == nil || got.Batch.SocketGID != 998 || got.Batch.Image != "us-central1-docker.pkg.dev/my-project/fugaro/acme-web:2" || !got.Batch.OptedIn() {
+	if got.Batch == nil || got.Batch.SocketGID != 998 || got.Batch.MachineType != "e2-standard-8" || !got.Batch.OptedIn() {
 		t.Fatalf("the local block no longer wins its own fields, or the opt-in followed it: %+v", got.Batch)
 	}
 	if got := MergeShared(published, sharedBase(t, "")); got.Batch == nil || got.Batch.SocketGID != 412 || got.Batch.MachineType != "e2-standard-4" {
@@ -523,8 +519,7 @@ func TestEveryOtherBatchFieldMergesAsBefore(t *testing.T) {
 // TestAKeyFactIsNotPublished: no publish carries a key fact (R21, BR23),
 // because the fact is retired and only the launch's own identity names a run
 // from here on. A machine that still holds one publishes without it — the block
-// is READ and not refused, R10's rule for a block that still carries
-// `batch.secrets`, and the retired key is dropped before the block is decoded
+// is READ and not refused (R10), and the retired key is dropped before the block is decoded
 // (foldRetiredBatchFacts) — with every other field of the block standing.
 func TestAKeyFactIsNotPublished(t *testing.T) {
 	keyed := sharedBase(t, sharedBatchBlockOptIn(BatchOptInOn)+keyFact())

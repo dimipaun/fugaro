@@ -366,8 +366,8 @@ func (r *run) unreadablePolicy(err error) error {
 // writes FUGARO_BUDGET_MODE only when the mode is observe or enforce
 // (budgetEnv), so a job carrying one is a job whose launcher mints, while a job
 // carrying "" or the word that was a mode is a launch of an installation whose
-// launcher mints nothing (internal/cli's budgetMintOn: the mode is off, and no
-// policy node was found to mint for). What a run is *accounted for* is C1's
+// launcher minted nothing (the mode was off, and no policy node was found to
+// mint for; every launch mints since AB4). What a run is *accounted for* is C1's
 // answer and never this string (Spend.On, and the record's own mode); the raw
 // string is otherwise kept for the gateway's question, which AB1b makes
 // unconditional.
@@ -393,7 +393,7 @@ func liveMode(mode string) bool {
 //
 // The one absence that is not a refusal is a markless launch with no token
 // whose job names no live mode. The launcher mints whenever it can see a shared
-// budget or a published policy (internal/cli's budgetMintOn), so this is the
+// budget or a published policy, so this is the
 // shape an installation whose mode is off or unset and which has published
 // nothing gives its runs: nothing to read, no session to open, and the
 // environment ceiling exactly as it stood before AB1a. Refusing it would stop

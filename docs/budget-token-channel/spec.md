@@ -93,55 +93,18 @@ prefix because the job serves every repository admitted to its profile, so a per
 `fugaro doctor`'s `job-token-grant` check knows both shapes, and the cover, the module's
 `precondition` and the installation root's variable type hold the expression to the one clause.
 
-**The Batch backend refuses a sealed launch — the owner's answer, and a documented limit (decided
-in Slice B, answered 2026-10-19).** Once
-the launcher seals, the key it hands the execution would, on Batch, become a plain variable of the
-job's definition — Batch has no per-execution override. **The note this replaces named the wrong
-reader** (a peer's `gcloud run jobs describe`): on Batch a run's own account holds only
-`roles/batch.agentReporter` and `roles/logging.logWriter` (`deploy/terraform/gcp/modules/compute/iam.tf`),
-so a peer run cannot describe the job. The real audience is **every launcher**, through
-`roles/batch.jobsEditor` conditioned on the Fugaro job-name prefix (same file), which reads any
-Fugaro job's variables; **the reaper**, whose custom role carries `batch.jobs.get`, through
-`gcloud batch jobs describe`; and possibly the **CreateJob audit record** (unverified, and **no check
-reads it** — Check 60 step 3 reads a Batch job's own variables and step 4 the Cloud Run `RunJob`
-entry). That is close to the override's audience in kind, but it is a standing copy in
-the job resource for as long as the job is kept rather than one request, and it widens to the
-reaper's account (compute Task 7, `docs/compute-backend/spec.md`). This document
-allows no other carrier: a per-run Secret Manager secret read by the VM's account is C2, rejected
-above (the shared account reads every peer's secret, and revocation is not fail-closed). So the
-launcher hands the key as a *secret* launch variable (`LaunchSpec.SecretEnv`), Cloud Run carries it
-in the override, and Batch refuses the launch before creating anything (`ErrRejected`, the value
-never quoted). Batch's launcher wiring is built (`openCloudFor` and `batchOptions`,
-`internal/cli/cloud.go`), so a launch on that backend reaches this refusal.
+**The Batch backend refuses a sealed launch — the owner's answer (2026-10-19, the compute backend
+plan's P1).** Batch has no per-execution override, so the seal's key would be a plain variable of
+the job's definition: a standing copy in the job resource, which every launcher and the reaper read
+through `batch.jobs.get`, and possibly the CreateJob audit record. The other carrier,
+`secretVariables`, needs a per-run Secret Manager secret, the rejected C2. So the backend refuses a
+launch that carries a secret entry before creating anything (`internal/backend/batch/seal.go`:
+`ErrRejected`, the value never quoted).
 
-**The owner's answer: Batch runs no sealed budget run, and the refusal is a documented limit**
-(2026-10-19, the compute backend plan's P1 — this document's question is closed rather than
-deferred). The refusal stays, because **the carriers it would take are worse than the limit**: the
-job's own `variables` make the key **a standing copy in the job resource** — a job's variables are
-the job's definition, not the per-execution override this document prices — **and widen its audience
-to the reaper**, whose custom role carries `batch.jobs.get` (the launchers, this document says
-above, are already in the override's audience in kind, and §7 says what the seal does and does not
-remove: it is a capability, not a boundary), and `secretVariables` needs a per-run Secret Manager
-secret, which is the rejected C2. **What the limit costs, stated plainly**: **an installation that
-mints budget tokens cannot launch any run on Batch.** Minting is a property of the installation and
-not of a run — `internal/cli/launch_budget.go`'s `budgetMintOn` mints for **every** launch of a
-configuration that names a budget database, with the signer account it mints through (the two are
-what the installation's own `fugaro update` writes together, and the budget mode is not read at all:
-a database whose mode said `off` mints exactly as one that enforces — the always-a-budget plan's
-AB4) — and an installation has **one** backend
-(`localcfg.Config.Backend`, one value for the whole installation), so a minting installation that
-selects `cloud-batch` gets **every** launch refused, after its token was minted and dropped, and has
-to stay on `backend: cloud-run`, where the key travels in the override. There is no per-run fallback
-and no budget-off run on that backend: a launch that carries the seal key is refused before
-`jobs.create` (`ErrRejected`, the value never quoted), and the refusal an operator sees says so —
-what was refused, that it is deliberate, and what the installation has to do instead. **This is
-about the budget token alone, and not about a Batch run's identity: a Batch run's identity travels
-as its ticket**, which the launcher asks the installation's credentials service for — naming the
-full resource name of the job it is about to create — before anything exists, and writes on that
-job's own variables under `identitywire.TicketEnv` (`docs/batch-run-identity/`, BR1, D3101 as
-amended). The runner is
-unaffected: it reads the key from its environment either way. Nothing else in this document changes,
-and no carrier is added here for Batch.
+**The refusal keeps no installation off Batch.** It did while the launcher sealed a key for every
+launch. No launch carries one now: a Batch run's identity travels as its ticket, which the
+credentials service writes on the job it creates. Launchers create no Batch job; they read, list and
+delete them ([cloud-batch-launch](../design/cloud-batch-launch.md)).
 
 Every symbol below was read on `next` on 2026-10-15 and is cited by name rather than by line
 number, because the lines move.
@@ -168,7 +131,7 @@ service in 0.30.0 (LM14, D3121), so a bridged launch is what the row is still th
 
 | step | where |
 | --- | --- |
-| **Mint** | `internal/cli/launch_budget.go`: `mintBudgetToken` (the decision is `budgetMintOn`) mints `token.Claims{Slug, Run, FX, FP, RB}` with `token.Mint` through `token.IAMSigner` built by `tokenSigner` |
+| **Mint** | `internal/cli/launch_budget.go`: `mintBudgetToken` (the decision is `budgetBackendOn`) mints `token.Claims{Slug, Run, FX, FP, RB}` with `token.Mint` through `token.IAMSigner` built by `tokenSigner` |
 | **Deliver** | `internal/budget/token/object.go`: `PutObject` writes the custom token **sealed** under a key the launcher draws for this launch (`Seal`, §7.1) at `ObjectKey(slug, run)` = `tokens/<slug>/<run>/budget-token` — the name §7.2 moved it to, and the object's own name is the envelope's AAD — create-if-absent (`ErrObjectExists`); the runs bucket's lifecycle rule deletes an untaken one after a day (`deploy/terraform/gcp/modules/installation/bucket.tf`, `google_storage_bucket.runs`); `DeleteObject` removes it after a launch that did not start, or an earlier attempt's object on a retry (`dropBudgetToken`), and both are the launcher's write: the run's own grant on `tokens/` carries no delete (D16) |
 | **Take** | `internal/runner/projectpolicy.go`: `takeBudgetToken` → `token.TakeObject` (`internal/budget/token/object.go`), which reads the object, **unseals it under the launch's key** (`Unseal`, which checks the envelope version first and the AAD — the object's name and that version byte — on the open) and **never deletes it**, and refuses one whose own `fs`/`fr` claims are not the names the read used (`checkNames`, same file). `budgetClient` takes exactly once per run — one call site, and the read is read-only, so a second one would find the object again — and shares the result with the budget session |
 | **Exchange** | `internal/budget/token/exchange.go`: `Exchange` turns the custom token into an ID token; its claims, `fs`, `fr`, `fx`, `fp`, `rb` and the uid `UID`, are the run's database identity, and they are what the rules test (`internal/budget/rules/rules.json.tmpl`, `internal/budget/rules/rules.go`, e.g. `auth.token.fs == $slug && auth.token.fr == $run`). The claims and `UID` are declared in `internal/budget/token/token.go` |

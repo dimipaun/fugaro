@@ -85,7 +85,7 @@ func TestClearReconciledRemovalsCutsWhatTheSpliceRefuses(t *testing.T) {
 // loads there: an anchor is the cut the splice refuses in this block.
 func TestProjectOursCutsBatchSecretsTheSpliceRefuses(t *testing.T) {
 	r := newPubRig(t, projProjectKeys)
-	before := []byte(projProjectKeys + "batch:\n  image: us-east5-docker.pkg.dev/fugaro-belong/fugaro/fugaro:1\n  secrets: &mounts\n    TOKEN: projects/fugaro-belong/secrets/token\n  machine_type: e2-standard-8\n")
+	before := []byte(projProjectKeys + "batch:\n  secrets: &mounts\n    TOKEN: projects/fugaro-belong/secrets/token\n  machine_type: e2-standard-8\n")
 	if err := os.WriteFile(r.path, before, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +94,29 @@ func TestProjectOursCutsBatchSecretsTheSpliceRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCutOnly(t, before, out, "batch", "secrets")
+}
+
+func TestProjectOursCutsEveryRetiredBatchFact(t *testing.T) {
+	r := newPubRig(t, projProjectKeys)
+	block := "batch:\n  machine_type: e2-standard-8\n"
+	for _, fact := range localcfg.RetiredBatchFacts {
+		block += "  " + fact + ": x\n"
+	}
+	if err := os.WriteFile(r.path, []byte(projProjectKeys+block), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := projectOurs(r.lc(), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fact := range localcfg.RetiredBatchFacts {
+		if strings.Contains(string(out), "  "+fact+":") {
+			t.Errorf("the publish carries the retired key %s:\n%s", fact, out)
+		}
+	}
+	if !strings.Contains(string(out), "machine_type: e2-standard-8") {
+		t.Errorf("the publish lost the rest of the block:\n%s", out)
+	}
 }
 
 func TestWithMemoryChangesCutsWhatTheSpliceRefuses(t *testing.T) {

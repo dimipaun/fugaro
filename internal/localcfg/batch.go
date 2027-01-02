@@ -2,6 +2,7 @@ package localcfg
 
 import (
 	"fmt"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -21,8 +22,8 @@ import (
 // a launcher no longer mints and a Batch run no longer opens anything, so the
 // Cloud KMS key version and its public key went with the old carrier. The field
 // is deleted and a block that still carries one is read without it
-// (foldRetiredBatchFacts), because the machine that holds one is the machine
-// that has not run `fugaro update` yet.
+// (foldRetiredBatchFacts, with the others in RetiredBatchFacts), because the
+// machine that holds one is the machine that has not run `fugaro update` yet.
 //
 // **The opt-in fact has three states** and not two (R15, D3110, D3111): absent
 // — nobody has opted this installation in, which is what a block written by
@@ -71,23 +72,18 @@ func validateBatchOptIn(bad func(string, ...any), b *Batch) {
 	}
 }
 
-// retiredBatchKeyFact is the key fact's name in the config file's own text: the
-// name and never a Go field, because the field is deleted with the rest of the
-// release (R21, BR23).
-const retiredBatchKeyFact = "seal_key"
+// RetiredBatchFacts are the keys the `batch:` block no longer carries: the key
+// fact (R21, BR23), and the three the credentials service settles itself when it
+// creates a Batch job — the image, the account and the secrets
+// (docs/design/cloud-batch-launch.md).
+var RetiredBatchFacts = []string{"seal_key", "image", "service_account", "secrets"}
 
-// foldRetiredBatchFacts drops the one fact the `batch:` block no longer carries
-// — the key fact `fugaro update` wrote before a run's identity came from the
-// claims service (R21, BR23) — from the document, so that a block an un-updated
-// machine still holds loads. The block's reader is strict (Parse's
-// KnownFields), so a key the block no longer declares would be refused rather
-// than ignored, and the machine that has not run `fugaro update` is exactly the
-// machine whose file still names it.
+// foldRetiredBatchFacts drops those keys from the document, whatever their
+// values, so that a block an un-updated machine or the bucket still holds loads:
+// the block's reader is strict (Parse's KnownFields) and would refuse them.
 //
-// It works on the parsed YAML tree like the version folds: the rewrite is one
-// key of one block, the comments and the rest of the document are nobody's
-// business here, and a file whose batch block is not a mapping is left for the
-// typed decode to refuse with its own message.
+// It works on the parsed YAML tree like the version folds, and leaves a batch
+// block that is not a mapping for the typed decode to refuse with its own message.
 func foldRetiredBatchFacts(data []byte) ([]byte, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
@@ -103,7 +99,7 @@ func foldRetiredBatchFacts(data []byte) ([]byte, error) {
 	kept := block.Content[:0]
 	dropped := false
 	for i := 0; i+1 < len(block.Content); i += 2 {
-		if block.Content[i].Value == retiredBatchKeyFact {
+		if slices.Contains(RetiredBatchFacts, block.Content[i].Value) {
 			dropped = true
 			continue
 		}

@@ -26,9 +26,6 @@ const (
 	// testJobSA is the one account every Batch run's VM runs as.
 	testJobSA = "fugaro-batch-job@fake-project.iam.gserviceaccount.com"
 	testImage = "fake-region-docker.pkg.dev/fake-project/fugaro-acme-app/acme-app:1"
-	// testSecret is a Secret Manager secret *name*, never a value: the job
-	// definition carries names only.
-	testSecret = "projects/fake-project/secrets/fugaro-acme-app-anthropic-api-key"
 
 	// The VM the installation's runs get (Task 7): a machine type the price
 	// table carries, the preloaded boot image, and the two network names a
@@ -355,9 +352,7 @@ func TestUnrecognisedStateIsPendingAndWarned(t *testing.T) {
 // allowlist, the IAM -- are Task 7's, and provisioning is Task 6's.
 func TestJobDefinitionIsTheDesignsJob(t *testing.T) {
 	ctx := context.Background()
-	b, bf, _, _ := newTestBackend(t, func(o *Options) {
-		o.Secrets = map[string]string{"ANTHROPIC_API_KEY": testSecret}
-	})
+	b, bf, _, _ := newTestBackend(t, nil)
 	ref, err := b.Launch(ctx, spec())
 	if err != nil {
 		t.Fatalf("Launch: %v", err)
@@ -409,19 +404,10 @@ func TestJobDefinitionIsTheDesignsJob(t *testing.T) {
 			t.Errorf("job env %s = %v, want %v", k, vars[k], want)
 		}
 	}
-	// No secret at all (BR11, D3104): the block this installation still
-	// carries names one, and nothing of it -- not the name, not a value --
-	// reaches the job, which is the one resource anyone with batch.jobs.get
-	// can read (design §1.6, C10).
-	rawJob, err := json.Marshal(call.Job)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
+	// No secret at all (BR11, D3104): anyone with batch.jobs.get reads the job
+	// (design §1.6, C10).
 	if _, ok := object(t, call.Job, "taskGroups", "0", "taskSpec", "environment")["secretVariables"]; ok {
 		t.Errorf("the job mounts a secret, want nothing mounted")
-	}
-	if strings.Contains(string(rawJob), testSecret) {
-		t.Errorf("the job carries the secret's name: %s", rawJob)
 	}
 
 	taskSpec := object(t, call.Job, "taskGroups", "0", "taskSpec")
@@ -461,8 +447,7 @@ func TestJobDefinitionIsTheDesignsJob(t *testing.T) {
 
 // TestTheSplitBuildsTheSameJob is BRS's pin: the job definition of one run,
 // built through the helpers that each own one part -- the
-// task's environment (env.go, BR8), the sealed launch (seal.go, BR1) and the secrets a job mounts
-// (secrets.go, BR11) -- is byte for byte the job it was before the split, as
+// task's environment (env.go, BR8) and the sealed launch (seal.go, BR1) -- is byte for byte the job it was before the split, as
 // Batch receives it.
 //
 // The goldens are the two jobs launched here, serialized as the fakes decoded
@@ -474,10 +459,8 @@ func TestJobDefinitionIsTheDesignsJob(t *testing.T) {
 // sealedVars contributes no variable to either golden, because a launch
 // carrying a secret entry is what it refuses today: emptying it shows up
 // instead as a launch that is no longer refused, which is
-// TestLaunchRefusesASecretEnv's pin and not this one's. secrets.go contributes
-// nothing either, and that is BR11's own change: it mounts no field, so the
-// diff that removed the mounts from these two goldens is the change to the job
-// (TestABatchJobMountsNothing is where that is pinned).
+// TestLaunchRefusesASecretEnv's pin and not this one's. No golden mounts a
+// secret (BR11, D3104).
 //
 // A later task that changes what a run's job carries -- BR8's variables, BR10's
 // account -- changes a golden in the same change, on purpose: the golden's diff
@@ -487,24 +470,21 @@ func TestTheSplitBuildsTheSameJob(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		spec   backend.LaunchSpec
-		tweak  func(*Options)
 		golden string
 	}{
 		{
-			name:   "the job of a run that asked for no daemon, on an installation whose block still carries a secret",
+			name:   "the job of a run that asked for no daemon",
 			spec:   spec(),
-			tweak:  func(o *Options) { o.Secrets = map[string]string{"ANTHROPIC_API_KEY": testSecret} },
 			golden: goldenNoDaemonJob,
 		},
 		{
 			name:   "the job of a run that asked for the daemon",
 			spec:   dockerSpec(),
-			tweak:  func(o *Options) { o.Secrets = map[string]string{"ANTHROPIC_API_KEY": testSecret} },
 			golden: goldenDockerJob,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := createdJobJSON(t, tc.spec, tc.tweak); got != tc.golden {
+			if got := createdJobJSON(t, tc.spec, nil); got != tc.golden {
 				t.Errorf("the job Batch was sent is not the job this definition built before the split:\n%s\n\nwant:\n%s", got, tc.golden)
 			}
 		})
@@ -693,114 +673,6 @@ const (
   ]
 }`
 )
-
-// TestLaunchSendsNoSecretValue is C10 stated as a search of the bytes Batch
-// receives, over the one surface where a caller could actually put a value
-// there: Options.Secrets. The job carries neither a secret's value nor its
-// name (BR11, D3104), and this is the test that fails if someone later
-// resolves one.
-//
-// Hand mutation: in secrets.go, write the secrets into the task's plain
-// Variables as well (`env.Variables[k] = v`, or `b.o.Secrets` in the
-// variables' place), or mount them again. It is the mutation the review
-// called M4, and it stayed green against the earlier version of this test:
-// that one searched for a value the backend was never given, so nothing could
-// make it fail. This one passes a recognisable value through the API surface
-// -- both halves of the map, the value slot and the variable-name slot -- and
-// then requires the job's serialized form to contain neither the secret's
-// name nor any part of the value.
-//
-// It also covers the two refusals, with a value spelled the way real
-// credentials are: a name-shaped value passes envNameRE, so the entry whose
-// key is the secret is the one the value slot's message must not print. Hand
-// mutation: name that entry by its key in checkSecrets
-// (`fmt.Errorf("the Batch backend's secret for %s is not ...", k)`); red.
-func TestLaunchSendsNoSecretValue(t *testing.T) {
-	ctx := context.Background()
-	const (
-		// A value that is not name-shaped at all: its dashes fail envNameRE, so
-		// it is refused on either side of the map.
-		value = "sk-ant-not-a-real-secret-value"
-		// And a value that IS name-shaped -- an AWS access key id, a form real
-		// credentials really take. It passes envNameRE, so the shape check
-		// cannot tell it from a variable's name, and it is the value the old
-		// value-slot refusal would have printed back (it named the entry by its
-		// key, and the key was the secret).
-		nameShaped = "AKIAIOSFODNN7EXAMPLE"
-	)
-
-	// A value used as the variable's name: the key slot, which refuses without
-	// naming anything.
-	o := testOptions(t)
-	o.Secrets = map[string]string{value: testSecret}
-	b0, err := New(ctx, o)
-	if err == nil {
-		t.Fatalf("New accepted a secret value as a variable name (%+v)", b0)
-	}
-	if strings.Contains(err.Error(), value) || strings.Contains(err.Error(), "sk-ant-") {
-		t.Fatalf("the refusal repeats the secret value: %v", err)
-	}
-
-	// A value in the name slot with a key that is a variable's name: the value
-	// slot's refusal, and it must not repeat the value.
-	o = testOptions(t)
-	o.Secrets = map[string]string{"ANTHROPIC_API_KEY": value}
-	b1, err := New(ctx, o)
-	if err == nil {
-		t.Fatalf("New accepted a secret value in the name slot (%+v)", b1)
-	}
-	if strings.Contains(err.Error(), value) || strings.Contains(err.Error(), "sk-ant-") {
-		t.Fatalf("the refusal repeats the secret value: %v", err)
-	}
-
-	// The same refusal where the key IS a secret: `nameShaped` is a value that
-	// happens to be spelled like a variable's name, so the entry's key is the
-	// thing that must not be printed. The entry is named by position instead.
-	// Hand mutation: put the key back into the value slot's message
-	// (`fmt.Errorf("the Batch backend's secret for %s is not ...", k)`); red.
-	o = testOptions(t)
-	o.Secrets = map[string]string{nameShaped: "AWS_ACCESS_KEY_ID"}
-	b2, err := New(ctx, o)
-	if err == nil {
-		t.Fatalf("New accepted a secret value in the name slot, spelled like a variable name (%+v)", b2)
-	}
-	if strings.Contains(err.Error(), nameShaped) {
-		t.Fatalf("the refusal repeats an environment-name-shaped secret: %v", err)
-	}
-
-	// The documented use: an environment variable name mapped to the secret's
-	// resource name, in a block `fugaro update` has not rewritten yet. The job
-	// carries nothing of it -- neither the name nor a value (BR11, D3104).
-	b, bf, _, _ := newTestBackend(t, func(o *Options) {
-		o.Secrets = map[string]string{"ANTHROPIC_API_KEY": testSecret}
-	})
-	if _, err := b.Launch(ctx, spec()); err != nil {
-		t.Fatalf("Launch: %v", err)
-	}
-	job := bf.Creates()[0].Job
-	raw, err := json.Marshal(job)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if strings.Contains(string(raw), value) || strings.Contains(string(raw), "sk-ant-") {
-		t.Fatalf("the job definition carries a secret value: %s", raw)
-	}
-	// Never, and therefore under no label at all: a copy in the task's plain
-	// variables is the standing credential §1.6 exists to keep off the job
-	// resource, whether it is spelled as a value or as the name the platform
-	// once resolved for it.
-	if n := strings.Count(string(raw), testSecret); n != 0 {
-		t.Fatalf("the secret's name appears %d times in the job definition, want never: %s", n, raw)
-	}
-	if got := object(t, job, "taskGroups", "0", "taskSpec", "environment", "variables"); len(got) != 7 {
-		t.Errorf("the task's plain variables = %v, want the job's own seven and no secret", got)
-	}
-	for k, v := range object(t, job, "taskGroups", "0", "taskSpec", "environment", "variables") {
-		if s, ok := v.(string); ok && strings.Contains(s, "secrets/") {
-			t.Errorf("variables[%s] = %q names a secret: no secret reaches a Batch job (D3104)", k, s)
-		}
-	}
-}
 
 // TestLaunchTimeoutComesFromTheWorkflow covers the two sources of the run's
 // total time: the caller's when it has one, the installation's configured
@@ -2001,15 +1873,6 @@ func TestTheJobHasNoTaskEnvironments(t *testing.T) {
 	}
 }
 
-// TestLaunchRefusesASecretThatIsAlsoAJobVariable is gone with its premise
-// (BR11, D3104): the job's own variables are how the run is told which run,
-// backend and project it is (§2.1, §2.5), and a secret named after one of them
-// used to be refused because the mount resolved into the same environment on
-// the VM. Nothing is mounted now, so a block that names FUGARO_RUN is a block
-// whose entry reaches no job at all -- and the job built for it is the job
-// built for a block that names nothing, which is what
-// TestABatchJobMountsNothing holds (secrets_test.go).
-
 // TestLaunchCarriesTheSpecEnv: the launcher's per-execution variables go into
 // the task's own variables, which is the whole of a Batch task's environment
 // on the VM (design §2.2). A Batch backend that dropped Env would launch every
@@ -2232,20 +2095,6 @@ func TestNewRefusesAnIncompleteVMConfiguration(t *testing.T) {
 			o.Docker = Docker{SocketGID: testSocketGID, SocketPath: "/var/run/../run/docker.sock/"}
 		}},
 		{"a negative boot disk size", func(o *Options) { o.BootDiskGB = -1 }},
-		// A secret is a NAME on both sides of the map: the value slot is the
-		// resource name the VM resolves, the key is the environment variable.
-		{"a secret value where a name belongs", func(o *Options) {
-			o.Secrets = map[string]string{"ANTHROPIC_API_KEY": "sk-ant-not-a-real-secret-value"}
-		}},
-		{"a secret value as the variable name", func(o *Options) {
-			o.Secrets = map[string]string{"sk-ant-not-a-real-secret-value": testSecret}
-		}},
-		{"a secret name that is not a resource name", func(o *Options) {
-			o.Secrets = map[string]string{"ANTHROPIC_API_KEY": "fugaro-acme-app-anthropic-api-key"}
-		}},
-		{"a variable name with a dash in it", func(o *Options) {
-			o.Secrets = map[string]string{"ANTHROPIC-API-KEY": testSecret}
-		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			o := testOptions(t)
@@ -2260,17 +2109,12 @@ func TestNewRefusesAnIncompleteVMConfiguration(t *testing.T) {
 	if _, err := New(context.Background(), testOptions(t)); err != nil {
 		t.Fatalf("New(refused a complete configuration): %v", err)
 	}
-	// And the forms that are right are not refused by a check written too
-	// tightly: a secret named with a pinned version, and a socket path that is
-	// not this package's default.
+	// And the form that is right is not refused by a check written too
+	// tightly: a socket path that is not this package's default.
 	o := testOptions(t)
-	o.Secrets = map[string]string{
-		"ANTHROPIC_API_KEY": testSecret + "/versions/7",
-		"FUGARO_OTEL_TOKEN": "projects/" + testProject + "/secrets/fugaro-otel",
-	}
 	o.Docker.SocketPath = "/run/docker.sock"
 	if _, err := New(context.Background(), o); err != nil {
-		t.Fatalf("New(refused a valid secret name or socket path): %v", err)
+		t.Fatalf("New(refused a valid socket path): %v", err)
 	}
 }
 

@@ -22,7 +22,7 @@ A project config's `backend:` key names the backend: `cloud-run` (Cloud Run jobs
 
 `fugaro backends use <cloud-run|cloud-batch>` is the one command that writes the key (`internal/cli/backends.go`). It keeps every comment and every other byte of the project config, backs the old file up, replaces it atomically, and asks nothing. Selecting `cloud-batch` is refused until both of these hold:
 
-- the installation's config carries a `batch:` block (see below) — without one, nothing on the machine knows the machine type, the boot image, the network or the account a run's VMs are built from, and every launch on it fails at create;
+- the installation's config carries a `batch:` block (see below) — without one, nothing on the machine knows the boot image or the network a run's VMs are built from, and every launch on it fails at create;
 - `fugaro doctor`'s Batch checks pass on the config this write would leave behind, read at doctor's own strictness (`doctorRefusals`); doctor names the ones that do not, and `fugaro backends use` refuses with the first three of them. Two families are deliberately not among the refusals: the checks whose fix is `fugaro update` alone (R14) — `fugaro-batch-job`'s roles, the credentials service's grants, the launchers' Batch role — because selecting the backend is what starts that update, so the selection is not held back by the work it triggers; and the block's opt-in fact, which is this command's own subject and not a provisioning check.
 
 Selecting `cloud-batch` is also a **widening**: a run's job becomes a Compute Engine VM with the Docker daemon of a Container-Optimized OS boot image available to it through a bind-mounted socket ([design](compute-backend/spec.md) §1), so it is the coding-agent refusal's class — no coding agent's session writes it, and the owner's own terminal reads what it widens and writes it. Selecting `cloud-run` is a narrowing and is never refused.
@@ -58,7 +58,7 @@ The opt-in fact is one field of the published block, and publishing never drops 
 
 ## The batch block
 
-The `batch:` block is the installation's own facts about a Cloud Batch run — the machine type, the boot image, the network and subnetwork its VMs are placed in, the account they act as, the socket gid and the task timeout (`localcfg.Batch`, design §4.4). `fugaro setup --provision-batch` **writes it from the compute root's own outputs** in the same step that applies the root, into the machine's project config, through the writer the other converge stages use (re-read, parse, marshal, diff, backup, atomic replace), and publishes it in the shared config (the block is the installation's, not one machine's, so every machine reads it back).
+The `batch:` block is the installation's own facts about a Cloud Batch run — the machine type, the boot image, the network and subnetwork its VMs are placed in, the socket gid and the task timeout (`localcfg.Batch`, design §4.4). `fugaro setup --provision-batch` **writes it from the compute root's own outputs** in the same step that applies the root, into the machine's project config, through the writer the other converge stages use (re-read, parse, marshal, diff, backup, atomic replace), and publishes it in the shared config (the block is the installation's, not one machine's, so every machine reads it back).
 
 What it writes, and where each field comes from:
 
@@ -66,12 +66,11 @@ What it writes, and where each field comes from:
 | --- | --- |
 | `boot_image` | the root's `preload_image` output — `projects/<project>/global/images/family/<family>` |
 | `network`, `subnetwork` | the root's outputs of the same names |
-| `service_account` | `fugaro-batch-job`, the one account every Batch run's VM runs as |
-| `machine_type`, `socket_gid`, `task_timeout`, `secrets` | not written: empty means the backend's own default or its refusal, and the gid's value is a fact about the boot image's build, which no root output carries (`infra.ComputeOutputs`). Set them by hand where you want them |
+| `machine_type`, `socket_gid`, `task_timeout` | not written: empty means the backend's own default or its refusal, and the gid's value is a fact about the boot image's build, which no root output carries (`infra.ComputeOutputs`). Set them by hand where you want them |
 
 A field you have already written **wins**: the merge is field by field, over the effective block (the local file's or the published one), and a block already equal to what the stage would write is not written at all. So a re-run changes nothing, and a hand-edited `machine_type` or `socket_gid` is kept.
 
-The block names no image: the credentials service takes a run's image from the deployed Cloud Run job ([design](design/cloud-batch-launch.md)). An `image` an earlier release wrote still parses, and nothing reads it.
+The block names no image, account or secret: the credentials service takes a run's image from the deployed Cloud Run job, and its VM runs as `fugaro-batch-job` ([design](design/cloud-batch-launch.md)). A block that still carries `image`, `service_account`, `secrets` or `seal_key` loads without them, and on an opted-in installation `fugaro update` removes them.
 
 ## The conformance suite
 
