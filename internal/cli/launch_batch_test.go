@@ -362,17 +362,35 @@ func TestABatchLaunchOnAnOlderServiceNamesUpdate(t *testing.T) {
 	}
 }
 
+// An installation that is not opted in is refused by the service and by no
+// platform: the line says so and names the fix (#7856).
+func TestABatchLaunchTheServiceHasNoOptInForNamesIt(t *testing.T) {
+	w := newBatchLaunchWorld(t)
+	w.route.start = func() (int, []byte) {
+		return http.StatusBadRequest, jsonBody(credsvc.WireError{Error: identitywire.LaunchRejected, Message: identitywire.LaunchRefusalMessage(identitywire.LaunchRejectedNotOptedIn)})
+	}
+	err := w.launch(t)
+	if err == nil || !strings.Contains(err.Error(), "backends use cloud-batch") || strings.Contains(err.Error(), "Google Cloud") {
+		t.Fatalf("err = %v, want the missing opt-in and its fix", err)
+	}
+	wantShortLine(t, err)
+	if got := orchestrator.ErrKind(err); got.Dependency != "" || w.claimed() {
+		t.Errorf("held against %q, claim held %v: want neither", got.Dependency, w.claimed())
+	}
+}
+
 // A start Cloud Batch refuses, or leaves open, is not Cloud Run's failure.
 func TestABatchStartFailureNeverBlamesCloudRun(t *testing.T) {
 	for name, tc := range map[string]struct {
 		answer  func() (int, []byte)
 		claimed bool
+		held    orchestrator.Dependency
 	}{
-		"rejected":  {func() (int, []byte) { return routeRefusal(identitywire.LaunchRejected) }, false},
-		"forbidden": {routeDoor, false},
+		"rejected":  {func() (int, []byte) { return routeRefusal(identitywire.LaunchRejected) }, false, ""},
+		"forbidden": {routeDoor, false, orchestrator.DepCloudBatch},
 		"unknown": {func() (int, []byte) {
 			return http.StatusServiceUnavailable, jsonBody(credsvc.WireError{Error: identitywire.LaunchUnknown})
-		}, true},
+		}, true, orchestrator.DepCloudBatch},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newBatchLaunchWorld(t)
@@ -381,8 +399,8 @@ func TestABatchStartFailureNeverBlamesCloudRun(t *testing.T) {
 			if err == nil || strings.Contains(err.Error(), "Cloud Run") {
 				t.Fatalf("err = %v, want a failure that does not name Cloud Run", err)
 			}
-			if got := orchestrator.ErrKind(err); got.Dependency != "" {
-				t.Errorf("the failure is held against %s", got.Dependency)
+			if got := orchestrator.ErrKind(err); got.Dependency != tc.held {
+				t.Errorf("the failure is held against %q, want %q", got.Dependency, tc.held)
 			}
 			if w.claimed() != tc.claimed {
 				t.Errorf("claim held %v, want %v", w.claimed(), tc.claimed)

@@ -222,6 +222,42 @@ func TestTheRetiringUpdateCountsAQueuedBatchRun(t *testing.T) {
 	}
 }
 
+// A Batch run cancelled before its first record has no work to lose, so neither
+// the opt-out nor the retiring update waits for it. One that recorded itself is
+// still counted (#7856).
+func TestABatchRunCancelledBeforeItBeganIsNotInFlight(t *testing.T) {
+	for status, want := range map[runstore.Status]int{"": 0, runstore.StatusRunning: 1} {
+		r := optedOutRig(t)
+		launchedBatchRun(t, r, status)
+		lc, err := localcfg.Load(r.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, _, _ := batchRunsInFlight(t.Context(), lc); n != 1 {
+			t.Fatalf("status %q: %d in flight before the cancel, want 1", status, n)
+		}
+		launched := openRecordBucket
+		openRecordBucket = func(ctx context.Context, url string) (*blobx.Bucket, error) {
+			b, err := launched(ctx, url)
+			if err != nil {
+				return nil, err
+			}
+			slugs, err := runstore.ListSlugs(ctx, b.Bucket)
+			if err != nil {
+				return nil, err
+			}
+			ids, err := runstore.ListRunIDs(ctx, b.Bucket, slugs[0], time.Time{})
+			if err != nil {
+				return nil, err
+			}
+			return b, runstore.Open(b.Bucket, slugs[0], ids[0]).RequestCancel(ctx)
+		}
+		if n, read, why := batchRunsInFlight(t.Context(), lc); n != want || !read {
+			t.Errorf("status %q: %d in flight after the cancel (read %v %s), want %d", status, n, read, why, want)
+		}
+	}
+}
+
 // TestTheRetiringUpdateCountsARunningBatchRun: a run past its first save is in
 // flight even where the registry holds no entry of it. The runner writes its
 // record — result.json, running — from bootstrap on, and the entry the registry

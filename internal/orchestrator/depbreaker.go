@@ -12,11 +12,12 @@ const (
 	DepGitHub             Dependency = "github"
 	DepBitbucket          Dependency = "bitbucket"
 	DepCloudRun           Dependency = "cloud-run"
+	DepCloudBatch         Dependency = "cloud-batch"
 	DepDatabase           Dependency = "database"
 	DepCredentialsService Dependency = "credentials-service"
 )
 
-var dependencies = []Dependency{DepGitHub, DepBitbucket, DepCloudRun, DepDatabase, DepCredentialsService}
+var dependencies = []Dependency{DepGitHub, DepBitbucket, DepCloudRun, DepCloudBatch, DepDatabase, DepCredentialsService}
 
 const (
 	depCoolOffFirst = 30 * time.Second

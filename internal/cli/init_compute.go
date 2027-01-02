@@ -607,9 +607,18 @@ func batchRunsInFlight(ctx context.Context, lc *localcfg.Config) (inFlight int, 
 			// Only a record that says the run finished is a run this apply may
 			// reach: no record yet is the queued job, a status that is not
 			// terminal is running or paused-and-to-be-resumed, and a record that
-			// could not be read is a run whose state nobody can name.
-			if rec, err := runstore.Open(b.Bucket, slug, runID).ReadRecord(ctx); err == nil && rec.Status.Terminal() {
+			// could not be read is a run whose state nobody can name. A cancelled
+			// run with no record never began, and its runner would stop at the
+			// marker: it has no work to lose (#7856).
+			store := runstore.Open(b.Bucket, slug, runID)
+			rec, err := store.ReadRecord(ctx)
+			if err == nil && rec.Status.Terminal() {
 				continue
+			}
+			if errors.Is(err, runstore.ErrNotFound) {
+				if cancelled, cerr := store.CancelRequested(ctx); cerr == nil && cancelled {
+					continue
+				}
 			}
 			seen[slug+"/"+runID] = true
 			n++

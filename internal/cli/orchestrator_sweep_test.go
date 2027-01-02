@@ -341,16 +341,15 @@ func TestAResumesTaskOutlivesAnotherLaunchsClaim(t *testing.T) {
 	}
 }
 
-// An outage of Cloud Run is counted by its breaker. One of Cloud Batch is not
-// Cloud Run's, and no breaker counts it.
+// An outage is counted by the breaker of the platform it is on.
 func TestRunGoingTagsAnOutage(t *testing.T) {
 	for _, tc := range []struct {
 		codec backend.Codec
 		want  orchestrator.Dependency
-	}{{backend.CloudRunCodec(), orchestrator.DepCloudRun}, {backend.BatchCodec(), ""}} {
+	}{{backend.CloudRunCodec(), orchestrator.DepCloudRun}, {backend.BatchCodec(), orchestrator.DepCloudBatch}} {
 		d := launchedExecutions{env: &cloudEnv{lc: &localcfg.Config{}, be: downBackend{codec: tc.codec}}}
 		_, err := d.RunGoing(context.Background(), "20261109-101500-abcd")
-		if got := orchestrator.ErrKind(err); err == nil || got.Dependency != tc.want || (tc.want != "" && got.Kind != orchestrator.FailureInfrastructure) {
+		if got := orchestrator.ErrKind(err); err == nil || got.Dependency != tc.want || got.Kind != orchestrator.FailureInfrastructure {
 			t.Errorf("a list on %s that answered 503: %+v (%v), want it counted by %q", tc.codec.Backend(), got, err, tc.want)
 		}
 	}
