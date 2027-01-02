@@ -10511,7 +10511,7 @@ reading is the opposite of the obvious one, and it is `internal/cli/doctor.go` t
 the screen skips a check that is `OK` **and** carries no severity, so a Batch check prints
 a line only when it is **not** OK — a correctly provisioned installation that selected the backend
 prints **nothing** from `batch-apis`, `batch-job-definition`, `batch-cost`, `batch-image-family`,
-`batch-network`, `batch-subnetwork`, `batch-log-sink`, `batch-log-exclusion`, `batch-job-image`,
+`batch-network`, `batch-subnetwork`, `batch-log-sink`, `batch-log-exclusion`,
 `batch-run-accounts`, `batch-run-account-roles`, `batch-run-account-actas`, `batch-launcher-iam`,
 `batch-reaper-role`, `batch-reaper-job` and `batch-reaper-schedule`. The one Batch line that always
 reads is `batch-artifact-boundary` (under `Also read`, with `--all`), the boundary Global Constraint 13 leaves standing: it is

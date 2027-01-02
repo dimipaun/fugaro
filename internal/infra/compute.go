@@ -77,7 +77,7 @@ const (
 	LinkJobRoleID      = "fugaroBatchLinkJob"
 	LinkInstanceRoleID = "fugaroBatchLinkInstance"
 	// LauncherJobsRoleID is the launchers' role: read, list and delete
-	// Fugaro-named Batch jobs. ServiceJobsRoleID is the credentials service's:
+	// Batch jobs. ServiceJobsRoleID is the credentials service's:
 	// create and delete them (docs/design/cloud-batch-launch.md).
 	LauncherJobsRoleID = tf.BatchLauncherRole
 	ServiceJobsRoleID  = tf.BatchServiceRole

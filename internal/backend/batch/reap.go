@@ -117,20 +117,20 @@ import (
 // roles Google's own pages name for creating, cancelling and deleting a job
 // and for deleting an instance -- are both far wider. jobsEditor also carries
 // batch.jobs.create, i.e. the power to run any container in the project, which
-// is the launcher-shaped power §3.7 spends its length distinguishing; and
+// is the credentials service's alone (docs/design/cloud-batch-launch.md); and
 // instanceAdmin.v1 carries compute.instances.create and the rest of the
 // instance lifecycle, including compute.instances.setMetadata, which is how
 // SSH keys reach a VM (the full permission list of each built-in role is
 // Google's and was NOT re-read for this task: UNVERIFIED). A reaper account
-// that could create jobs and VMs would be a second launcher, not a janitor.
+// that could create jobs and VMs would be a second launch path, not a janitor.
 // Design §3.7 and docs/backends.md state the same five for the same reason:
 // this header is where a reviewer checks the role against the code.
 //
 // IAM cannot scope a delete by label. Nothing in the grant says "only
 // fugaro=managed": the five permissions are project-wide, `jobs.delete` erases
 // any job in the project and `instances.delete` any VM in it, and no Condition
-// can express "the resource carries this label" (Conditions match resource
-// names and types -- design §3.7's Check 57a step 9 question -- not labels).
+// can express "the resource carries this label" or narrow a Batch job by name:
+// Batch is not among the services whose resource names IAM can read.
 // What confines the reaper to this installation's resources is therefore this
 // file and only this file: listJobs filters on the marker and re-checks it
 // client-side, reapJob refuses what it cannot attribute, and reapInstances
@@ -569,7 +569,7 @@ func NewReaper(ctx context.Context, o ReaperOptions) (*Reaper, error) {
 	//
 	// A ticket life is the fourth: one whose deadline leaves nothing behind it
 	// (ticketDeadline) would delete EVERY job carrying a ticket the moment it
-	// was created -- a job the launcher had just started cannot have claimed
+	// was created -- a job that was just created cannot have claimed
 	// yet either -- which is not a deadline but a switch that ends runs.
 	ticketDeadline := ticketLife - ReapMargin - TicketStartMargin
 	switch floor := queueDeadline + runBudget; {
@@ -1048,7 +1048,7 @@ func (r *Reaper) queuedDeadlineFor(j *batch.Job) queuedDeadline {
 // credential this package has no use for, and a reaper that read it would be
 // holding a run's identity in order to decide a deadline (D3106 as amended,
 // F31). What the deadline is read from is the job as the API returned it, which
-// is what the launcher created: Batch has no call that changes a job's task
+// is what the credentials service created: Batch has no call that changes a job's task
 // environment.
 func jobCarriesTicket(j *batch.Job) bool {
 	if j == nil {
@@ -1196,7 +1196,7 @@ func (r *Reaper) deleteJob(ctx context.Context, j *batch.Job, run, why string, o
 // never deletes a VM out from under a job the same pass declined to explain.
 //
 // The one VM this cannot protect is one whose job the listing never returned
-// at all: Fugaro's launcher writes the marker into both label fields (Labels,
+// at all: every launch writes the marker into both label fields (Labels,
 // names.go), so a job the installation's own marker filter does not return was
 // not one this build launched, and there is nothing here to attribute its VMs
 // to. Such a VM is a leak by the only definition left -- it carries the

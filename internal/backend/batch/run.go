@@ -47,7 +47,7 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 	// and by its own name, before anything about the entry's shape is read
 	// (AB9, D3021).
 	if entry := budgetTokenEntry(spec); entry != "" {
-		return backend.ExecutionRef{}, notCreated(tokenCarrierRefusal(full, entry))
+		return backend.ExecutionRef{}, notCreated(tokenCarrierRefusal(entry))
 	}
 	job, err := b.jobDefinition(spec, id, full, timeout)
 	if err != nil {

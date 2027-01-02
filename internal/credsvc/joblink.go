@@ -159,10 +159,8 @@ func (l *VMJobLink) VMsJob(ctx context.Context, attestation identitywire.Attesta
 	project, location, jobName, ok := splitJobName(job)
 	if !ok || project != l.Project || location != l.Region {
 		// The record names a job of another shape, another project or another
-		// location. The ticket ask and the registration hold a name to that
-		// shape, and this reader does not trust that they ran (the register
-		// route's own rule, R19): a record naming a job outside this
-		// installation is a record no VM of this installation can be a VM of,
+		// location. The launch route writes none such, and this reader does not
+		// trust that it did: a record naming a job outside this installation is a record no VM of this installation can be a VM of,
 		// and this service reads no job outside its own project.
 		return false, nil
 	}
@@ -325,9 +323,7 @@ func inRegion(zone, region string) bool {
 
 // splitJobName takes a Batch job's full resource name apart:
 // projects/<project>/locations/<location>/jobs/<job>. A name of another shape
-// is no job's name — JobName.Valid is the same rule at the writer's end, and
-// this reader holds the record to it rather than trusting that the ask and the
-// registration did.
+// is no job's name.
 func splitJobName(name identitywire.JobName) (project, location, job string, ok bool) {
 	f := strings.Split(string(name), "/")
 	if len(f) != 6 || f[0] != "projects" || f[2] != "locations" || f[4] != "jobs" {

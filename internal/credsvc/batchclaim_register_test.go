@@ -3,7 +3,6 @@ package credsvc
 import (
 	"context"
 	"errors"
-	"net/http"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -47,7 +46,7 @@ func TestTheJobIdIsWrittenOnceOnItsOwnLaunchsRecord(t *testing.T) {
 }
 
 // A Batch job is the launch route's alone to create, so no ticket is issued for
-// one, opted in or not, and the registration is a path of this service no more.
+// one, opted in or not.
 func TestTheTicketRouteIssuesNoneForABatchJob(t *testing.T) {
 	for _, on := range []bool{true, false} {
 		f := newTickets(t, func(_ *svc, cfg *Config) { cfg.Identity.BatchEnabled = on })
@@ -56,10 +55,6 @@ func TestTheTicketRouteIssuesNoneForABatchJob(t *testing.T) {
 		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 		f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
 		f.nothingWritten(t)
-	}
-	s := newSvc(t)
-	if resp, body := s.postRaw(t, http.MethodPost, identitywire.JobPath); resp.StatusCode != http.StatusNotFound {
-		t.Errorf("the registration is answered %d %s, want the unknown-path 404", resp.StatusCode, body)
 	}
 }
 

@@ -234,57 +234,24 @@ func TestDocsBudgetTokenChannelAnswersTheBatchSeal(t *testing.T) {
 		}
 	}
 
-	// And the refusal the code emits says the same sentence — the same three
-	// phrases, read out of the source rather than typed twice. The slice is
-	// the refusal *message* and not the file: seal.go cites this document in
-	// its comments too, and an assertion over the whole file cannot see the
-	// message's own citation move (which is exactly what the mutation run for
-	// this test found, when the citation was rewritten in the message alone
-	// and this test still passed).
+	// And the refusal the code emits gives the same reason. The slice is the
+	// message and not the file, whose comments cite the reason too.
 	seal, err := os.ReadFile("../../internal/backend/batch/seal.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := strings.Join(strings.Fields(string(seal)), " ")
-	const opens = `fmt.Errorf("launching %s: the launch carries`
-	start := strings.Index(code, opens)
-	if start < 0 {
-		t.Fatalf("internal/backend/batch/seal.go no longer builds the seal's refusal with %s: this test reads that message", opens)
+	_, message, ok := strings.Cut(string(seal), `fmt.Errorf("a Batch job cannot carry`)
+	if !ok {
+		t.Fatal("internal/backend/batch/seal.go no longer builds the seal's refusal this test reads")
 	}
-	end := strings.Index(code[start:], "full, entry)")
-	if end < 0 {
-		t.Fatalf("internal/backend/batch/seal.go's seal refusal no longer ends at `full, entry)`: this test cannot find the message's end")
+	message, _, _ = strings.Cut(message, "\n")
+	if !strings.Contains(message, "the job's definition") {
+		t.Errorf("internal/backend/batch/seal.go's refusal does not give %s's reason, the job's definition\n\nmessage: %s", design, message)
 	}
-	message := code[start : start+end]
-	for _, want := range []string{
-		"the job's definition",
-		"docs/budget-token-channel/spec.md",
-		// The answer, in the words the documents use: the installation, not a
-		// run, is what cannot use this backend, and it says what the operator
-		// has to do instead. This is the phrase the review of this branch
-		// found missing from the refusal.
-		"cannot launch any run on Batch",
-		"names a budget database, with the signer account it mints through",
-		// BR1's sentence is the refusal's close: the limit is the budget
-		// token's, and the identity a Batch run carries is the ticket the
-		// launcher asks the service for (D3101 as amended).
-		"a Batch run's identity travels as its ticket",
-	} {
-		if !strings.Contains(message, want) {
-			t.Errorf("internal/backend/batch/seal.go's refusal does not carry %q, which %s's answer does: the document and the message an operator actually sees have to say the same thing\n\nmessage: %s", want, design, message)
+	for _, refused := range []string{"kv.Value", "budget-on path", "cloud-run", "condition"} {
+		if strings.Contains(message, refused) {
+			t.Errorf("internal/backend/batch/seal.go's refusal says %q: it quotes no value, and it bars no installation from Batch\n\nmessage: %s", refused, message)
 		}
-	}
-	// The refusal is not allowed to promise a run kind that can still go to
-	// Batch, which "runs its budget-on path on Cloud Run" did.
-	if strings.Contains(message, "budget-on path") {
-		t.Errorf("internal/backend/batch/seal.go's refusal still says \"budget-on path\": an installation has one backend, so the refusal has to say that no run of a minting installation can go to Batch\n\nmessage: %s", message)
-	}
-	// The message is refused rather than carried, and the value is never in
-	// it: the entry's name is the most an operator may be shown, which is
-	// checked on the real error in
-	// internal/backend/batch's TestLaunchRefusesASecretEnv too.
-	if strings.Contains(message, "kv.Value") {
-		t.Errorf("internal/backend/batch/seal.go's refusal formats the secret's value into its text: the value must never appear in a refusal\n\nmessage: %s", message)
 	}
 }
 
