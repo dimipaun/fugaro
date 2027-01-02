@@ -562,6 +562,7 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 	// own would file a log this command never names.
 	r.rep, r.repLog = run.rep, run.log
 	r.settlePublishedCatalog(context.Background(), lc)
+	r.readBatchOptIn(cmd.Context(), lc)
 	spec, err := installOptions(io, lc)
 	if err != nil {
 		return err

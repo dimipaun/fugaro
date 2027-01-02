@@ -210,9 +210,8 @@ type Options struct {
 	// backend opened to watch or cancel.
 	JobEnv map[string]string
 	// Image is the container image a run's job runs: the one the deployed job
-	// it stands in for runs, filled in by the credentials service. New refuses
-	// an empty one -- a job with no runnable image would be created and fail on
-	// the VM, after the launcher had reported it started.
+	// it stands in for runs, filled in by the credentials service. Empty is a
+	// backend opened to watch or cancel: Launch refuses it.
 	Image string
 	// Secrets maps an environment variable name to a Secret Manager secret
 	// name -- never a value. Nothing is mounted from it (BR11, D3104): a Batch
@@ -344,8 +343,6 @@ func CheckOptions(o *Options) error {
 		return errors.New("the Batch backend needs a GCP project and a region")
 	case o.FugaroProject == "":
 		return errors.New("the Batch backend needs the Fugaro project's name (the job env's FUGARO_PROJECT)")
-	case o.Image == "":
-		return errors.New("the Batch backend needs the image a run's job runs")
 	case o.Timeouts == nil:
 		return errors.New("the Batch backend needs a source for the workflow timeouts")
 	}

@@ -20,6 +20,7 @@ import (
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -299,6 +300,7 @@ func TestARoleChangeTakesOnlyFugarosRoles(t *testing.T) {
 	cond := &gcpfake.IAMCondition{Title: "fugaro-jobs-only", Expression: "true"}
 	policy := []gcpfake.Binding{
 		{Role: revokeRole, Members: []string{revokeMember, group}},
+		{Role: "projects/" + initProject + "/roles/" + infra.LauncherJobsRoleID, Members: []string{revokeMember}},
 		{Role: "roles/batch.jobsEditor", Members: []string{revokeMember}, Condition: cond},
 		{Role: "roles/owner", Members: []string{revokeMember, revokeOther}},
 		{Role: "roles/viewer", Members: []string{revokeMember}, Condition: cond},

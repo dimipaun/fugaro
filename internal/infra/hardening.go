@@ -98,7 +98,7 @@ var projectKeyRoles = []string{"roles/storage.hmacKeyAdmin", "roles/storage.edit
 // installationWriteGrant reads.
 var moduleAccountIDs = []string{BuildIdentityAccountID, tf.CatalogCheckAccountID, CoordinatorAccountID, CredentialsAccountID,
 	tf.DeployerAccountID, tf.DeviceSignerAccountID, HistoryAccountID, IntakeAccountID, tf.LicenceAccountID, MCPServerAccountID,
-	tf.MobileAccountID, OrchestratorAccountID, PreloadAccountID, tf.ProfileJobAccountID, ReaperAccountID, tf.ReportsAccountID,
+	tf.MobileAccountID, OrchestratorAccountID, PreloadAccountID, tf.ProfileJobAccountID, tf.BatchJobAccountID, ReaperAccountID, tf.ReportsAccountID,
 	SchedulerServiceAccountID, SignerAccountID, VerifierAccountID, VoiceAccountID, tf.PersonOperatorAccountID, tf.PersonViewerAccountID, tf.WorkspaceServiceAccountID, tf.WorkspaceIAMAccountID}
 
 // neverLaunches reports whether member can be on no list of launchers: an

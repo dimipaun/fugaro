@@ -33,6 +33,9 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 	if spec.Job == "" {
 		return backend.ExecutionRef{}, notCreated(fmt.Errorf("launching %s/%s: this launch names no deployed job for the run to stand in for", spec.Repo.Slug, spec.Workflow))
 	}
+	if b.o.Image == "" {
+		return backend.ExecutionRef{}, notCreated(fmt.Errorf("launching %s/%s: the Batch backend needs the image a run's job runs", spec.Repo.Slug, spec.Workflow))
+	}
 	timeout, err := b.timeout(spec)
 	if err != nil {
 		return backend.ExecutionRef{}, notCreated(err)

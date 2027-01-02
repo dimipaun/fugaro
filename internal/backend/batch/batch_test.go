@@ -924,11 +924,9 @@ func TestLaunchRefusalIsRejected(t *testing.T) {
 }
 
 // TestNewRefusesAnUnsafeConfiguration: the facts an installation must never
-// get wrong are which image a run runs, which account its VMs are (design
-// §3.2), and that nothing is launched without a timeout to bound it.
+// get wrong are whose project it is, and that nothing is launched without a timeout to bound it.
 func TestNewRefusesAnUnsafeConfiguration(t *testing.T) {
 	for name, tweak := range map[string]func(*Options){
-		"no image":          func(o *Options) { o.Image = "" },
 		"no Fugaro project": func(o *Options) { o.FugaroProject = "" },
 		"no GCP project":    func(o *Options) { o.GCPProject = "" },
 		"no region":         func(o *Options) { o.Region = "" },
@@ -939,6 +937,21 @@ func TestNewRefusesAnUnsafeConfiguration(t *testing.T) {
 		if b, err := New(context.Background(), o); err == nil {
 			t.Errorf("New accepted %s: %+v", name, b)
 		}
+	}
+}
+
+// TestABackendWithNoImageReadsAndNeverLaunches: watch and cancel open the
+// backend from the published block, which names no image.
+func TestABackendWithNoImageReadsAndNeverLaunches(t *testing.T) {
+	b, bf, _, _ := newTestBackend(t, func(o *Options) { o.Image = "" })
+	if _, err := b.List(context.Background(), backend.ListFilter{}); err != nil {
+		t.Errorf("List with no image: %v", err)
+	}
+	if _, err := b.Launch(context.Background(), spec()); !errors.Is(err, backend.ErrRejected) || !strings.Contains(err.Error(), "image") {
+		t.Errorf("Launch with no image = %v, want a refusal naming the image", err)
+	}
+	if n := len(bf.Creates()); n != 0 {
+		t.Errorf("%d jobs were created with no image", n)
 	}
 }
 
@@ -2624,7 +2637,6 @@ func TestCheckOptionsIsTheValidationNewRuns(t *testing.T) {
 		want  string
 	}{
 		{"no network", func(o *Options) { o.Network = "" }, "network and a subnetwork"},
-		{"no image", func(o *Options) { o.Image = "" }, "the image a run's job runs"},
 		{"an unpriceable machine type", func(o *Options) { o.MachineType = "e2-micro" }, "machine type"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -827,18 +827,18 @@ func TestCoverBucketEnvIsTheWritersName(t *testing.T) {
 // or drops a permission of a custom role fails here until the pin is updated
 // by decision, so a widened role can never ride along on a covered create.
 func TestRolePinsAreTheModules(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "deploy", "terraform", "gcp", "modules")
+	root := filepath.Join("..", "..", "..", "deploy", "terraform", "gcp")
 	blockRE := regexp.MustCompile(`(?s)resource "google_project_iam_custom_role" "([a-z_]+)" \{(.*?)\n\}`)
 	permsRE := regexp.MustCompile(`(?s)permissions\s*=\s*\[(.*?)\]`)
 	strRE := regexp.MustCompile(`"([^"]+)"`)
 	// resource name -> the role ID the modules give it (names.role_ids and the
 	// literals in history.tf and the Firebase module's names.minter_role_id).
-	ids := map[string]string{"launcher": "fugaroLauncher", "fugaro_viewer": ViewerRole, "job_runner": "fugaroJobRunner", "build_submitter": "fugaroBuildSubmitter", "tag_mover": "fugaroTagMover", "cloud_asset_reader": CloudAssetRole, "token_minter": "fugaroTokenMinter", "history": "fugaroHistory", "reaper": "fugaroReaper", "preload_builder": "fugaroPreloadBuilder", "link_job": BatchLinkJobRole, "link_instance": BatchLinkInstanceRole, "fugaro_deployer": DeployerRole, "credentials_database": CredentialsDatabaseRole, "credentials_vertex": CredentialsVertexRole, "workspace_read": WorkspaceReadRole, "intake_secrets": IntakeSecretsRole, "secret_lister": SecretListerRole, "catalog_lease": CatalogLeaseRole, "state_read": MCPStateReadRole, "licence_renewal": LicenceRenewalRole, "mailbox_signer": MailboxSignerRole, "push_signer": PushSignerRole}
+	ids := map[string]string{"launcher": "fugaroLauncher", "fugaro_viewer": ViewerRole, "job_runner": "fugaroJobRunner", "build_submitter": "fugaroBuildSubmitter", "tag_mover": "fugaroTagMover", "cloud_asset_reader": CloudAssetRole, "token_minter": "fugaroTokenMinter", "history": "fugaroHistory", "reaper": "fugaroReaper", "preload_builder": "fugaroPreloadBuilder", "link_job": BatchLinkJobRole, "link_instance": BatchLinkInstanceRole, "fugaro_deployer": DeployerRole, "credentials_database": CredentialsDatabaseRole, "credentials_vertex": CredentialsVertexRole, "workspace_read": WorkspaceReadRole, "intake_secrets": IntakeSecretsRole, "secret_lister": SecretListerRole, "catalog_lease": CatalogLeaseRole, "state_read": MCPStateReadRole, "licence_renewal": LicenceRenewalRole, "mailbox_signer": MailboxSignerRole, "push_signer": PushSignerRole, "launcher_jobs": BatchLauncherRole, "service_jobs": BatchServiceRole, "job_reader": JobReaderRole}
 	for role, label := range deployerRoleLabel {
 		ids[label] = role
 	}
 	seen := map[string]bool{}
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+	pins := func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".tf") {
 			return err
 		}
@@ -878,9 +878,13 @@ func TestRolePinsAreTheModules(t *testing.T) {
 			}
 		}
 		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	}
+	// The installation root declares one role itself: it is bound per job, in
+	// modules/profilejob, which a count of jobs instantiates.
+	for _, dir := range []string{"modules", filepath.Join("roots", "installation")} {
+		if err := filepath.WalkDir(filepath.Join(root, dir), pins); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, id := range FugaroRoles {
 		if !seen[id] {

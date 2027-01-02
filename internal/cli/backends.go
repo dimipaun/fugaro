@@ -397,8 +397,8 @@ func runBackendsOptOut(cmd *cobra.Command, o backendsUseOptions) error {
 		return userErr("refusing to opt out: only an operator of %s can withdraw its Cloud Batch opt-in (R16); this identity is on no operators list", lc.Name)
 	}
 	// A config with no batch block was never provisioned for Cloud Batch, and
-	// writing a fact into it would leave a block the config's own reader refuses
-	// (batch.image is required). There is nothing to withdraw.
+	// writing a fact into it would leave a block that names no machine and no
+	// network. There is nothing to withdraw.
 	if lc.Batch == nil {
 		return userErr("refusing to opt out: %s carries no batch block, so there is no opt-in to withdraw; run fugaro setup --provision-batch first", lc.Name)
 	}

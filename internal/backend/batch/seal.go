@@ -79,9 +79,7 @@ func (b *Backend) sealedVars(full string, entries []backend.EnvVar) (map[string]
 // (LaunchSpec.SecretEnv, D15) and the ordinary variable a launch may spell it
 // as (run.go's budgetTokenEntry, which closes the hole that let an unsealed
 // launch work here) -- so an operator reads one reason wherever it reaches
-// them,
-// and doctor's `batch-budget-seal` and validate's offline arm say the same
-// thing about the installation (internal/cli).
+// them.
 //
 // It names the token's **missing carrier** and not the entry's shape: a Batch
 // job's variables are the job's definition, so the only carrier this backend

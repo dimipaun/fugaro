@@ -998,6 +998,7 @@ func TestModuleAccountIDsAreTheOnesTerraformCreates(t *testing.T) {
 		"var.mcp_server.account_id":              MCPServerAccountID,
 		"var.credentials_service.account_id":     CredentialsAccountID,
 		"var.intake.account_id":                  IntakeAccountID,
+		"var.names.batch_job_account_id":         tf.BatchJobAccountID,
 	}
 	block := regexp.MustCompile(`(?ms)^resource "google_service_account" "([^"]+)" \{(.*?)^\}`)
 	idRE := regexp.MustCompile(`(?m)^\s*account_id\s*=\s*(\S+)`)

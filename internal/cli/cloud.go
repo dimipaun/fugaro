@@ -442,11 +442,13 @@ func cloudOpeners(lc *localcfg.Config, runOpts gcp.Options) map[string]backend.O
 
 // batchOptions is the Cloud Batch backend's Options, from the project config:
 // the installation's own identity, and the batch block (localcfg.Batch) for
-// everything a run's VM and job are built and placed from.
+// everything a run's VM is built and placed from. It names no image, so this
+// backend reads and cancels runs and cannot launch one: the credentials service
+// does, with the deployed job's image.
 //
 // A field left out of the block stays empty here and is then the backend's own
 // default or its refusal -- the machine type, the boot disk size and the socket
-// path have defaults; the image, the network and the
+// path have defaults; the boot image, the network and the
 // subnetwork are refused by batch.New, which is what a block that is missing one
 // of them should do (an installation is provisioned by Task 9, not guessed).
 func batchOptions(lc *localcfg.Config) batch.Options {
@@ -461,7 +463,7 @@ func batchOptions(lc *localcfg.Config) batch.Options {
 		LogView: lc.LogView,
 	}
 	if b := lc.Batch; b != nil {
-		o.Image, o.MachineType, o.BootImage = b.Image, b.MachineType, b.BootImage
+		o.MachineType, o.BootImage = b.MachineType, b.BootImage
 		o.Network, o.Subnetwork = b.Network, b.Subnetwork
 		o.Secrets = b.Secrets
 		o.Docker = batch.Docker{SocketGID: b.SocketGID}

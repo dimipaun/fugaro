@@ -2239,11 +2239,8 @@ const SecretExpiryLayout = "2006-01-02"
 // internal/infra/compute.go's ComputeOutputs already decodes (the machine
 // type, the preloaded boot image family, the network, the subnetwork, the run
 // account, and the socket gid Task 6 reads off the VM it builds the image on).
-// Image and TaskTimeout are the two batch.New requires that no output carries
-// yet: the image a run's job runs is a per-workflow fact
-// (backend/batch.Options.Image's own comment), and on Batch there is no
-// deployed job to read a timeout back from, so both are recorded here as the
-// installation's answers until the task that resolves them per workflow does.
+// TaskTimeout is the one batch.New requires that no output carries: a Batch
+// run has no job of its own to read a timeout back from before it exists.
 //
 // What is checked here is the *spelling* of each field — this file is where an
 // operator writes it, so a typo must fail at parse rather than at the first
@@ -2254,10 +2251,9 @@ const SecretExpiryLayout = "2006-01-02"
 // checkDocker and checkServiceAccount, which the opener runs on the same
 // values. Both sides fail closed.
 type Batch struct {
-	// Image is the container image a run's job runs, as the workflow's
-	// derived image would be named (a registry path with a tag or a digest).
-	// batch.New refuses an empty one, so a batch block without it is refused
-	// here too.
+	// Image is accepted because earlier releases wrote it, and nothing reads
+	// it: the credentials service takes a run's image from the deployed Cloud
+	// Run job.
 	Image string `yaml:"image,omitempty"`
 	// MachineType is the Compute Engine machine type a run's VM is. Empty
 	// means the backend's own default (e2-standard-8, the smallest type whose
@@ -2320,14 +2316,6 @@ type Batch struct {
 	OptIn string `yaml:"opt_in,omitempty"`
 }
 
-// ValidBatchImage reports whether ref is a reference a batch block's image may
-// be: the spelling validateBatch holds Batch.Image to. It is exported for the
-// one caller that FORMS such a reference instead of reading one -- the compute
-// stage's own block write (internal/cli/init_compute.go), which must not write
-// a block this parser would then refuse -- and validateBatch goes through it so
-// the formed value and the accepted one cannot come apart.
-func ValidBatchImage(ref string) bool { return ref != "" && batchImageRE.MatchString(ref) }
-
 // BatchTaskTimeout is the task timeout a Batch job gets when the launch names
 // none: the config's batch.task_timeout, or backend.MaxRunTime when this file
 // sets none (see Batch.TaskTimeout's comment for why the default is the
@@ -2348,10 +2336,7 @@ func validateBatch(bad func(string, ...any), c *Config) {
 	if b == nil {
 		return
 	}
-	switch {
-	case b.Image == "":
-		bad("batch.image: the Cloud Batch backend needs the image a run's job runs; set it to the installation's registry image")
-	case !ValidBatchImage(b.Image):
+	if b.Image != "" && !batchImageRE.MatchString(b.Image) {
 		bad("batch.image %q is not a container image reference (a lowercase registry path with a tag or a digest, such as <region>-docker.pkg.dev/<project>/fugaro/fugaro:1)", b.Image)
 	}
 	if b.MachineType != "" && !vmMachineTypeRE.MatchString(b.MachineType) {

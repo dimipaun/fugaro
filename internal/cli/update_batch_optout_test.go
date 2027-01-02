@@ -24,9 +24,8 @@ import (
 // update_batch_optout_test.go is task BR21 of docs/batch-run-identity's plan:
 // after an operator withdraws the opt-in fact (R16, D3111), `fugaro update`
 // applies the compute root with the Batch grants OFF — the credentials
-// service's two link bindings and the shared project job accounts' Batch role
-// and the launchers' actAs on them go, while the custom role and everything else
-// the provisioning made stay — says in one line what it removes, and removes
+// service's, the launchers' and the batch job account's go, while the custom roles
+// and everything else the provisioning made stay — says in one line what it removes, and removes
 // nothing at all while a Batch run is in flight, queued jobs included. A count
 // that could not be read takes the same path as a run that is there: the removal
 // is IAM and cannot be undone, so an unreadable registry leaves the grants for
@@ -41,9 +40,9 @@ import (
 // that called the stage directly would not test it.
 
 // optOutRemoves is the line the step prints for the withdrawal. It is the
-// acceptance's "one line naming what it removes": the two families of grant the
-// root was fed, and the fact that the role stays.
-const optOutRemoves = "opted out: the Batch grants come off (the credentials service's bindings, the shared job accounts' roles and actAs); the custom role stays"
+// acceptance's "one line naming what it removes": the three holders
+// of a Batch grant, and the fact that the roles stay.
+const optOutRemoves = "opted out: the Batch grants come off (the credentials service's, the launchers' and the batch job account's); the custom roles stay"
 
 // optOutInFlightLine is the line the step prints when a Batch run is in flight:
 // the count, and that this update removes none of the grants. The next update
@@ -80,7 +79,8 @@ func optedOutRig(t *testing.T) *initRig {
 // config and nowhere else.
 func TestUpdateRemovesTheGrantsAfterAnOptOut(t *testing.T) {
 	r := optedOutRig(t)
-	computePlans(t, r, launcherGrantChange(updateBatchOperator))
+	// A launcher is a person: the withdrawal takes their grant off all the same.
+	computePlans(t, r, grantDelete(launcherGrantChange(updateBatchOperator)))
 	fakeTerminal(t)
 
 	out, _, err := executeStdin(t, "", "update")
@@ -93,16 +93,6 @@ func TestUpdateRemovesTheGrantsAfterAnOptOut(t *testing.T) {
 	vars := computeVarsNow(t)
 	if vars["skip_batch_grants"] != true {
 		t.Errorf("the compute root was fed skip_batch_grants = %v: the withdrawal applies it with the grants off, and a root planned without it puts back what the opt-out took away", vars["skip_batch_grants"])
-	}
-	// What the root is fed beside the switch is unchanged: the module subtracts
-	// the shared project job accounts from the run accounts it was given (its
-	// `local.batch_grant_accounts`), so both lists still have to travel — a root
-	// fed neither would plan the grants off by provisioning nothing at all.
-	if accounts, ok := vars["run_accounts"].([]any); !ok || len(accounts) == 0 {
-		t.Errorf("the withdrawal fed the compute root run_accounts = %v: the module subtracts the shared accounts from them, and every per-repository account keeps its grants (R16)", vars["run_accounts"])
-	}
-	if _, ok := vars["project_job_accounts"].([]any); !ok {
-		t.Errorf("the withdrawal stopped feeding the compute root the shared project job accounts (%v): they are the list the switch takes Batch back from, and the module refuses a list it cannot read", vars["project_job_accounts"])
 	}
 }
 

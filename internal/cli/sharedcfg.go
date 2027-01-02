@@ -686,7 +686,7 @@ func parseSharedDoc(data []byte, a SharedAnchor, project bool) (*localcfg.Config
 	// builds is refused; a shared-VPC installation needs a decision about which
 	// host project its readers may trust before it can publish one.
 	if b := c.Batch; b != nil {
-		if m := batchImageProjectRE.FindStringSubmatch(b.Image); m == nil || m[1] != a.GCPProject {
+		if m := batchImageProjectRE.FindStringSubmatch(b.Image); b.Image != "" && (m == nil || m[1] != a.GCPProject) {
 			return bad("batch.image", "%q is not an image of this project's Artifact Registry, <region>-docker.pkg.dev/%s/<repository>/<image>[:tag][@sha256:<digest>]: a Batch run's job image is this installation's own build, and an image from anywhere else would run as the run's service account", b.Image, a.GCPProject)
 		}
 		// The path, before the repository is read out of it: a reference
@@ -697,7 +697,7 @@ func parseSharedDoc(data []byte, a SharedAnchor, project bool) (*localcfg.Config
 		// localcfg's own grammar for this field is the spelling an operator
 		// writes, and it is looser than this one; the value here is the
 		// writer's, so it is read strictly (this package's batchImageRE, below).
-		if !batchImageRE.MatchString(b.Image) {
+		if b.Image != "" && !batchImageRE.MatchString(b.Image) {
 			return bad("batch.image", "%q is not a path of names in this project's Artifact Registry, <region>-docker.pkg.dev/%s/<repository>/<image>[:tag][@sha256:<digest>]: a path segment is a lowercase name, never empty, %q or %q, so what this names is an image and not a path Docker would resolve to another repository", b.Image, a.GCPProject, ".", "..")
 		}
 		// The project is not the whole of it: the repository the image sits in
