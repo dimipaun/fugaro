@@ -75,7 +75,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | more-fixes-after-0-41-0 | 9/9 | owner Checks 1240 to 1242, after `fugaro update`; D4240–D4243 and D4247 answered 2026-12-15; docs/more-fixes-after-0-41-0 |
 | more-fixes-after-0-45-1 | 20/20 | owner-run Checks 1550, 1551 and 1552; in the 0.46.0 list, not its gate; D4820–D4832 answered; docs/more-fixes-after-0-45-1 |
 | orchestrator-graph-estimates | 39/39 | the owner's confirmation of the decisions amended after review (O4) |
-| orchestrator-reliability | 55/56 | owner-run OW2: Check 1880 before the release; Checks 1621 to 1625 after the release that carries slices 4 to 6 and `fugaro update`; docs/orchestrator-reliability |
+| orchestrator-reliability | 55/56 | owner-run OW2: Check 1880 passed 2027-01-01; Checks 1621 to 1625 after the release that carries slices 4 to 6 and `fugaro update`; docs/orchestrator-reliability |
 | periodic-reviews | 16/17 | owner-run R5 (Checks 136, 341, 342 and 343 passed) |
 | plain-env | 4/4 | owner-run Check 1860, after 0.54.0 and `fugaro update`; docs/superpowers/specs/2026-12-30-plain-env-design.md |
 | pool-management | 12/12 | owner-run Check 1740, after `fugaro update` on 0.50.0; D5120–D5136 answered; docs/pool-management |
