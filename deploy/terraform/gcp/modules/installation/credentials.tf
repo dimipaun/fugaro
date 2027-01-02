@@ -1027,8 +1027,8 @@ resource "google_cloud_run_v2_service" "credentials" {
       # rather than a name the process reads as anything else: an installation
       # that never opted in (or withdrew) keeps the seven names above and this
       # one absent, and the service reads BatchEnabledEnv as off and refuses a
-      # Batch launch. The claim route reads none of it, so a run in
-      # flight is served as before (R16).
+      # Batch launch. Off, no claim from a Batch VM is served, so the
+      # update keeps it on while a Batch run is in flight.
       #
       # The value is a literal and not a credential: it is the installation's
       # own statement about a backend it selected.
