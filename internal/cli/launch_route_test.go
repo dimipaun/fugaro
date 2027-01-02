@@ -280,16 +280,6 @@ func TestLaunchProbeThatIsNotAnAdmissionRefuses(t *testing.T) {
 	}
 }
 
-func TestLaunchBatchIsNotRouted(t *testing.T) {
-	f := newCloudFixture(t)
-	r := serveRoute(t, okStart)
-	env := deployedLaunchEnv(t, f, backend.BatchCodec(), "", "ghcr.io/acme/x:1")
-	got, err := env.launchRouteFor(context.Background(), appSlug, &task.Spec{RunID: routeRun}, &launchProjectJob{ProfileJob: true, Profile: "p", Entry: "e"}, false, time.Now())
-	if got || err != nil || len(r.reqs) != 0 {
-		t.Fatalf("routed = %v, %v, %d requests: Batch keeps its own launch", got, err, len(r.reqs))
-	}
-}
-
 func TestLaunchRefusedResumeLeavesThePauseResumable(t *testing.T) {
 	for _, typ := range []string{identitywire.LaunchNoScope, identitywire.LaunchBadAsk, identitywire.LaunchNotAdmitted, identitywire.LaunchNoTitle} {
 		t.Run(typ, func(t *testing.T) {

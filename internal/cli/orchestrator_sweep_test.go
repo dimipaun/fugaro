@@ -341,16 +341,27 @@ func TestAResumesTaskOutlivesAnotherLaunchsClaim(t *testing.T) {
 	}
 }
 
-// An outage of the platform is Cloud Run's, so its breaker counts it.
+// An outage of Cloud Run is counted by its breaker. One of Cloud Batch is not
+// Cloud Run's, and no breaker counts it.
 func TestRunGoingTagsAnOutage(t *testing.T) {
-	d := launchedExecutions{env: &cloudEnv{lc: &localcfg.Config{}, be: downBackend{}}}
-	_, err := d.RunGoing(context.Background(), "20261109-101500-abcd")
-	if got := orchestrator.ErrKind(err); got.Dependency != orchestrator.DepCloudRun || got.Kind != orchestrator.FailureInfrastructure {
-		t.Errorf("a list that answered 503: %+v (%v)", got, err)
+	for _, tc := range []struct {
+		codec backend.Codec
+		want  orchestrator.Dependency
+	}{{backend.CloudRunCodec(), orchestrator.DepCloudRun}, {backend.BatchCodec(), ""}} {
+		d := launchedExecutions{env: &cloudEnv{lc: &localcfg.Config{}, be: downBackend{codec: tc.codec}}}
+		_, err := d.RunGoing(context.Background(), "20261109-101500-abcd")
+		if got := orchestrator.ErrKind(err); err == nil || got.Dependency != tc.want || (tc.want != "" && got.Kind != orchestrator.FailureInfrastructure) {
+			t.Errorf("a list on %s that answered 503: %+v (%v), want it counted by %q", tc.codec.Backend(), got, err, tc.want)
+		}
 	}
 }
 
-type downBackend struct{ backend.Backend }
+type downBackend struct {
+	backend.Backend
+	codec backend.Codec
+}
+
+func (b downBackend) Codec() backend.Codec { return b.codec }
 
 func (downBackend) LongestTaskTimeout(context.Context) (time.Duration, error) { return time.Hour, nil }
 

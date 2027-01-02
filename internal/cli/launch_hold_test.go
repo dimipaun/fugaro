@@ -508,15 +508,15 @@ func TestServiceHoldOnTheSlipGrantStartsNothing(t *testing.T) {
 		}
 	})
 	t.Run("batch", func(t *testing.T) {
-		w := newBatchLaunchWorld(t, batchAnswers(time.Now().Add(time.Hour)))
+		w := newBatchLaunchWorld(t)
 		projectJobCheckoutYAML(t, cascadeLaunchYAML)
 		svc := heldGrant(t)
-		creates, err := w.launch(t)
+		err := w.launch(t)
 		wantHeld(t, err, identitywire.LaunchHeldMessage)
-		if len(creates) != 0 || len(svc.asked()) != 1 {
-			t.Errorf("%d Batch jobs and %d grants asked, want none and one", len(creates), len(svc.asked()))
+		if n := len(w.starts()); n != 0 || len(svc.asked()) != 1 {
+			t.Errorf("%d starts and %d grants asked, want none and one", n, len(svc.asked()))
 		}
-		wantNoClaim(t, w.f.cloudFixture)
+		wantNoClaim(t, w.f)
 	})
 	t.Run("local", func(t *testing.T) {
 		w := newLocalWorld(t)
@@ -568,15 +568,6 @@ func TestServiceHoldIsHeld(t *testing.T) {
 		if len(r.waits) != 0 || len(r.svc.asked()) != 1 {
 			t.Errorf("a held ticket was asked %d times, waits %v: want once", len(r.svc.asked()), r.waits)
 		}
-	})
-	t.Run("ticket of a batch launch", func(t *testing.T) {
-		w := newBatchLaunchWorld(t, batchAnswers(time.Now().Add(time.Hour), identitywire.TicketPath, launchHeldAnswer))
-		creates, err := w.launch(t)
-		wantHeld(t, err, identitywire.LaunchHeldMessage)
-		if len(creates) != 0 {
-			t.Errorf("%d Batch jobs, want none", len(creates))
-		}
-		wantNoClaim(t, w.f.cloudFixture)
 	})
 	t.Run("ticket of a local run", func(t *testing.T) {
 		w := newLocalWorld(t)

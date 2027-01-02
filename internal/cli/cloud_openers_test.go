@@ -81,7 +81,10 @@ func (r *batchRig) openers(runOpts gcp.Options) map[string]backend.Opener {
 // batchBackend is the Batch backend this rig opens.
 func (r *batchRig) batchBackend(t *testing.T) backend.Backend {
 	t.Helper()
-	be, err := backend.Open(context.Background(), backend.CloudBatch, r.openers(gcp.Options{}))
+	// The launch's image comes from the deployed job, which the service reads.
+	o := batchOptions(r.lc)
+	o.Image = r.lc.Batch.Image
+	be, err := batch.New(context.Background(), o)
 	if err != nil {
 		t.Fatalf("opening the Batch backend the rig's config describes: %v", err)
 	}

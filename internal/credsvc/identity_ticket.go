@@ -480,7 +480,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		return
 	case errors.Is(err, identitywire.ErrClaimed):
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
-			requestRefused+TicketClaimed+", and a claimed ticket is never re-issued: a new attempt takes a new run id")
+			requestRefused+"this run's ticket was already claimed, and a claimed ticket is never re-issued: a new attempt takes a new run id")
 		return
 	case errors.Is(err, ErrLaunched):
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
@@ -587,10 +587,6 @@ func (s *Server) refuseTicketResume(ctx context.Context, w http.ResponseWriter, 
 	}
 	s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused, requestRefused+err.Error())
 }
-
-// TicketClaimed is how the refusal of a claimed ticket begins. A resume reads it
-// to tell a run that started from one another caller asked for.
-const TicketClaimed = "this run's ticket was already claimed"
 
 // withdrawTicket takes back the record this ask wrote, and no newer one. Its
 // ticket was given to nobody, so one that stays can be claimed by nobody either.

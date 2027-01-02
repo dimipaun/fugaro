@@ -1023,7 +1023,7 @@ func TestDoctorNamesTheUpdateWhereTheLinkGrantIsMissing(t *testing.T) {
 	if c.Severity != "" {
 		t.Errorf("batch-link-grant has severity %q, want doctor's own hard failure for an installation that selects the backend", c.Severity)
 	}
-	for _, want := range []string{batchCredsAccount, "batch.jobs.get", "docs/batch-run-identity/implementation-plan.md"} {
+	for _, want := range []string{batchCredsAccount, "batch.jobs.create", "batch.jobs.get"} {
 		if !strings.Contains(c.Problem, want) {
 			t.Errorf("the finding does not name %q: %s", want, c.Problem)
 		}

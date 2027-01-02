@@ -68,7 +68,6 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
-	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/googlecred"
@@ -277,46 +276,13 @@ func (u *ticketUnanswered) Unwrap() error { return u.err }
 // service's — asks the same question of the same route with the parts it has.
 // account is the account the execution will run as (runAccount), derived by the
 // caller because the launch's own slip names the same string and the two must
-// not be able to disagree; job is the job the execution will really run on, and
-// variant is the workflow it is created with — run.go's repoJobVariant of the
-// spec's workflow, the same string the backend is handed
-// as backend.LaunchSpec.Workflow, derived by the caller for the same reason
-// account is: a Batch job's name must be the one this launch really creates.
-func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.Spec, account, variant string, job *launchProjectJob, reviewJob bool, now time.Time) (*launchTicket, error) {
-	// A Batch launch names its job in the ask, and has to have one to name
-	// (BR1, R1): the name is the launcher's own derivation (batchJobName), over
-	// the variant the create is made with, it is what the service writes on the
-	// run's issuance record with the ticket, and the VM that claims the run is
-	// held to a job spelled that way (BR17, BR2). R18's rule that a Cloud Run
-	// launch names none is the empty value here.
-	var batchJob identitywire.JobName
-	// A local run is on no Batch job, whatever backend the installation names.
-	if launchBackend(e.be) == backend.CloudBatch && placementOf(ctx) == "" {
-		full, err := batchJobName(e.lc, slug, variant, spec)
-		if err != nil {
-			return nil, err
-		}
-		batchJob = full
-	}
-	// LM18 removed the bridge: there is nothing this launcher can sign a run's
-	// identity with any more, so each of R7's three answers is now a refusal of
-	// the launch, in the words the two backends word it (Batch cannot carry any
-	// identity but a ticket; a Cloud Run launch can carry none this run could
-	// claim). reason is the service's own answer where there was one — C1's
-	// code, never its free text — because a person sent to the service's log by
-	// nothing is a person who cannot tell an installation to update from one to
-	// opt in (O15).
-	refused := func(bridge, reason string) error {
-		if launchBackend(e.be) == backend.CloudBatch {
-			return batchTicketRefusal(bridge, reason, spec)
-		}
-		return noTicketRefusal(bridge, reason, spec)
-	}
+// not be able to disagree; job is the job the execution will really run on.
+func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.Spec, account string, job *launchProjectJob, reviewJob bool, now time.Time) (*launchTicket, error) {
 	service := e.ticketServiceURL()
 	if service == "" {
 		// R7's first answer. Nothing here is judged beyond it: an installation
 		// with no service has no ticket route to be a release behind.
-		return nil, refused(bridgeNoService, "")
+		return nil, noTicketRefusal(bridgeNoService, "", spec)
 	}
 	served, err := e.executionServesTheService(ctx, slug, spec, job, reviewJob)
 	if err != nil {
@@ -329,7 +295,7 @@ func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.
 		// is off, a `vertex` repository), so the job kept every mount it had and
 		// a ticket would be an identity the run cannot claim (it reads the
 		// address to claim at). The switch is the fix, not a local mint.
-		return nil, refused(bridgeNoService, "")
+		return nil, noTicketRefusal(bridgeNoService, "", spec)
 	}
 	if err := checkSlipServiceURL(service); err != nil {
 		// The rule is asked again because what is presented to this URL is a
@@ -337,7 +303,7 @@ func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.
 		// cleartext.
 		return nil, err
 	}
-	req, err := e.launchTicketRequest(ctx, slug, spec, account, job, batchJob)
+	req, err := e.launchTicketRequest(ctx, slug, spec, account, job)
 	if err != nil {
 		return nil, err
 	}
@@ -345,11 +311,9 @@ func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.
 	ans, err := launchAskTicket(ctx, i, req)
 	switch {
 	case errors.Is(err, errLaunchTicketNotServed):
-		return nil, refused(bridgeNotServed, identitywire.RefusalNotServed)
+		return nil, noTicketRefusal(bridgeNotServed, identitywire.RefusalNotServed, spec)
 	case errors.Is(err, errLaunchTicketReleaseBehind):
-		return nil, refused(bridgeReleaseBehind, bridgeReleaseBehind)
-	case spec.Resumes != "" && errors.As(err, new(*ticketTaken)):
-		return nil, resumeTicketTaken(err, spec)
+		return nil, noTicketRefusal(bridgeReleaseBehind, bridgeReleaseBehind, spec)
 	case err != nil:
 		return nil, err
 	}
@@ -365,30 +329,7 @@ func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.
 	return &launchTicket{value: ans.Ticket, expiresAt: ans.ExpiresAt}, nil
 }
 
-// ticketTaken is a record_taken refusal, with the service's own reason.
-type ticketTaken struct {
-	err    error
-	reason string
-}
-
-func (t *ticketTaken) Error() string { return t.err.Error() }
-func (t *ticketTaken) Unwrap() error { return t.err }
-
-// resumeTicketTaken says why a resume cannot have its run's ticket. A resumed
-// run's ID is the pause's own, so "launch a new run" is no way out, and one
-// taken by the daemon stays closed to the person and the other way round.
-func resumeTicketTaken(err error, spec *task.Spec) error {
-	var taken *ticketTaken
-	errors.As(err, &taken)
-	if taken.reason == credsvc.TicketClaimed {
-		return redactedError{err, fmt.Sprintf("%s was already resumed as %s; `fugaro cancel %s` ends that run",
-			task.ShortRun(oneLine(spec.Resumes)), task.ShortRun(oneLine(spec.RunID)), safetext.Field(spec.RunID))}
-	}
-	return redactedError{err, fmt.Sprintf("%s was not resumed: %s; `fugaro cancel %s` ends its pause",
-		task.ShortRun(oneLine(spec.Resumes)), taken.reason, safetext.Field(spec.Resumes))}
-}
-
-// noTicketRefusal is a Cloud Run launch that holds no ticket: R7's three
+// noTicketRefusal is a launch that holds no ticket: R7's three
 // answers, each with the fix that clears it.
 //
 // It is the refusal the removal of the bridge leaves (LM18): the launcher signs
@@ -523,7 +464,7 @@ func (e *cloudEnv) presentedIdentity() func(ctx context.Context, serviceURL stri
 // same derivations the sealed token's claims were built from (budgetBranch,
 // budgetPRs, launchIdentityWindow), so the ticket a run holds and the claims it
 // would have held name one branch, one set of pull requests and one runtime.
-func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *task.Spec, account string, job *launchProjectJob, jobName identitywire.JobName) (identitywire.TicketRequest, error) {
+func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *task.Spec, account string, job *launchProjectJob) (identitywire.TicketRequest, error) {
 	me, err := e.lc.Me(ctx)
 	if err != nil {
 		return identitywire.TicketRequest{}, userErr("%v", err)
@@ -583,11 +524,6 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 	if !e.personResume || len(spec.ContextRepos) > 0 {
 		req.Resumes = spec.Resumes
 	}
-	// Job is the full resource name of the Cloud Batch job this launch is about
-	// to create, and the empty value for a Cloud Run launch — every launch of
-	// that backend names none (R18): the service writes it on the run's record,
-	// and the VM that claims the run is held to it (BR1, BR17).
-	req.Job = jobName
 	req.Placement = placementOf(ctx)
 	if req.Placement == identitywire.PlacementLocal {
 		// A local run is on no account, and the service refuses an ask naming one.
@@ -603,7 +539,8 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 // claim (slipIsThisRuns, D1937).
 //
 // Every launch runs on a profile job (J5d-a), whose runs all claim the one
-// shared account (identitywire's ProfileJobAccount, spec item 5, J2a). A named
+// shared account (identitywire's ProfileJobAccount, spec item 5, J2a), or on
+// Cloud Batch its own (identitywire's BatchJobAccount). A named
 // account is never a job axis, so no per-account account is derived for it, and
 // a review is a run on the ordinary profile job rather than a job of its own
 // (spec item 7) — which is why reviewJob decides the class a run may act as and
@@ -615,7 +552,10 @@ func (e *cloudEnv) runAccount(ctx context.Context, slug string, spec *task.Spec,
 		// anything: the one account a run can claim is a profile job's.
 		return "", userErr("%s has no job-shape job to claim an account on: run `fugaro update` in its checkout, then launch again", spec.Repo)
 	}
-	return identitywire.ProfileJobAccountID + "@" + e.lc.GCPProject + ".iam.gserviceaccount.com", nil
+	if e.onBatch() {
+		return identitywire.BatchJobAccount(e.lc.GCPProject), nil
+	}
+	return identitywire.ProfileJobAccount(e.lc.GCPProject), nil
 }
 
 // askRetry makes the ask, and makes it again while nothing answered it (R1).
@@ -743,12 +683,8 @@ func (i *launchIssuer) unanswered(err error) error { return &ticketUnanswered{er
 // is one of R7's three bridge answers and is answered as absence; every other
 // code is a refusal with the fix, and none of them may be read as a bridge.
 //
-// It is handed the whole ask and not its two names, because identity_refused is
-// ONE code for causes a person acts on differently and one of them is the
-// installation's own state: an ask that names a job met the service's Batch
-// opt-in (BR22, R17), and a launch that named none never did. That is the one
-// thing this CLI knows about the refusal that the code does not carry, and the
-// sentence for it is the only place the opt-in cause can reach a person.
+// It is handed the whole ask and not its two names, because a resume's refusals
+// name another way out.
 func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte) error {
 	slug, run := req.Slug, req.Run
 	e, err := credsvc.ReadWireError(status, body)
@@ -782,17 +718,7 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		// whose repository this machine could not name.
 		return fmt.Errorf("%w: %s — the service resolves no repository from a slug and this ask names none: run '%s update' to converge them", errLaunchTicketRefused, code, selfCommand())
 	case identitywire.RefusalRecordTaken:
-		// The reason alone: what follows it tells the caller to take a new run
-		// ID, which a resume cannot.
-		reason := strings.TrimPrefix(e.Message, credsvc.RequestRefusedPrefix)
-		if i := strings.IndexAny(reason, ",;"); i >= 0 {
-			reason = reason[:i]
-		}
-		if reason = safetext.Field(reason); reason == "" {
-			reason = "its ticket is taken"
-		}
-		return &ticketTaken{reason: reason,
-			err: fmt.Errorf("%w: %s — run %s is taken (another caller's, claimed or registered). Launch a new run", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)))}
+		return fmt.Errorf("%w: %s — run %s is taken (another caller's, claimed or registered). Launch a new run", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)))
 	case identitywire.RefusalIdentityRefused:
 		// A service of the release behind refuses this ask for what the ASK
 		// carries and not for anything about the run: its route decodes the
@@ -807,19 +733,6 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 				return fmt.Errorf("%w: %w: run '%s update'", errLaunchTicketRefused, errLocalTicketUnsupported, selfCommand())
 			}
 			return fmt.Errorf("%w: %s — the service knows no %s field of this ask, so this CLI is newer than the service its installation runs: '%s update' converges them", errLaunchTicketRefused, code, field, selfCommand())
-		}
-		// An ask that NAMES a job has one cause more, and it is the
-		// installation's own rather than the run's (BR22, R17, D3112): the
-		// service refuses an ask that names a job where its deploy input says
-		// the installation has not opted in to Batch, and the fix for that is
-		// the operator's — the fact, and the update that renders it into the
-		// service — so it is named FIRST, because a person sent to launch
-		// another run id by an installation that has not opted in would launch
-		// again and be refused again. A resume has causes of its own, and a
-		// refusal by the run's intent states its reason's word, so each prints
-		// the service's reason.
-		if req.Job != "" && req.Resumes == "" && e.Reason == "" {
-			return fmt.Errorf("%w: %s — %s's ticket was refused: no Batch opt-in (an operator runs '%s backends use cloud-batch' then '%s update'), or the record is taken", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), selfCommand(), selfCommand())
 		}
 		// The service's own reason is what a person acts on: a fixed list of
 		// guesses sends them to launch new run ids when the cause is the
