@@ -539,9 +539,9 @@ level below BR1 rather than writing them beside it.
 - Depends on: C1; BR0 (kept: two files, the checklist and the scripts' list).
 - Commit: `checks: Check 831, a Batch run's identity end to end (BR13, R11)`.
 - Reviewer tier: opus, mandatory independent review.
-- Owner-run, after the release and `fugaro update` on `fugaro-dev`:
-  `CHK831_OWNER_RUN=yes bash scripts/live-checks/check-831.sh --second-launcher <account>`. No
-  agent performs any step of it.
+- **Rewritten on 2027-01-01** for launches the credentials service makes
+  ([design](../design/cloud-batch-launch.md)): a launcher creates no job, so the attacks that needed one are gone.
+  The command and the rows are in the checklist's Check 831. No agent performs any step of it.
 
 ### BR14: the reaper ends a Batch run at its ticket's life (`job-environment`)
 **Rewritten by LM19** in its object, kept in its rule: the run no longer holds a token before it
