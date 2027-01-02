@@ -367,7 +367,7 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 				now = budgetNow().UTC()
 			}
 			if snap, err := watch.ReadOrchestrator(ctx, db, id, now); err == nil {
-				snap.ApproveCommand = o.cloud.approveCommand("", "", "")
+				snap.ApproveCommand = o.cloud.approveCommand("", "")
 				d.Orchestrator = func() *watch.OrchestratorSnapshot { return &snap }
 			}
 		}
@@ -393,7 +393,7 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 	defer psrc.Wait()
 	d.Paused = psrc.Get
 	if id, err := orchestratorID(ctx, lc); err == nil {
-		osrc := watch.StartOrchestrator(ctx, db, id, o.cloud.approveCommand("", "", ""))
+		osrc := watch.StartOrchestrator(ctx, db, id, o.cloud.approveCommand("", ""))
 		// Cancel here too: this defer runs before the cancel above.
 		defer func() { cancel(); osrc.Wait() }()
 		d.Orchestrator = osrc.Get

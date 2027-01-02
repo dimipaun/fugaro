@@ -12,8 +12,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/tier"
@@ -113,7 +115,7 @@ func DecodeState(raw []byte) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	s, _ = Migrate(s)
+	s, _ = migrateTo(s, HeldSchemaVersion)
 	if err := ValidateState(s); err != nil {
 		return State{}, err
 	}
@@ -151,7 +153,7 @@ func decodeStateForStore(raw []byte) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	s, _ = Migrate(s)
+	s, _ = migrateTo(s, HeldSchemaVersion)
 	if err := validateState(s, false); err != nil {
 		return State{}, err
 	}
@@ -237,8 +239,13 @@ func ValidateState(s State) error { return validateState(s, true) }
 // the patch compacted the node strictly smaller or wrote nothing but what a
 // fold writes (foldWrite).
 func validateState(s State, sizeCheck bool) error {
-	if s.SchemaVersion != SchemaVersion {
+	if s.SchemaVersion != SchemaVersion && s.SchemaVersion != HeldSchemaVersion {
 		return fmt.Errorf("%w: the document says %d, this release writes %d", ErrSchemaVersion, s.SchemaVersion, SchemaVersion)
+	}
+	if s.SchemaVersion < 10 {
+		if name := firstV10Field(s); name != "" {
+			return fmt.Errorf("%w: %s needs schema version 10 and the document says %d: run fugaro update", ErrInvalid, name, s.SchemaVersion)
+		}
 	}
 	if s.Rev < 0 {
 		return fmt.Errorf("%w: the revision is %d", ErrInvalid, s.Rev)
@@ -322,6 +329,12 @@ func validateState(s State, sizeCheck bool) error {
 		if !idRE.MatchString(a.ID) {
 			return fmt.Errorf("%w: the archived id %q is not a name", ErrInvalid, safetext.OneLine(a.ID))
 		}
+		if a.RunsKept != nil && *a.RunsKept < 0 {
+			return fmt.Errorf("%w: the archived item %q has fewer than no runs left", ErrInvalid, safetext.OneLine(a.ID))
+		}
+		if p := task.PlanTaskProblem(a.PlanTask); a.PlanTask != "" && p != "" {
+			return fmt.Errorf("%w: the plan task of the archived item %q %s", ErrInvalid, safetext.OneLine(a.ID), p)
+		}
 		if a.Outcome == "" {
 			return fmt.Errorf("%w: the archived item %q carries no outcome", ErrInvalid, safetext.OneLine(a.ID))
 		}
@@ -356,7 +369,66 @@ func validateState(s State, sizeCheck bool) error {
 	return nil
 }
 
+// firstV10Field names a field the reader of schema 9 would refuse the whole
+// node for, or "".
+func firstV10Field(s State) string {
+	for _, w := range s.WorkItems {
+		if w.Landing != nil || w.LastMove != nil || w.RunsLeft != nil || w.RunsKept != nil || w.SplitFrom != "" || w.Land != nil || len(w.Footprint) > 0 {
+			return fmt.Sprintf("a landing or move field of %q", safetext.OneLine(w.ID))
+		}
+	}
+	for _, a := range s.Archived {
+		if a.RunsKept != nil || a.PlanTask != "" {
+			return fmt.Sprintf("the runs kept for %q", safetext.OneLine(a.ID))
+		}
+	}
+	for _, it := range s.Intents {
+		if it.Kind != "" || it.Engine != "" || it.Base != "" || it.TaskDigest != "" {
+			return fmt.Sprintf("the kind, engine, base or task digest of %q", safetext.OneLine(it.ID))
+		}
+	}
+	return ""
+}
+
+// validateV10 is the shape of the fields schema 10 added to an item.
+func validateV10(w WorkItem) error {
+	bad := func(what string) error {
+		return fmt.Errorf("%w: the %s of %q is not one this release reads", ErrInvalid, what, safetext.OneLine(w.ID))
+	}
+	if l := w.Landing; l != nil && (!idRE.MatchString(l.Step) || l.At.IsZero()) {
+		return bad("landing step")
+	}
+	if m := w.LastMove; m != nil && (!runstore.MoveName(m.Move).Valid() || m.At.IsZero() || m.HeadSHA != "" && !headRE.MatchString(m.HeadSHA)) {
+		return bad("last move")
+	}
+	if w.RunsLeft != nil && *w.RunsLeft < 0 || w.RunsKept != nil && *w.RunsKept < 0 {
+		return bad("number of runs left")
+	}
+	if w.SplitFrom != "" && (!idRE.MatchString(w.SplitFrom) || w.SplitFrom == w.ID) {
+		return bad("split_from")
+	}
+	if l := w.Land; l != nil && (l.By == "" || l.At.IsZero() || !headRE.MatchString(l.HeadSHA)) {
+		return bad("land word")
+	}
+	if !validFootprint(w.Footprint) {
+		return bad("footprint")
+	}
+	return nil
+}
+
+func validFootprint(paths []string) bool {
+	return len(paths) <= MaxFootprint && !slices.ContainsFunc(paths, func(p string) bool {
+		return p == "" || over(p, MaxFootprintRunes) || safetext.OneLine(p) != p
+	})
+}
+
+// FootprintFits reports whether an item can hold paths at all.
+func FootprintFits(paths []string) bool { return validFootprint(paths) }
+
 func validateItem(s State, w WorkItem) error {
+	if err := validateV10(w); err != nil {
+		return err
+	}
 	if b := w.Bump; b != nil && (b.Tries < 0 || b.NextAt < 0) {
 		return fmt.Errorf("%w: the bump of %q counts below zero", ErrInvalid, safetext.OneLine(w.ID))
 	}
@@ -537,9 +609,7 @@ func namesItself(name string, w WorkItem) bool {
 // G8's "every string is a name of a known shape" true of this block too.
 //
 // The bounds are the ledger's own (MaxEscalationTransitions, MaxOuterAttempts)
-// on top of the node's size target: the transitions are append-only, so
-// nothing else stops an item the ladder keeps acting on from growing a node
-// past the target every tick.
+// on top of the node's size target.
 func validateEscalation(itemID string, e Escalation) error {
 	if !escalation.KnownRung(e.Rung) {
 		return fmt.Errorf("%w: the escalation of %q is at rung %q, which is not a rung", ErrInvalid, safetext.OneLine(itemID), safetext.OneLine(string(e.Rung)))
@@ -656,6 +726,18 @@ func validateIntent(it Intent) error {
 	if it.PR < 0 {
 		return fmt.Errorf("%w: the intent %q names pull request %d", ErrInvalid, safetext.OneLine(it.ID), it.PR)
 	}
+	if it.Kind != "" && !slices.Contains(IntentKinds, it.Kind) {
+		return fmt.Errorf("%w: the intent %q is of kind %q", ErrInvalid, safetext.OneLine(it.ID), safetext.OneLine(string(it.Kind)))
+	}
+	if it.Engine != "" && !task.EngineNameRE.MatchString(it.Engine) {
+		return fmt.Errorf("%w: the engine of the intent %q is not an engine's name", ErrInvalid, safetext.OneLine(it.ID))
+	}
+	if it.Base != "" && !config.ValidBranchName(it.Base) {
+		return fmt.Errorf("%w: the base of the intent %q is not a branch name", ErrInvalid, safetext.OneLine(it.ID))
+	}
+	if it.TaskDigest != "" && !DigestKnown(it.TaskDigest) {
+		return fmt.Errorf("%w: the task digest of the intent %q is not a digest", ErrInvalid, safetext.OneLine(it.ID))
+	}
 	for _, in := range it.PublicationInputs {
 		if in.PR < 0 || in.Repo != "" && (strings.Contains(in.Repo, "@") || task.ContextEntryProblem(in.Repo) != "") {
 			return fmt.Errorf("%w: the intent %q: the publication input %q names no repository and pull request", ErrInvalid, safetext.OneLine(it.ID), safetext.OneLine(in.Name))
@@ -702,8 +784,10 @@ var opPayloads = map[OpKind]string{
 	OpWorkItemUpsert:  "work_item",
 	OpWorkItemApprove: "approve",
 	OpPlanApprove:     "plan_approve",
+	OpWorkItemInherit: "inherit",
 	OpWorkItemCancel:  "cancel",
 	OpWorkItemArchive: "archive",
+	OpWorkItemLand:    "land",
 	OpDecisionAdd:     "decision",
 	OpDecisionResolve: "resolve",
 	OpFactSet:         "fact",
@@ -723,8 +807,10 @@ func validateOp(op Op) error {
 		{"work_item", op.WorkItem != nil},
 		{"approve", op.Approve != nil},
 		{"plan_approve", op.PlanApprove != nil},
+		{"inherit", op.Inherit != nil},
 		{"cancel", op.Cancel != nil},
 		{"archive", op.Archive != nil},
+		{"land", op.Land != nil},
 		{"decision", op.Decision != nil},
 		{"resolve", op.Resolve != nil},
 		{"fact", op.Fact != nil},
@@ -782,6 +868,10 @@ func validateOp(op Op) error {
 				return fmt.Errorf("%w: an approval carries the digest of the spec the person read, and %q carries none", ErrInvalid, safetext.OneLine(it.ID))
 			}
 		}
+	case OpWorkItemInherit:
+		if !idRE.MatchString(op.Inherit.ID) || !idRE.MatchString(op.Inherit.From) || op.Inherit.ID == op.Inherit.From {
+			return fmt.Errorf("%w: %q cannot take the approval of %q", ErrInvalid, safetext.OneLine(op.Inherit.ID), safetext.OneLine(op.Inherit.From))
+		}
 	case OpWorkItemCancel:
 		if !idRE.MatchString(op.Cancel.ID) {
 			return fmt.Errorf("%w: the cancelled item id %q is not a name", ErrInvalid, safetext.OneLine(op.Cancel.ID))
@@ -795,6 +885,13 @@ func validateOp(op Op) error {
 	case OpWorkItemArchive:
 		if !idRE.MatchString(op.Archive.ID) {
 			return fmt.Errorf("%w: the archived item id %q is not a name", ErrInvalid, safetext.OneLine(op.Archive.ID))
+		}
+	case OpWorkItemLand:
+		if !idRE.MatchString(op.Land.ID) {
+			return fmt.Errorf("%w: the item id %q is not a name", ErrInvalid, safetext.OneLine(op.Land.ID))
+		}
+		if !headRE.MatchString(op.Land.HeadSHA) {
+			return fmt.Errorf("%w: a word to land carries the commit it is for", ErrInvalid)
 		}
 	case OpDecisionAdd:
 		if !idRE.MatchString(op.Decision.ID) {
@@ -863,6 +960,9 @@ func validateUpsert(op WorkItemOp) error {
 			return fmt.Errorf("%w: the plan task %s", ErrInvalid, p)
 		}
 	}
+	if op.Footprint != nil && !validFootprint(*op.Footprint) {
+		return fmt.Errorf("%w: a footprint is at most %d paths of %d characters", ErrInvalid, MaxFootprint, MaxFootprintRunes)
+	}
 	if op.Phase != nil && !op.Phase.Known() {
 		return fmt.Errorf("%w: %q is not a phase", ErrInvalid, safetext.OneLine(string(*op.Phase)))
 	}
@@ -914,15 +1014,6 @@ func validateUpsert(op WorkItemOp) error {
 	}
 	if op.SpentApprovalAt != nil && op.SpentApprovalAt.IsZero() {
 		return fmt.Errorf("%w: the spent approval time is empty", ErrInvalid)
-	}
-	if op.Escalation != nil {
-		// The same check the state gets, asked of the patch: a ledger the
-		// validator would refuse is refused at the decode, before a daemon has
-		// read a node it would land on. Which class may send it, and whether it
-		// is an append to the item's own ledger, are Apply's and not a shape.
-		if err := validateEscalation(op.ID, *op.Escalation); err != nil {
-			return err
-		}
 	}
 	return nil
 }
@@ -1024,4 +1115,22 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// Fenced is a value out of a record as a block of a sentence this program
+// writes. safetext drops the controls, escape sequences, bidi and zero-width
+// characters — and never a backtick: a value that carried the fence's own three
+// would end the block and write the words after it as this program's, so the
+// fence is opened one backtick longer than any run of them inside.
+//
+// It is exported because more than one program writes such a block and the rule
+// is the same one: an item's brief as a person reads it, and the ticket an issue item
+// came from in the brief of the run a launcher starts (internal/cli, B9).
+func Fenced(text string, room int) string {
+	body := safetext.Clip(safetext.MultiLine(text), room)
+	fence := "```"
+	for strings.Contains(body, fence) {
+		fence += "`"
+	}
+	return fence + "\n" + body + "\n" + fence
 }

@@ -529,6 +529,10 @@ type initRun struct {
 	// reachedApply is whether any root of this run reached an apply, one that
 	// failed too: what nothingApplied may still say.
 	reachedApply bool
+	// servicesApplied is whether a call of this run left the installation
+	// matching the service images its tfvars name. The stage that moves an image
+	// clears it, and a later call that applies nothing does not.
+	servicesApplied bool
 	// beforeFirstApply runs once, after the confirmation and before the
 	// installation root's first apply: a creating first run records its
 	// members there, so a failed apply resumes (writeFirstApplyPending).

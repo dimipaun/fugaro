@@ -339,6 +339,8 @@ type orchestratorDaemon struct {
 	briefsSwept time.Time
 	// desktop notifies a Mac's user of what needs them.
 	desktop *orchestrator.DesktopSink
+	// landing is the published landing policy, as the last policy read left it.
+	landing projectpolicy.LandingPolicy
 	// deadlines are the project's, as the last policy read left them.
 	deadlines *projectpolicy.OrchestratorDeadlines
 	// holds is this cycle's read of them, for the clocks alone: a launch reads its
@@ -805,6 +807,10 @@ func (d *orchestratorDaemon) migrate(ctx context.Context) error {
 	if err != nil {
 		return dbErr(d.lc, err, false)
 	}
+	if s.SchemaVersion == v {
+		// `fugaro update` has not allowed the newest version yet.
+		return nil
+	}
 	if err := d.node.Save(ctx, s, etag); err != nil {
 		return dbErr(d.lc, err, false)
 	}
@@ -950,22 +956,21 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	if tok := orchestratorIdentityToken(orchestratorIdentityOf(d.lc)); tok != nil {
 		d.env.ciIdentity = func(ctx context.Context, _ string) (string, error) { return tok(ctx) }
 	}
-	triage := orchestratorTriageSeams(d)
+	triage := newOrchestratorTriage(d)
 	d.launcher = &orchestratorLauncher{
 		env: d.env, stderr: d.warn, started: d.launched,
 		pullRequest: func(ctx context.Context, repo string, pr int) (gitprov.PRInfo, error) {
-			prov, err := triage.Read.(*orchestratorTriage).provider(ctx, repo)
+			prov, err := triage.provider(ctx, repo)
 			if err != nil {
 				return gitprov.PRInfo{}, err
 			}
 			return prov.PullRequest(ctx, pr)
 		},
 		ladderRuns: func(ctx context.Context, item string) ([]string, error) {
-			log := orchestratorLadderReader{triage.Read.(*orchestratorTriage)}
 			var runs []string
 			// Line by line: the whole log has no bound.
 			for _, line := range orchestrator.LadderRunLines(item) {
-				run, err := log.LoggedRun(ctx, line)
+				run, err := triage.loggedRun(ctx, line)
 				if err != nil {
 					return nil, err
 				}
@@ -1007,7 +1012,6 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	labels.Labelers = d.breakers.Labelers(labels.Labelers)
 	pauses, resume := orchestratorPauseSeams(d, merge)
 	d.desktop = &orchestrator.DesktopSink{Next: orchestrator.LogSink{W: d.out}, GOOS: desktopGOOS, Title: "Fugaro " + d.id}
-	ladder := orchestratorLadderSeams(d)
 	upstream := &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: d.warn}
 	return &orchestrator.Tick{
 		Store: d.node,
@@ -1040,27 +1044,10 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		Deadlines:  d.deadlines,
 		ClearSince: d.clearSince,
 		Executions: launchedExecutions{env: d.env},
-		Fence: func(ctx context.Context, repo, runID string) (bool, error) {
-			slug, err := d.repoSlug(ctx, repo)
-			if err != nil {
-				// A repository no config lists any more: the run is where its task
-				// was stored, and one with no task cannot start.
-				if slug, _, err = runstore.Locate(ctx, d.env.bucket.Bucket, runID); errors.Is(err, runstore.ErrNotFound) {
-					return false, nil
-				} else if err != nil {
-					return false, remote(err)
-				}
-			}
-			run := runstore.Open(d.env.bucket.Bucket, slug, runID)
-			if _, err = fenceUnstarted(ctx, run, runID); err == nil {
-				return true, nil
-			}
-			told, readErr := run.CancelRequested(ctx)
-			return told || readErr != nil, err
-		},
-		// A tick has six things to say — a run it folded ended, it committed
-		// a question (O7), it merged under a ceiling that tells somebody
-		// (D2030), it blocked an item on a cycle across orchestrators (D3220),
+		Fence:      d.fence((*runstore.Store).RequestCancel),
+		Replace:    d.fence((*runstore.Store).MarkReplaced),
+		// A tick has five things to say — a run it folded ended, it committed
+		// a question (O7), it blocked an item on a cycle across orchestrators (D3220),
 		// and the two readings of a chain that ran out of models, a run that
 		// suspended itself until a time and one that halted for want of one
 		// (C3) — and the log sink is the channel slice 1 ships, one cleaned
@@ -1068,14 +1055,15 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// in the foreground reads what it did (and where the login unit collects
 		// it). Left unset, every say() in a cycle returns at its nil check: the
 		// daemon would stop a run nobody hears about, pause on a spend question
-		// nobody sees, land a merge nobody is told to read, block an item on
+		// nobody sees, block an item on
 		// a deadlock nobody can break, and leave a run that stopped on an
 		// exhausted chain with nobody told whether anything resumes it.
 		// On a Mac, what a person has to act on is a desktop notification too.
 		Notifier: d.desktop,
-		Triage:   triage,
-		// Rungs 0 to 2, and nothing unless escalation.enabled is on.
-		Ladder: ladder,
+		Land:     orchestratorLandSeams(d, triage),
+		// What happens to work that did not land. It acts on every node of
+		// schema 10.
+		Judge: orchestratorJudgeSeams(d, triage),
 		// The labels of the pull requests the runs it launched opened (F25, T7):
 		// read back from the runs bucket by run id and written through the
 		// installation's credentials service, which is the one holder of the App
@@ -1124,9 +1112,9 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		Cross: orchestrator.CrossShards{DB: d.db, Role: orchestrator.RoleOrchestrator},
 		// The audit log the trip writes its refusal line to (O19): the daemon's
 		// own node, under the id the entry derives from the run, which is the
-		// same log the triage and the decision agent append to. It is wired
+		// same log the decision agent appends to. It is wired
 		// here rather than through a feature's seams because the trip is the
-		// breaker's and a daemon triages nothing at all when it has no host.
+		// breaker's.
 		Audit: log,
 		// The decision agent is the one step a daemon makes that a person has
 		// to ask for: the seam is empty unless --decide was given, and a tick
@@ -1177,7 +1165,7 @@ func (d *orchestratorDaemon) decideSeams(ctx context.Context) (orchestrator.Deci
 // orchestratorDecideLog is the fence O13 reads and O12 writes to: O3's audit
 // log, read by the derived id of one case and appended to under the same id.
 //
-// It is the same node the triage appends to, and the same log: what makes a
+// What makes a
 // judgement once-per-attempt is the id its subject and transition derive, so a
 // repeated cycle reads a line rather than making a second call, and a retry of
 // the append writes the same key rather than a second line.
@@ -1387,7 +1375,7 @@ func (d *orchestratorDaemon) caps(ctx context.Context) (orchestrator.Caps, error
 		killOn = found && kg.On
 	}
 	var deadlines *projectpolicy.OrchestratorDeadlines
-	d.issueSyncRead = nil
+	d.issueSyncRead, d.landing = nil, published.Landing()
 	if published != nil {
 		deadlines = published.OrchestratorDeadlines
 		d.issueSyncRead = published.IssueSync
@@ -1466,7 +1454,7 @@ func (d *orchestratorDaemon) refreshCaps(ctx context.Context) {
 		caps = d.tick.Caps
 		caps.KillSwitch = true
 	}
-	d.tick.Caps, d.tick.Deadlines = caps, d.deadlines
+	d.tick.Caps, d.tick.Deadlines, d.tick.Land.Policy = caps, d.deadlines, d.landing
 	d.refreshIssueSeams(ctx)
 }
 
@@ -1827,8 +1815,8 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 	if rep.ResumeErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: a pause could not be resumed: %s\n", safetext.Field(d.id), safetext.OneLine(rep.ResumeErr.Error()))
 	}
-	if rep.LadderErr != nil {
-		fmt.Fprintf(d.warn, "orchestrator %s: the ladder: %s\n", safetext.Field(d.id), safetext.OneLine(rep.LadderErr.Error()))
+	if rep.LandErr != nil {
+		fmt.Fprintf(d.warn, "orchestrator %s: a landing: %s\n", safetext.Field(d.id), safetext.OneLine(rep.LandErr.Error()))
 	}
 	if rep.BusyErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: a follow-up waits: %s\n", safetext.Field(d.id), safetext.OneLine(rep.BusyErr.Error()))
@@ -2564,4 +2552,26 @@ func orchestratorOutcome(rec *runstore.Record) (bool, orchestrator.Outcome) {
 		return true, orchestrator.OutcomeRefused
 	}
 	return true, orchestrator.OutcomeFailed
+}
+
+// fence is fenceUnstarted over the run's own store, with the marker mark writes.
+func (d *orchestratorDaemon) fence(mark func(*runstore.Store, context.Context) error) func(ctx context.Context, repo, runID string) (bool, error) {
+	return func(ctx context.Context, repo, runID string) (bool, error) {
+		slug, err := d.repoSlug(ctx, repo)
+		if err != nil {
+			// A repository no config lists any more: the run is where its task
+			// was stored, and one with no task cannot start.
+			if slug, _, err = runstore.Locate(ctx, d.env.bucket.Bucket, runID); errors.Is(err, runstore.ErrNotFound) {
+				return false, nil
+			} else if err != nil {
+				return false, remote(err)
+			}
+		}
+		run := runstore.Open(d.env.bucket.Bucket, slug, runID)
+		if _, err = fenceWith(ctx, run, runID, func(ctx context.Context) error { return mark(run, ctx) }); err == nil {
+			return true, nil
+		}
+		told, readErr := run.CancelRequested(ctx)
+		return told || readErr != nil, err
+	}
 }

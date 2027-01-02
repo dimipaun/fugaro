@@ -14,6 +14,7 @@ import (
 	batchpkg "github.com/dimipaun/fugaro/internal/backend/batch"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -486,6 +487,14 @@ func TestTheLaunchPrintsTheServicesReasonAndFix(t *testing.T) {
 	}
 	if strings.Contains(cloudRun.Error(), "Batch opt-in") {
 		t.Errorf("a launch that names no job is refused with the opt-in's cause: %v", cloudRun)
+	}
+
+	// A refusal by the run's intent is not the opt-in's, job or no job.
+	want, _ := identitywire.IntentReason(identitywire.IntentTask)
+	byIntent := launchTicketRefusal(identitywire.TicketRequest{Slug: "acme", Run: "20261201-090000-ab12", Job: "a-job"}, http.StatusBadRequest,
+		jsonBody(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: credsvc.RequestRefusedPrefix + want, Reason: identitywire.IntentTask}))
+	if said := byIntent.Error(); !strings.Contains(said, want) || strings.Contains(said, "Batch opt-in") {
+		t.Errorf("an intent's refusal of a Batch launch does not say its cause: %v", byIntent)
 	}
 }
 

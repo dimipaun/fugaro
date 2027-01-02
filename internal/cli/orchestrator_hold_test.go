@@ -13,11 +13,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -37,7 +35,7 @@ func (f *daemonFixture) holdCycle(t *testing.T, d *orchestratorDaemon) string {
 
 func wantOneHoldLine(t *testing.T, said string) {
 	t.Helper()
-	if n := strings.Count(said, "launches wait: "+holdSays); n != 1 || strings.Contains(said, "a follow-up waits") || strings.Contains(said, "the ladder:") {
+	if n := strings.Count(said, "launches wait: "+holdSays); n != 1 || strings.Contains(said, "a follow-up waits") {
 		t.Errorf("the hold was said %d times, want once and nothing else of it:\n%s", n, said)
 	}
 	for line := range strings.Lines(said) {
@@ -158,7 +156,7 @@ func TestDaemonHeldResumeKeepsThePause(t *testing.T) {
 	}
 }
 
-func TestDaemonHeldFollowUpAndLadder(t *testing.T) {
+func TestDaemonHeldFollowUp(t *testing.T) {
 	t.Run("follow-up", func(t *testing.T) {
 		f := newDaemonFixture(t)
 		d, _ := f.running(t, "")
@@ -175,32 +173,6 @@ func TestDaemonHeldFollowUpAndLadder(t *testing.T) {
 		wantNothing(t, f.cloudFixture, before)
 		if it := f.state(t).Intents[0]; it.Outcome != "" {
 			t.Errorf("a follow-up held for three days is %q", it.Outcome)
-		}
-	})
-	t.Run("ladder", func(t *testing.T) {
-		f, _ := ladderWireFixture(t)
-		// Of the repository a launch finds in the config file.
-		items := []orchestrator.WorkItem{f.stalledRun(t, "acme/app", "20261101-090000-cccc"), f.stalledRun(t, "acme/app", "20261101-090000-dddd")}
-		f.stalledRun(t, "acme/app", triageRunID) // the fixture's own has no whole task
-		s := f.state(t)
-		s.WorkItems, s.Intents = items, spent(items)
-		f.putState(t, s)
-		ladderOn(t, f, true)
-		f.rebuild(t)
-		launch := f.d.tick.Ladder.Launch
-		f.stubLadder(t)
-		f.d.tick.Ladder.Launch = launch
-		setHold(f.db, budget.PathHoldGlobal, time.Time{})
-		before := bucketFiles(t, f.cloudFixture)
-		wantOneHoldLine(t, f.holdCycle(t, f.d))
-		wantNothing(t, f.cloudFixture, before)
-		if d := f.state(t).Decisions; len(d) != 0 {
-			t.Errorf("a held ladder asked %+v", d)
-		}
-		for _, w := range items {
-			if got := f.item(t, w.ID); got.Phase != w.Phase {
-				t.Errorf("%s is %s", w.ID, got.Phase)
-			}
 		}
 	})
 }
@@ -237,74 +209,6 @@ func TestDaemonHoldClocks(t *testing.T) {
 	reads.fail = true
 	if held := refresh(); !held("acme/app") || !held("nowhere/known") {
 		t.Error("holds that cannot be read: want every clock to stand")
-	}
-}
-
-func TestLadderFactsLeaveOutTimeOnHold(t *testing.T) {
-	f := newLadderReadFixture(t)
-	for name, tc := range map[string]struct{ clear, want time.Duration }{
-		"on hold": {0, 0}, "ended an hour ago": {time.Hour, time.Hour}, "ended before the run": {5 * time.Hour, 3 * time.Hour},
-	} {
-		var asked string
-		f.triage.clearSince = func(repo string) time.Time { asked = repo; return orchestratorTestNow.Add(-tc.clear) }
-		if got := f.facts(t); got.Elapsed != tc.want || asked != "acme/app" {
-			t.Errorf("%s: elapsed %s of %q, want %s", name, got.Elapsed, asked, tc.want)
-		}
-	}
-	f.triage.clearSince = func(string) time.Time { return time.Time{} }
-	if got := f.facts(t); got.Elapsed != 3*time.Hour {
-		t.Errorf("never on hold: elapsed %s", got.Elapsed)
-	}
-}
-
-// ladderAt moves the ladder's clock, which outlives the lease.
-func ladderAt(t *testing.T, f *triageFixture, at time.Time) {
-	t.Helper()
-	f.db.SetClock(func() time.Time { return at })
-	if _, err := f.d.lease.Acquire(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	f.d.refreshCaps(t.Context())
-}
-
-func TestDaemonLadderClimbsToRungTwoAfterAHold(t *testing.T) {
-	f, items := ladderWireFixture(t)
-	ladderOn(t, f, true)
-	f.rebuild(t)
-	rec := f.stubLadder(t)
-	f.triage.clearSince = orchestratorTriageSeams(f.d).Read.(*orchestratorTriage).clearSince
-	f.step(t)
-	row := f.d.tick.Ladder.Thresholds.Rows[rigor.Pro]
-	later := orchestratorTestNow.Add(time.Duration((row.CeilingHours + 48) * float64(time.Hour)))
-	liftHold(f.cloudFixture, budget.PathHoldGlobal, later.Add(-time.Duration(row.R2Hours*float64(time.Hour))))
-	ladderAt(t, f, later)
-	f.step(t) // the rebases give their slots back
-	f.step(t)
-	n := 0
-	for _, req := range rec.launched {
-		if req.Recipe == orchestrator.RecipeEscalate {
-			n++
-		}
-	}
-	if d := f.state(t).Decisions; n != len(items) || len(d) != 0 {
-		t.Errorf("%d stronger passes for %d items, asked %+v", n, len(items), d)
-	}
-}
-
-func TestDaemonLadderMergeWaitLeavesOutAHold(t *testing.T) {
-	f := newLadderE2E(t)
-	f.prov.State.Checks[triageHeadSHA] = []gitprov.CheckRun{{Status: "pending"}}
-	f.cycles(4)
-	liftHold(f.cloudFixture, budget.PathHoldGlobal, orchestratorTestNow.Add(25*time.Hour))
-	ladderAt(t, f.triageFixture, orchestratorTestNow.Add(26*time.Hour))
-	f.cycles(1)
-	if d := f.state(t).Decisions; len(d) != 0 {
-		t.Fatalf("asked an hour after the hold: %+v", d)
-	}
-	ladderAt(t, f.triageFixture, orchestratorTestNow.Add(32*time.Hour))
-	f.cycles(1)
-	if d := f.state(t).Decisions; len(d) != 1 || !strings.Contains(d[0].Question, "ci_unknown") {
-		t.Errorf("seven hours after the hold: %+v, want the wait asked about", d)
 	}
 }
 

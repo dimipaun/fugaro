@@ -185,6 +185,11 @@ var (
 	// errMergeMintMayBypass is the ErrMergeMintBypassActor GitHub answered
 	// outright, rather than one left unread.
 	errMergeMintMayBypass = fmt.Errorf("%w", ErrMergeMintBypassActor)
+	// errMergeMintBypassUnknown is the one that GitHub answered without saying
+	// whether the App is bound, and errMergeMintRulesForbidden the one that it
+	// would not show. Asking again lifts neither, so a person is told.
+	errMergeMintBypassUnknown  = fmt.Errorf("%w", ErrMergeMintBypassActor)
+	errMergeMintRulesForbidden = fmt.Errorf("%w", ErrMergeMintBypassActor)
 	// ErrMergeMintRateLimited is a repository that has been minted for as many
 	// times as this service mints for one repository in an hour.
 	ErrMergeMintRateLimited = errors.New("credsvc: this repository has been minted for as often as this service allows")
@@ -422,7 +427,7 @@ func (s *Server) mergeMint(ctx context.Context, w http.ResponseWriter, r *http.R
 	}
 	slug, owner, name := br.slug, br.owner, br.name
 	if !s.mergeMints.allow(slug) {
-		s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable,
+		s.refuseMergeMintReason(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable, reasonRateLimited,
 			ErrMergeMintRateLimited.Error()+": this service mints for one repository "+fmt.Sprint(mergeMintPerRepo)+" times an hour, and this repository has been minted for as often as that")
 		return
 	}
@@ -433,12 +438,13 @@ func (s *Server) mergeMint(ctx context.Context, w http.ResponseWriter, r *http.R
 	}
 	key, err := appKey(b)
 	if err != nil {
+		reason := reasonBadAppKey
 		if errors.Is(err, ErrMintNoAppKey) {
-			err = ErrMergeMintNoAppKey
+			err, reason = ErrMergeMintNoAppKey, reasonNoAppKey
 		} else {
 			err = ErrMergeMintBadAppKey
 		}
-		s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable, err.Error())
+		s.refuseMergeMintReason(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, reason, err.Error())
 		return
 	}
 	_, err = s.mergeGate(ctx, mergeGateCall{
@@ -458,9 +464,15 @@ func (s *Server) mergeMint(ctx context.Context, w http.ResponseWriter, r *http.R
 		case errors.Is(err, ErrMergeMintHeadMoved):
 			s.refuseMergeMint(ctx, w, caller, slug, StatusRequestRefused, ErrorRequestRefused, ErrMergeMintHeadMoved.Error())
 		case errors.Is(err, errMergeMintMayBypass):
-			s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, ErrMergeMintBypassActor.Error())
+			s.refuseMergeMintReason(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, creds.MergeReasonMayBypass, ErrMergeMintBypassActor.Error())
+		// A 400 and not a 503: a daemon that does not know these reasons goes by
+		// the status, and a 503 would have it hold every launch as in an outage.
+		case errors.Is(err, errMergeMintBypassUnknown):
+			s.refuseMergeMintReason(ctx, w, caller, slug, StatusRequestRefused, ErrorMergeRefused, creds.MergeReasonBypassUnknown, ErrMergeMintBypassActor.Error())
+		case errors.Is(err, errMergeMintRulesForbidden):
+			s.refuseMergeMintReason(ctx, w, caller, slug, StatusRequestRefused, ErrorMergeRefused, creds.MergeReasonRulesForbidden, ErrMergeMintBypassActor.Error())
 		case errors.Is(err, ErrMergeMintGitHub) && notGranted(err):
-			s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, errMergeMintNotGranted)
+			s.refuseMergeMintReason(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, creds.MergeReasonNotGranted, errMergeMintNotGranted)
 		case errors.Is(err, ErrMergeMintBypassActor):
 			s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable, ErrMergeMintBypassActor.Error())
 		default:
@@ -480,7 +492,7 @@ func (s *Server) mergeMint(ctx context.Context, w http.ResponseWriter, r *http.R
 		}
 		s.log.Warn("credsvc: the merge token could not be minted", attrs...)
 		if notGranted(err) {
-			s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, errMergeMintNotGranted)
+			s.refuseMergeMintReason(ctx, w, caller, slug, StatusUnavailable, ErrorMergeRefused, creds.MergeReasonNotGranted, errMergeMintNotGranted)
 			return
 		}
 		s.refuseMergeMint(ctx, w, caller, slug, StatusUnavailable, ErrorStateUnavailable, ErrMergeMintGitHub.Error())
@@ -522,7 +534,9 @@ type mergeGateCall struct {
 //     listed ruleset is read again by id: GitHub's list answers a SUMMARY of
 //     each ruleset, and the bypass list comes from the per-id answer alone. An
 //     empty list is a repository with no rulesets, which is a merge nothing
-//     bypasses.
+//     bypasses. Where GitHub withholds the bypass list, which it shows only to
+//     who may write the ruleset, its current_user_can_bypass must say "never" to
+//     a token with the merge's own permissions. That token stays here as well.
 //   - the base's classic branch protection may not name the App among its own
 //     bypass actors either, and that read must answer — with the object or with
 //     the 404 that says this branch carries no classic protection, which is the
@@ -561,7 +575,7 @@ func (s *Server) mergeGate(ctx context.Context, call mergeGateCall) (mergeBindin
 	rulesPath := "/repos/" + call.owner + "/" + call.name + "/rulesets?per_page=" + strconv.Itoa(mergeRulesetPage)
 	more, err := s.githubGetPage(ctx, readToken, rulesPath, &rulesets)
 	if err != nil {
-		return mergeBinding{}, fmt.Errorf("%w: the base's rulesets could not be read: %w", ErrMergeMintBypassActor, err)
+		return mergeBinding{}, fmt.Errorf("%w: the base's rulesets could not be read: %w", unreadRules(err), err)
 	}
 	if more || len(rulesets) >= mergeRulesetPage {
 		// The read is one page and the gate needs the whole list, because the
@@ -569,8 +583,9 @@ func (s *Server) mergeGate(ctx context.Context, call mergeGateCall) (mergeBindin
 		// says has a next one is refused, and so is a page that comes back full
 		// whether or not it says so — a server that ignored the page size would
 		// otherwise be read as having answered with everything.
-		return mergeBinding{}, fmt.Errorf("%w: the base's rulesets are more than one page of %d", ErrMergeMintBypassActor, mergeRulesetPage)
+		return mergeBinding{}, fmt.Errorf("%w: the base's rulesets are more than one page of %d", errMergeMintBypassUnknown, mergeRulesetPage)
 	}
+	var mergerToken string
 	for _, listed := range rulesets {
 		var rs githubRuleset
 		path := "/repos/" + call.owner + "/" + call.name + "/rulesets/" + strconv.Itoa(listed.ID)
@@ -579,14 +594,30 @@ func (s *Server) mergeGate(ctx context.Context, call mergeGateCall) (mergeBindin
 			// ruleset that binds nobody: what it says about the App is the thing
 			// being read, and a bypass list this gate did not see is not an
 			// absent one (G14).
-			return mergeBinding{}, fmt.Errorf("%w: a ruleset of %s could not be read: %w", ErrMergeMintBypassActor, pr.Base.Ref, err)
+			return mergeBinding{}, fmt.Errorf("%w: a ruleset of %s could not be read: %w", unreadRules(err), pr.Base.Ref, err)
 		}
-		if rulesetNamesTheApp(rs, pr.Base.Ref, call.appID) {
-			class := ErrMergeMintBypassActor
-			if rulesetSaysTheAppMayBypass(rs, call.appID) {
-				class = errMergeMintMayBypass
+		if !rulesetBinds(rs, pr.Base.Ref) {
+			continue
+		}
+		if rs.BypassActors == nil && !rulesetSaysTheAppMayBypass(rs, call.appID) {
+			if mergerToken == "" {
+				if mergerToken, _, err = github.MintInstallationToken(ctx, github.Options{
+					Owner: call.owner, Repo: call.name, AppID: call.appID, PrivateKey: call.key,
+					HTTP: s.cfg.Client, Now: s.now,
+				}, mergeTokenPermissions()); err != nil {
+					return mergeBinding{}, fmt.Errorf("%w: the token that asks for the merge could not be minted: %w", ErrMergeMintGitHub, err)
+				}
 			}
-			return mergeBinding{}, fmt.Errorf("%w: a ruleset covering %s is one the App may bypass", class, pr.Base.Ref)
+			rs = githubRuleset{}
+			if err := s.githubGet(ctx, mergerToken, path, &rs); err != nil {
+				return mergeBinding{}, fmt.Errorf("%w: a ruleset of %s could not be read: %w", unreadRules(err), pr.Base.Ref, err)
+			}
+		}
+		if rulesetSaysTheAppMayBypass(rs, call.appID) {
+			return mergeBinding{}, fmt.Errorf("%w: a ruleset covering %s is one the App may bypass", errMergeMintMayBypass, pr.Base.Ref)
+		}
+		if rs.CurrentUserCanBypass != "never" {
+			return mergeBinding{}, fmt.Errorf("%w: a ruleset covering %s does not say whether the App may bypass it", errMergeMintBypassUnknown, pr.Base.Ref)
 		}
 	}
 	var protection githubBranchProtection
@@ -598,7 +629,7 @@ func (s *Server) mergeGate(ctx context.Context, call mergeGateCall) (mergeBindin
 		// gate could not read is not one that names nobody.
 		var status *httpjson.StatusError
 		if !errors.As(err, &status) || status.Status != http.StatusNotFound {
-			return mergeBinding{}, fmt.Errorf("%w: the base's branch protection could not be read: %w", ErrMergeMintBypassActor, err)
+			return mergeBinding{}, fmt.Errorf("%w: the base's branch protection could not be read: %w", unreadRules(err), err)
 		}
 	}
 	if protection.namesTheApp(call.appID) {
@@ -641,8 +672,7 @@ type githubRuleset struct {
 	} `json:"conditions"`
 	// BypassActors is a pointer because an answer that carries NO bypass list
 	// has to be told from one that carries an empty one: the first is a ruleset
-	// that hid its list from this token, the second is a ruleset that names
-	// nobody, and only one of them is a merge the App may make.
+	// that hid its list from this token, and the second names nobody.
 	BypassActors *[]githubBypassActor `json:"bypass_actors"`
 	// CurrentUserCanBypass is GitHub's own reading of the actor for the identity
 	// that asked: "never", or one of the modes that let it past.
@@ -657,68 +687,49 @@ type githubBypassActor struct {
 	ActorType string `json:"actor_type"`
 }
 
-// rulesetNamesTheApp reports whether one ruleset, read by id, is one the App may
-// merge past. Everything it answers true on is a refusal, and all of them fail
-// closed:
-//
-//   - the App is on the ruleset's bypass list;
-//   - GitHub says the identity that asked may bypass it at all
-//     (current_user_can_bypass). This is read beside the list rather than
-//     instead of it because it is GitHub's own reading of the actor, and an
-//     actor spelled in a way this code does not know is still one GitHub
-//     counted;
-//   - the answer carries no bypass list at all — a ruleset may hide its actors
-//     from a repository-scoped token, and a hidden list is not an empty one;
-//   - the answer says nothing about whether the App may bypass it, for the same
-//     reason: no answer is not "never".
-//
-// A ruleset that is not in force, does not target branches, or does not cover
-// the base binds no merge of this base and is skipped — but a ruleset whose
-// CONDITIONS are unreadable is not: rulesetCoversRef reads an unreadable
-// condition as covering, because a ruleset read as not covering is a ruleset
-// skipped and the App's place on its bypass list never seen.
-func rulesetNamesTheApp(rs githubRuleset, branch, appID string) bool {
-	app, err := strconv.Atoi(appID)
-	if err != nil {
-		// The App ID is held to the digits-only shape before this is reached, so
-		// an unreadable one is a caller's App ID this service would otherwise
-		// have signed a JWT as — and a bypass list it cannot compare against is
-		// a bypass list it must refuse on.
-		return true
-	}
-	if rs.Target != "branch" || rs.Enforcement == "disabled" || !rulesetCoversRef(rs, branch) {
-		return false
-	}
-	if rs.CurrentUserCanBypass != "never" {
-		return true
-	}
-	if rs.BypassActors == nil {
-		return true
-	}
-	for _, actor := range *rs.BypassActors {
-		if actor.ActorType == "Integration" && actor.ActorID == app {
-			return true
-		}
-	}
-	return false
+// rulesetBinds reports whether a ruleset is in force on the base. One whose
+// target or conditions cannot be read does bind: a ruleset read as not covering is skipped,
+// and the App's place on its bypass list never seen.
+func rulesetBinds(rs githubRuleset, branch string) bool {
+	return !slices.Contains([]string{"tag", "push", "repository"}, rs.Target) && rs.Enforcement != "disabled" && rulesetCoversRef(rs, branch)
 }
 
-// rulesetSaysTheAppMayBypass tells a ruleset that answered that the App may
-// bypass it from one rulesetNamesTheApp refuses only because it did not say.
+// rulesetSaysTheAppMayBypass reports whether the answer lets the App past: its
+// bypass list names the App, or GitHub's own reading of who asked is a word other
+// than "never". That reading is held to beside the list, because an actor spelled
+// in a way this code does not know is still one GitHub counted.
 func rulesetSaysTheAppMayBypass(rs githubRuleset, appID string) bool {
 	if rs.CurrentUserCanBypass != "" && rs.CurrentUserCanBypass != "never" {
 		return true
 	}
-	return rs.BypassActors != nil && slices.ContainsFunc(*rs.BypassActors, func(a githubBypassActor) bool {
-		return a.ActorType == "Integration" && strconv.Itoa(a.ActorID) == appID
-	})
+	app, err := strconv.Atoi(appID)
+	// A list that the App ID cannot be compared against may name the App.
+	return err != nil || rs.BypassActors != nil && slices.Contains(*rs.BypassActors, githubBypassActor{ActorID: app, ActorType: "Integration"})
 }
 
-// notGranted is GitHub's 422 to a mint: a permission the installation does not
-// grant.
+// unreadRules sorts a failed read of the base's rules: a refusal of GitHub's own
+// stays, and everything else may pass.
+func unreadRules(err error) error {
+	if refusedForGood(err) {
+		return errMergeMintRulesForbidden
+	}
+	return ErrMergeMintBypassActor
+}
+
+// refusedForGood is a 403 or 404 that is not GitHub's rate limit, which is a 403
+// as well.
+func refusedForGood(err error) bool {
+	var se *httpjson.StatusError
+	return errors.As(err, &se) && (se.Status == http.StatusForbidden || se.Status == http.StatusNotFound) &&
+		se.RetryAfter == "" && !strings.Contains(strings.ToLower(se.Body), "rate limit")
+}
+
+// notGranted is GitHub's refusal of a mint that asking again does not lift: a 422
+// for a permission that the installation does not grant, or an App that is not
+// installed there or is suspended.
 func notGranted(err error) bool {
 	var se *httpjson.StatusError
-	return errors.As(err, &se) && se.Status == http.StatusUnprocessableEntity
+	return errors.As(err, &se) && se.Status == http.StatusUnprocessableEntity || refusedForGood(err)
 }
 
 const errMergeMintNotGranted = "credsvc: GitHub did not grant the App a permission the merge mint needs"
@@ -743,7 +754,7 @@ type githubBranchProtection struct {
 // no allowances, no Apps — is a list that names nobody, because the read that
 // produced it answered, and an answer that carries no actor is an answer about a
 // branch the App may not bypass. The App ID that will not parse is the same
-// refusal rulesetNamesTheApp makes of it.
+// refusal rulesetSaysTheAppMayBypass makes of it.
 func (p githubBranchProtection) namesTheApp(appID string) bool {
 	app, err := strconv.Atoi(appID)
 	if err != nil {
@@ -762,7 +773,9 @@ func (p githubBranchProtection) namesTheApp(appID string) bool {
 
 // rulesetCoversRef reports whether a ruleset's conditions reach one branch. It
 // is the reading of GitHub's own condition, and it is conservative in the
-// direction that refuses: no include list at all covers every ref, an include
+// direction that refuses: no include list at all covers every ref (an empty one
+// covers none: "One of these patterns must match for the condition to pass",
+// docs.github.com/en/rest/repos/rules), an include
 // this code cannot decide covers, and an exclude it cannot decide leaves the
 // ruleset covering the ref — because a ruleset read as not covering is a
 // ruleset skipped, and a skipped ruleset's bypass list is never seen.
@@ -776,7 +789,7 @@ func rulesetCoversRef(rs githubRuleset, branch string) bool {
 			return true
 		}
 	}
-	if len(rs.Conditions.RefName.Include) == 0 {
+	if rs.Conditions.RefName.Include == nil {
 		return true
 	}
 	for _, include := range rs.Conditions.RefName.Include {
@@ -804,10 +817,10 @@ const (
 
 // matchRefPattern decides one of GitHub's ref patterns against one ref.
 //
-// ~ALL is every ref and ~DEFAULT_BRANCH is the default branch — which this code
-// cannot tell from the base it was handed, so it covers, which is the direction
-// that refuses. Everything else is GitHub's fnmatch: * and ? match within one
-// path segment, ** crosses segments, and the rest is literal. A pattern this
+// ~ALL is every ref. ~DEFAULT_BRANCH is undecided: this code does not know
+// whether the base is the default branch, and undecided is the direction that
+// refuses for an include and for an exclude alike. Everything else is GitHub's fnmatch: * and ? match within one
+// path segment, **/ crosses any number of them, none included, and the rest is literal. A pattern this
 // code does not translate is answered as undecided and never as "does not
 // cover", which is what the caller reads it as.
 //
@@ -820,8 +833,10 @@ const (
 // and the App's place on its bypass list never seen.
 func matchRefPattern(pattern, ref string) refPatternMatch {
 	switch pattern {
-	case ref, "~ALL", "~DEFAULT_BRANCH":
+	case ref, "~ALL":
 		return refPatternCovers
+	case "~DEFAULT_BRANCH":
+		return refPatternUndecided
 	}
 	withinSegment, err := refPatternRegexp(pattern, false)
 	if err != nil {
@@ -864,9 +879,11 @@ func refPatternRegexp(pattern string, acrossSlash bool) (*regexp.Regexp, error) 
 	for i := 0; i < len(pattern); {
 		switch c := pattern[i]; c {
 		case '*':
-			if i+1 < len(pattern) && pattern[i+1] == '*' {
-				b.WriteString(".*")
-				i += 2
+			// Ruby's fnmatch: "**/" at the start of a segment matches any number of
+			// directories, none included. Any other ** is a *. "refs/" keeps i > 0.
+			if pattern[i-1] == '/' && strings.HasPrefix(pattern[i:], "**/") {
+				b.WriteString("(?:.*/)?")
+				i += 3
 				continue
 			}
 			b.WriteString(star)
@@ -920,7 +937,14 @@ func (s *Server) githubGetPage(ctx context.Context, token, path string, out any)
 		_ = resp.Body.Close()
 	}()
 	if resp.StatusCode/100 != 2 {
-		return false, &httpjson.StatusError{Status: resp.StatusCode}
+		// GitHub's text stays out of the error, and its word for a rate limit is
+		// the one thing that the caller needs of it.
+		se := &httpjson.StatusError{Status: resp.StatusCode, RetryAfter: resp.Header.Get("Retry-After")}
+		text, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		if resp.Header.Get("X-RateLimit-Remaining") == "0" || strings.Contains(strings.ToLower(string(text)), "rate limit") {
+			se.Body = "rate limit"
+		}
+		return false, se
 	}
 	more := linkHasNext(resp.Header.Get("Link"))
 	body, err := io.ReadAll(io.LimitReader(resp.Body, mergeMintMaxAnswer))
@@ -1017,8 +1041,14 @@ func (s *Server) auditMergeMint(ctx context.Context, caller, repository, status 
 // It is reached only once the caller IS verified — the refusals above that
 // point are answered by refuse alone, with no line.
 func (s *Server) refuseMergeMint(ctx context.Context, w http.ResponseWriter, caller, repository string, status int, typ, message string) {
+	s.refuseMergeMintReason(ctx, w, caller, repository, status, typ, "", message)
+}
+
+// refuseMergeMintReason is refuseMergeMint for a refusal the daemon must tell
+// from the others of its type.
+func (s *Server) refuseMergeMintReason(ctx context.Context, w http.ResponseWriter, caller, repository string, status int, typ string, reason labelReason, message string) {
 	if err := s.auditMergeMint(ctx, caller, repository, typ); err != nil {
 		s.log.Error("credsvc: a refused merge mint could not be audited", "error", err)
 	}
-	s.refuse(w, status, typ, message)
+	WriteWireError(w, status, WireError{Error: typ, Message: message, Reason: string(reason)})
 }

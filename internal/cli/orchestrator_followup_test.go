@@ -477,7 +477,7 @@ func TestARetryStartsFromTheCommitTheApprovalStandsOn(t *testing.T) {
 			wantRetried(t, f, l, req)
 		})
 	}
-	t.Run("the ladder's escalate", func(t *testing.T) {
+	t.Run("with no first attempt named", func(t *testing.T) {
 		f, l, req := retryFixture(t)
 		gateRun(t, f, first, at, nil, startedOn(pushedByPerson))
 		req.Own = append(req.Own, first)
@@ -486,14 +486,11 @@ func TestARetryStartsFromTheCommitTheApprovalStandsOn(t *testing.T) {
 	})
 }
 
-// The ladder's rebase puts a person's commit under a head of its own.
+// A rebase the old ladder ran puts a person's commit under a head of its own.
 func TestARebaseDoesNotHideAPersonsPush(t *testing.T) {
 	rebase := wallRunIDAt(1, "000100", "bbbb")
-	seed := func(t *testing.T, start string, rec func(*runstore.Record)) (*launcherFixture, *orchestratorLadderLauncher, orchestrator.LadderRequest) {
-		f, l, req := ladderFixture(t)
-		publishPolicy(t, f.launchBudgetFixture, withLaunchJob(`{"version":16,"allow_repos":["*"],`+engineCatalog+`}`))
-		req.Recipe, req.Engine = orchestrator.RecipeEscalate, "fast"
-		req.Item.Escalation = &orchestrator.Escalation{RunID: rebase}
+	seed := func(t *testing.T, start string, rec func(*runstore.Record)) (*launcherFixture, *orchestratorFollowUpLauncher, orchestrator.FollowUpRequest) {
+		f, l, req := retryFixture(t)
 		gateRun(t, f, rebase, time.Now().Add(-30*time.Minute), nil, func(r *runstore.Record) {
 			r.PushedHead, r.FollowUp.StartSHA = pushedByRebase, start
 			r.Recipe = &runstore.RecipeRecord{Name: orchestrator.RecipeRebase, Source: "catalog"}
@@ -501,38 +498,28 @@ func TestARebaseDoesNotHideAPersonsPush(t *testing.T) {
 				rec(r)
 			}
 		})
+		req.Own = append(req.Own, rebase)
 		l.base.pullRequest = hostHead(pushedByRebase)
 		return f, l, req
 	}
-	refused := func(t *testing.T, f *launcherFixture, l *orchestratorLadderLauncher, req orchestrator.LadderRequest) {
-		t.Helper()
-		err := l.LaunchLadder(context.Background(), req)
-		if !errors.Is(err, orchestrator.ErrFollowUpRefused) || !strings.Contains(err.Error(), personMoved) || len(f.run.Executions()) != 0 {
-			t.Fatalf("err = %v, %d executions", err, len(f.run.Executions()))
-		}
-	}
 	t.Run("a person pushed before it", func(t *testing.T) {
 		f, l, req := seed(t, pushedByPerson, nil)
-		refused(t, f, l, req)
+		wantNotRetried(t, f, l, req, personMoved)
 	})
 	t.Run("under the repository's own recipe name", func(t *testing.T) {
 		f, l, req := seed(t, pushedByPerson, func(r *runstore.Record) {
 			r.Recipe.Name = "onto-main"
 			r.Plan = &runstore.PlanRecord{Steps: []runstore.PlanStepRecord{{Kind: string(recipe.StepRebase), Rounds: 1}}}
 		})
-		refused(t, f, l, req)
+		wantNotRetried(t, f, l, req, personMoved)
 	})
 	t.Run("nobody pushed", func(t *testing.T) {
 		f, l, req := seed(t, pushedByRun, nil)
-		if err := l.LaunchLadder(context.Background(), req); err != nil || len(f.run.Executions()) != 1 {
-			t.Fatalf("err = %v, %d executions", err, len(f.run.Executions()))
-		}
+		wantRetried(t, f, l, req)
 	})
 	t.Run("it recorded no start", func(t *testing.T) {
 		f, l, req := seed(t, "", nil)
-		if err := l.LaunchLadder(context.Background(), req); !errors.Is(err, orchestrator.ErrFollowUpBusy) || len(f.run.Executions()) != 0 {
-			t.Fatalf("err = %v, want busy", err)
-		}
+		wantFollowUpBusy(t, f, l, req, "recorded no start")
 	})
 }
 
@@ -694,33 +681,6 @@ func (stateNode) Save(context.Context, orchestrator.State, orchestrator.ETag) er
 	return errors.New("the gate writes nothing")
 }
 
-// An escalate finds the item's earlier attempts in the node that carries it.
-func TestTheItemsOwnAttemptsDoNotStopTheRetryOfTheLadder(t *testing.T) {
-	attempt := wallRunIDAt(1, "000100", "bbbb")
-	f, l, req := ladderFixture(t)
-	publishPolicy(t, f.launchBudgetFixture, withLaunchJob(`{"version":16,"allow_repos":["*"],`+engineCatalog+`}`))
-	req.Recipe, req.Engine = orchestrator.RecipeEscalate, "fast"
-	gateRun(t, f, attempt, time.Now().Add(-30*time.Minute), nil, nil)
-
-	l.base.nodes = []orchestrator.Store{stateNode{err: errors.New("no answer")}}
-	if err := l.LaunchLadder(context.Background(), req); !errors.Is(err, orchestrator.ErrFollowUpBusy) {
-		t.Fatalf("an unread node: %v, want busy", err)
-	}
-	l.base.nodes = []orchestrator.Store{stateNode{}}
-	if err := l.LaunchLadder(context.Background(), req); !errors.Is(err, orchestrator.ErrFollowUpRefused) {
-		t.Fatalf("an item in no node: %v, want a refusal", err)
-	}
-	// Two plans may each hold an item of this ID: the run says which is this one.
-	namesake := req.Item
-	namesake.RunID = "20261101-000000-ffff"
-	l.base.nodes = append(l.base.nodes, stateNode{state: orchestrator.State{WorkItems: []orchestrator.WorkItem{namesake}}},
-		stateNode{state: orchestrator.State{WorkItems: []orchestrator.WorkItem{req.Item},
-			Intents: []orchestrator.Intent{{ID: orchestrator.IntentID("wi-1", 2), RunID: attempt}}}})
-	if err := l.LaunchLadder(context.Background(), req); err != nil || len(f.run.Executions()) != 1 {
-		t.Fatalf("err = %v, %d executions", err, len(f.run.Executions()))
-	}
-}
-
 func TestOrchestratorFollowUpDaemonReadsTheHost(t *testing.T) {
 	f := newDaemonFixture(t)
 	d, _ := f.running(t, "")
@@ -813,11 +773,30 @@ func TestAPushThatLandedLateDoesNotStopTheRetry(t *testing.T) {
 	}
 }
 
+// A run's record names its branch, and the run can write another there.
+func TestFollowUpBranchIsTheHosts(t *testing.T) {
+	f, l, req := followUpFixture(t)
+	on := func(branch string) {
+		l.base.pullRequest = func(context.Context, string, int) (gitprov.PRInfo, error) {
+			return gitprov.PRInfo{State: gitprov.PROpen, HeadSHA: pushedByRun, SourceBranch: branch}, nil
+		}
+	}
+	on("fugaro/" + fuID)
+	wantFollowUpRefused(t, f, l, req, "PR #7 is on branch fugaro/"+fuID)
+	if _, err := l.PrepareFollowUp(context.Background(), req); !errors.Is(err, orchestrator.ErrFollowUpRefused) {
+		t.Errorf("preparing it: %v, want a refusal", err)
+	}
+	on("")
+	wantFollowUpBusy(t, f, l, req, "named no branch")
+	on("fugaro/" + rootID)
+	wantRetried(t, f, l, req)
+}
+
 func TestAnUnreadHeadWaits(t *testing.T) {
 	f, l, req := retryFixture(t)
 	down := errors.New("the host is down: " + strings.Repeat("x", 200))
 	l.base.pullRequest = func(context.Context, string, int) (gitprov.PRInfo, error) { return gitprov.PRInfo{}, down }
-	wantFollowUpBusy(t, f, l, req, "the head of PR #7 could not be read: the host is down")
+	wantFollowUpBusy(t, f, l, req, "PR #7 could not be read: the host is down")
 	err := l.LaunchFollowUp(context.Background(), req)
 	// What the item's note says once it has waited 24 hours.
 	note := "the follow-up could not start for 24h: " + strings.TrimPrefix(err.Error(), orchestrator.ErrFollowUpBusy.Error()+": ")
@@ -858,12 +837,5 @@ func TestTheGateCoversRetriesOnly(t *testing.T) {
 		moved(t, f, l.base)
 		req.Retry = false
 		wantRetried(t, f, l, req)
-	})
-	t.Run("the ladder's rebase", func(t *testing.T) {
-		f, l, req := ladderFixture(t)
-		moved(t, f, l.base)
-		if err := l.LaunchLadder(context.Background(), req); err != nil || len(f.run.Executions()) != 1 {
-			t.Fatalf("err = %v, %d executions", err, len(f.run.Executions()))
-		}
 	})
 }

@@ -37,6 +37,7 @@ var groups = map[string]string{
 	"Deploying the mobile service":            GroupCredentials,
 	"Publishing the phones' reply key":        GroupCredentials,
 	"Retiring unused phone keys":              GroupCredentials,
+	"Checking the GitHub App's permissions":   GroupCredentials,
 	"Checking the orchestrator state's size":  GroupCredentials,
 	"Copying workflow secrets":                GroupCredentials,
 	"Backfilling run summaries":               GroupCredentials,
@@ -46,6 +47,7 @@ var groups = map[string]string{
 	Repository: GroupRepositories, Checkout: GroupRepositories, ReposMove: GroupRepositories,
 	"Folding the checkout's backlog": GroupRepositories,
 	"Moving the orchestrator queue":  GroupCredentials,
+	"Raising the orchestrator state": GroupCredentials,
 	"Moving repository jobs":         GroupRepositories,
 
 	Plugin: GroupMachine, Unit: GroupMachine,

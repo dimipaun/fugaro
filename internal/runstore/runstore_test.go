@@ -2022,3 +2022,37 @@ func TestCutPushes(t *testing.T) {
 		t.Errorf("%d cut pushes, %q to %q", len(got), got[0], got[len(got)-1])
 	}
 }
+
+// A cancel always outranks the daemon's own marker, in either order.
+func TestReplacedMarkerGivesWayToACancel(t *testing.T) {
+	for name, cancel := range map[string]func(*Store) error{
+		"cancel":       func(s *Store) error { return s.RequestCancel(ctx) },
+		"cancel --now": func(s *Store) error { return s.RequestCancelNow(ctx) },
+	} {
+		for _, first := range []bool{true, false} {
+			s := newStore(t)
+			if !first {
+				for range 2 {
+					if err := s.MarkReplaced(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if ok, err := s.Replaced(ctx); err != nil || !ok {
+					t.Fatalf("replaced = %v, %v", ok, err)
+				}
+				if ok, err := s.CancelRequested(ctx); err != nil || !ok {
+					t.Fatalf("an older reader sees no marker: %v, %v", ok, err)
+				}
+			}
+			if err := cancel(s); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.MarkReplaced(ctx); !errors.Is(err, ErrCancelled) {
+				t.Errorf("%s, first %v: %v", name, first, err)
+			}
+			if now, err := s.CancelNowRequested(ctx); err != nil || now != (name == "cancel --now") {
+				t.Errorf("%s, first %v: now = %v, %v", name, first, now, err)
+			}
+		}
+	}
+}

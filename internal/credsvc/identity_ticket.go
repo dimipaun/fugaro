@@ -269,7 +269,10 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		scoped.ContextRepos = nil
 	}
 	var fault *ScopeFault
-	switch err := s.cfg.Identity.Scope.Check(withProjects(ctx, s), caller, scoped); {
+	var byIntent *intentRefusal
+	switch err := s.cfg.Identity.Scope.Check(withAskedTask(withProjects(ctx, s), askedTask{
+		read: s.storedTask(req.Slug, req.Run), ticket: true, unread: s.intentUnread(req.Slug, req.Run),
+	}), caller, scoped); {
 	case err == nil:
 	case errors.As(err, &fault):
 		// A fault is the SCOPE's failure and not a verdict about the caller
@@ -280,6 +283,13 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		s.log.Error("credsvc: the launch scope of a ticket's ask could not be judged", "error", err)
 		s.refuseTicket(ctx, w, caller, StatusUnavailable, ErrorStateUnavailable, ErrorStateUnavailable,
 			"the launch scope of this ask could not be judged, so no ticket is issued for it")
+		return
+	case errors.As(err, &byIntent):
+		s.log.Warn("credsvc: a ticket was refused by its run's intent", "repository", req.Slug, "run", req.Run, "reason", byIntent.code, "error", err)
+		if err := s.audit.Write(ctx, AuditEvent{Caller: caller.Address, Purpose: PurposeSlipGrant, Status: ReasonNotAdmitted, Reason: byIntent.code + ": " + byIntent.said()}); err != nil {
+			s.log.Error("credsvc: a refused identity ticket could not be audited", "error", err)
+		}
+		WriteWireError(w, StatusRequestRefused, WireError{Error: identitywire.RefusalIdentityRefused, Message: requestRefused + byIntent.said(), Reason: byIntent.code})
 		return
 	default:
 		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted, err.Error())

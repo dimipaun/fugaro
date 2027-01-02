@@ -229,6 +229,8 @@ func TestPlanRunsEndToEnd(t *testing.T) {
 			runID := planItem(t, f, "A").RunID
 			planRunEnded(t, f, runID)
 			planRunRecord(t, f, runID, planPR)
+			f.service.hosts[labelRepo].State.PRs[0].Spec = gitprov.PRSpec{Branch: "fugaro/" + runID, Base: "main"}
+			landOnFixture(d, f)
 		case 2:
 			// A ended with a pull request open in the host, and this is the half
 			// the whole plan turns on: the item waits in `review` — not done, and

@@ -254,8 +254,9 @@ func newOrchestratorCmd() *cobra.Command {
 			"session start instead, reaching no network at all. health says whether\n" +
 			"the daemon is healthy, degraded, down or absent. events reads the audit\n" +
 			"log. approve approves queued items and lists the ones waiting, and unapprove\n" +
-			"takes an approval back. patch applies one document from -f: a session lands every op of the\n" +
-			"vocabulary — approving a work item or a plan's items, setting the goal,\n" +
+			"takes an approval back. submit hands it a brief, pause and resume hold one item, and\n" +
+			"land is a person's word to merge one. patch applies one document from -f: a session\n" +
+			"lands every op but that word — approving a work item or a plan's items, setting the goal,\n" +
 			"closing a decision — on the person's behalf, and it asks nothing.\n" +
 			"import loads one of two documents: a plan's graph, which becomes the\n" +
 			"work items of the plan's own node, or the one-time session dump,\n" +
@@ -273,6 +274,7 @@ func newOrchestratorCmd() *cobra.Command {
 	}
 	cmd.AddCommand(newOrchestratorLsCmd(), newOrchestratorStateCmd(), newOrchestratorEventsCmd(), newOrchestratorPatchCmd(), newOrchestratorApproveCmd(), newOrchestratorUnapproveCmd(), newOrchestratorAnswerCmd(), newOrchestratorCompactCmd(),
 		newOrchestratorImportCmd(), newOrchestratorRunCmd(), newOrchestratorInstallCmd(), newOrchestratorUninstallCmd(), newOrchestratorStatusCmd(),
-		newOrchestratorServeCmd(), newOrchestratorBreakerCmd(), newOrchestratorHealthCmd())
+		newOrchestratorServeCmd(), newOrchestratorBreakerCmd(), newOrchestratorHealthCmd(),
+		newOrchestratorSubmitCmd(), newOrchestratorPauseCmd(), newOrchestratorResumeCmd(), newOrchestratorLandCmd())
 	return cmd
 }

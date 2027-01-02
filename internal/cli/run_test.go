@@ -780,6 +780,25 @@ func TestLaunchRefusesACancelledRun(t *testing.T) {
 	}
 }
 
+// Only a cancel reads as one: the daemon's own marker is another run in its place.
+func TestLaunchTellsACancelFromAReplacement(t *testing.T) {
+	for replaced, mark := range map[bool]func(*runstore.Store) error{
+		false: func(s *runstore.Store) error { return s.RequestCancel(context.Background()) },
+		true:  func(s *runstore.Store) error { return s.MarkReplaced(context.Background()) },
+	} {
+		f := newCloudFixture(t)
+		env := memEnv(t, f)
+		spec := raceSpec(t, env)
+		if err := mark(runstore.Open(env.bucket.Bucket, appSlug, spec.RunID)); err != nil {
+			t.Fatal(err)
+		}
+		_, err := launchRun(context.Background(), env, appSlug, spec, time.Now())
+		if err == nil || errors.Is(err, runstore.ErrCancelled) == replaced {
+			t.Errorf("replaced %v: %v", replaced, err)
+		}
+	}
+}
+
 func TestRunRefusesACancelledRunID(t *testing.T) {
 	f := newCloudFixture(t)
 	b, _ := blob.OpenBucket(context.Background(), f.bucket)

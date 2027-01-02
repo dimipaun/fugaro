@@ -2564,7 +2564,7 @@ func TestLocalRecordRoutesOnly(t *testing.T) {
 			t.Errorf("%s: class %q, account %q, err %v", path, id.Class, id.JobAccount, err)
 		}
 	}
-	for _, path := range []string{SignPath, VerifyPath, SlipPath, GitHubReadPath, MergeMintPath, "/v1/nothing", ""} {
+	for _, path := range []string{SignPath, VerifyPath, SlipPath, GitHubReadPath, MergeMintPath, BitbucketMergePath, BitbucketDraftPath, "/v1/nothing", ""} {
 		if _, err := l.call(path, person); !errors.Is(err, ErrUnverified) {
 			t.Errorf("%q: err = %v, want a refusal", path, err)
 		}

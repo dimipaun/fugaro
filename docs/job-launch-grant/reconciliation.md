@@ -316,6 +316,7 @@ and doctor. No capability map is needed.
   **Accepted exposure (round 2).** The runner does not pin the `task.json` generation the service checked. A
   launcher with bucket write can rewrite the task between the check and the run's read, as it can today between its
   own launch and the run. The single read of D4607 binds the checks and the ticket claims, not the runner's copy.
+  LD3 of `docs/orchestrator-reliability/` closed it: the run's identity carries the checked task's digest.
 - **D4617. The other surfaces.**
   - The console reaches the route through `fugaro run` (F12).
   - `ee/ab` launches nothing yet.

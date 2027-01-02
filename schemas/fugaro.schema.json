@@ -248,20 +248,8 @@
       "items": { "type": "string", "minLength": 1 }
     },
     "merge": {
-      "type": ["object", "null"],
-      "additionalProperties": false,
-      "description": "What the orchestrator may merge in this repository, read from the base branch. The file is decoded strictly, so Fugaro before 0.52.0, a job image included, refuses the key.",
-      "properties": {
-        "rules": {
-          "type": ["array", "null"],
-          "minItems": 1,
-          "maxItems": 50,
-          "description": "One-line sentences saying what may merge and what must ask a person. The project's shared rules go before them; with no rules in either, nothing merges.",
-          "items": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "^[^\n\r\u0085\u2028\u2029]*$" }
-        },
-        "tests": { "enum": ["ci", "run"], "description": "What proves the tests: ci (default), the host's checks; run, the run's own final tests on that commit as well." },
-        "method": { "enum": ["merge", "squash", "rebase"], "description": "The merge method; merge is the default." }
-      }
+      "deprecated": true,
+      "description": "Retired: read and ignored. Delete it; the project's landing_policy says what may land."
     },
     "workflows": {
       "type": "object",
@@ -442,8 +430,8 @@
       }
     },
     "securityFloorName": {
-      "enum": ["credentials", "credentials-service", "git-proxy", "model-gateway", "secrets-client", "security-policy", "published-security-policy", "mobile", "subscription-boundary", "settings-writes", "managed-gate", "managed-cli", "policy-merge", "init-flow", "classifier", "console-main", "terraform", "infra-runner", "images", "agent-environment", "agent-environment-runner", "agent-prompts", "followup-prompts", "shared-prompts", "recipes", "repo-config", "claude-md", "agents-md", "claude-dir", "plugin-skills", "review-brief", "ci-workflows", "pending-workflows", "release-streams", "release-script", "plan-graphs", "redesign-screenshot-script", "redesign-logo-script", "website-manifest", "website-lock", "published-downloads", "published-checksums", "install-commands"],
-      "description": "The names Fugaro's own floor already carries (sensitivity.Floor, D1505): 43 rows of paths a run calls security-sensitive before any project or repository says anything. A layer may not spend one of these names again, because the floor is the union's first writer (sensitivity.Union, D1506) — the row would be dropped and the tree it matches would never escalate, which is the silent no-op config's validateSecurity refuses at the row's own index. This is a copy of a Go table and is held to it by TestSecurityFloorNamesAgreeWithGo in internal/config."
+      "enum": ["credentials", "credentials-service", "git-proxy", "model-gateway", "secrets-client", "security-policy", "published-security-policy", "mobile", "subscription-boundary", "settings-writes", "managed-gate", "managed-cli", "policy-merge", "init-flow", "classifier", "console-main", "git-host-adapters", "published-project-policy", "identity-wire-formats", "orchestrator-commands", "review-artifact", "merge-judge", "terraform", "infra-runner", "images", "agent-environment", "agent-environment-runner", "agent-prompts", "followup-prompts", "shared-prompts", "recipes", "repo-config", "claude-md", "agents-md", "claude-dir", "plugin-skills", "review-brief", "ci-workflows", "bitbucket-pipelines-file", "pending-workflows", "release-streams", "release-script", "plan-graphs", "redesign-screenshot-script", "redesign-logo-script", "website-manifest", "website-lock", "published-downloads", "published-checksums", "install-commands"],
+      "description": "The names Fugaro's own floor already carries (sensitivity.Floor, D1505): 50 rows of paths a run calls security-sensitive before any project or repository says anything. A layer may not spend one of these names again, because the floor is the union's first writer (sensitivity.Union, D1506) — the row would be dropped and the tree it matches would never escalate, which is the silent no-op config's validateSecurity refuses at the row's own index. This is a copy of a Go table and is held to it by TestSecurityFloorNamesAgreeWithGo in internal/config."
     },
     "securityCategory": {
       "type": "string",

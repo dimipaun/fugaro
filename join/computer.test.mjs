@@ -18,7 +18,7 @@ const AUTH = 'https://accounts.google.com/o/oauth2/auth?client_id=synthetic'
 const BACK = `${PAGE}?state=google-state&code=synthetic%2Fcode&scope=email`
 const encode = (value) => `#${Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url')}`
 const NOT_JSON = Symbol('a page, not JSON')
-const refused = (status) => [status, { error: { message: 'NO' } }]
+const refused = (status) => [status, { error: { message: 'the sign-in was refused: try again' } }]
 
 /** A browser tab. `answers` maps `createAuthUri`, `signInWithIdp` and `assertion` to `[status, body]`, or to null for no answer. */
 function tab(answers = {}) {
@@ -148,6 +148,7 @@ test('every failure clears the tab, says one sentence and tells the CLI', async 
     [{ createAuthUri: refused(400) }, 'REFUSED'],
     [{ createAuthUri: [200, { authUri: 'https://accounts.google.com.evil.example/', sessionId: 's' }] }, 'REFUSED'],
     [{ createAuthUri: [200, { authUri: AUTH }] }, 'REFUSED'],
+    [{ createAuthUri: [400, { error: { message: 'INVALID_CONTINUE_URI : The domain is elsewhere.' } }] }, 'REFUSED', undefined, 'INVALID_CONTINUE_URI'],
     [{ signInWithIdp: refused(400) }, 'REFUSED'],
     [{ signInWithIdp: refused(429) }, 'UNAVAILABLE'],
     [{ signInWithIdp: [200, { needConfirmation: true }] }, 'OTHER_SIGN_IN'],
@@ -159,16 +160,17 @@ test('every failure clears the tab, says one sentence and tells the CLI', async 
     [{ assertion: refused(503) }, 'UNAVAILABLE'],
     [{ assertion: [200, null] }, 'REFUSED'],
     [{}, 'CANCELLED', `${PAGE}?error=access_denied&state=google-state`],
-    [{}, 'REFUSED', `${PAGE}?error=server_error&state=google-state`],
-    [{}, 'REFUSED', `${PAGE}?error=OTHER_SIGN_IN&state=google-state`],
+    [{}, 'REFUSED', `${PAGE}?error=server_error&state=google-state`, 'server_error'],
+    [{}, 'REFUSED', `${PAGE}?error=call+this+number&state=google-state`],
+    [{}, 'REFUSED', `${PAGE}?error=OTHER_SIGN_IN&state=google-state`, 'OTHER_SIGN_IN'],
   ]
-  for (const [answers, name, back = BACK] of cases) {
+  for (const [answers, name, back = BACK, reason] of cases) {
     const browser = tab(answers)
     let page = await browser.open(PAGE + encode(LINK))
     await page.parts.google.click()
     if (page.went.at(-1)[0] === 'assign') page = await browser.open(back)
-    assert.equal(page.said(), NOTICES[name], JSON.stringify(answers))
-    assert.deepEqual(told(page), { state: LINK.state, error: name.toLowerCase() })
+    assert.equal(page.said(), reason ? `The sign-in was refused (${reason}). Run fugaro login again.` : NOTICES[name], JSON.stringify(answers))
+    assert.deepEqual(told(page), { state: LINK.state, error: name.toLowerCase(), ...(reason && { reason }) })
     assert.equal(browser.store.size, 0)
   }
 })

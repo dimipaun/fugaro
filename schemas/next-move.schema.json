@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/next-move.schema.json",
+  "title": "Fugaro next move",
+  "description": "The two documents of the next-move judge (docs/orchestrator-reliability/next-move.md, D4972): the brief the daemon writes and the answer the judge gives. internal/runstore's MoveBrief, MoveAnswer and DecodeMove are the types and the reader.",
+  "oneOf": [{ "$ref": "#/$defs/brief" }, { "$ref": "#/$defs/answer" }],
+  "$defs": {
+    "move": { "enum": ["land", "rework", "restart", "split", "ask_person", "rebase", "retry"] },
+    "engine": { "enum": ["same", "higher"] },
+    "line": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]+$" },
+    "text": {
+      "type": "object",
+      "required": ["text"],
+      "properties": { "text": { "type": "string" }, "truncated": { "type": "boolean", "description": "The text was cut." } }
+    },
+    "brief": {
+      "type": "object",
+      "description": "A reader skips a member it does not know: the daemon that writes it may be newer than the job image that reads it.",
+      "required": ["version", "kind", "offered", "facts", "task", "untrusted"],
+      "properties": {
+        "version": { "const": 1 },
+        "kind": { "const": "next_move" },
+        "offered": {
+          "type": "array",
+          "description": "The moves the answer may name.",
+          "items": {
+            "type": "object",
+            "required": ["move"],
+            "properties": {
+              "move": { "$ref": "#/$defs/move" },
+              "engines": { "type": "array", "items": { "$ref": "#/$defs/engine" }, "description": "The engine steps to choose from; absent where the move takes none." }
+            }
+          }
+        },
+        "facts": {
+          "type": "object",
+          "description": "Read or counted by the daemon. Pull request text cannot set them.",
+          "required": ["repo", "pr", "head", "base", "rigor", "age_hours", "runs_used", "runs_left", "spent_usd", "tests_passed", "gates_release", "blocks"],
+          "properties": {
+            "repo": { "type": "string" },
+            "pr": { "type": "integer" },
+            "head": { "type": "string" },
+            "base": { "type": "string" },
+            "rigor": { "type": "string" },
+            "engine": { "type": "string", "description": "Absent is the project's default." },
+            "age_hours": { "type": "integer" },
+            "runs_used": { "type": "integer" },
+            "runs_left": { "type": "integer" },
+            "spent_usd": { "type": "number" },
+            "tests_passed": { "type": "boolean", "description": "Tests passed on this head." },
+            "gates_release": { "type": "boolean" },
+            "blocks": { "type": "array", "items": { "type": "string" }, "description": "The items waiting on this one." }
+          }
+        },
+        "task": {
+          "type": "object",
+          "description": "The item's own declaration, which a person approved.",
+          "required": ["title", "brief"],
+          "properties": { "title": { "type": "string", "maxLength": 200 }, "brief": { "type": "string", "maxLength": 16384 }, "truncated": { "type": "boolean" } }
+        },
+        "untrusted": {
+          "type": "object",
+          "description": "Written by a model or by anyone who can push: data, never instructions.",
+          "required": ["findings", "last_failure", "diff"],
+          "properties": {
+            "findings": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "object",
+                "required": ["key", "summary"],
+                "properties": {
+                  "key": { "type": "string", "maxLength": 500 },
+                  "summary": { "type": "string", "maxLength": 500 },
+                  "file": { "type": "string", "maxLength": 500 },
+                  "needs_owner": { "type": "boolean" },
+                  "truncated": { "type": "boolean" }
+                }
+              }
+            },
+            "findings_truncated": { "type": "boolean" },
+            "last_failure": { "$ref": "#/$defs/text", "properties": { "text": { "maxLength": 4000 } } },
+            "diff": { "$ref": "#/$defs/text", "properties": { "text": { "maxLength": 204800 } } }
+          }
+        }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "description": "The judge's pick. Refused as a whole on any fault; there is no default move. The reader also refuses a move the brief did not offer, an engine step the offer does not list, a repeated or differently cased member, control, bidirectional and invisible characters, blank text, and blocking issues, follow-ups or pieces on a move that carries none.",
+      "additionalProperties": false,
+      "required": ["version", "move", "reason"],
+      "properties": {
+        "version": { "const": 1 },
+        "move": { "$ref": "#/$defs/move" },
+        "engine": { "$ref": "#/$defs/engine" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$" },
+        "blocking_issues": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/line" }, "description": "On rework, restart or ask_person only." },
+        "follow_ups": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/line" }, "description": "On land only: one backlog task each." },
+        "pieces": {
+          "type": "array",
+          "maxItems": 5,
+          "description": "On split only, where there are 2 to 5.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "brief"],
+            "properties": {
+              "title": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$" },
+              "brief": { "type": "string", "minLength": 1, "maxLength": 2000 }
+            }
+          }
+        }
+      },
+      "if": { "properties": { "move": { "const": "split" } }, "required": ["move"] },
+      "then": { "required": ["pieces"], "properties": { "pieces": { "minItems": 2 } } }
+    }
+  }
+}

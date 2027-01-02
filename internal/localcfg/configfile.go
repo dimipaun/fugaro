@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -156,6 +157,8 @@ func ParseJoined(data []byte) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The ladder's block is known and ignored: fugaro update says when it goes.
+	dropped = slices.DeleteFunc(dropped, func(k string) bool { return k == RetiredEscalationKey })
 	if len(dropped) > 0 {
 		c.AddWarning(fmt.Sprintf("the config holds %s, which this release does not know: left as it is", strings.Join(dropped, ", ")))
 	}

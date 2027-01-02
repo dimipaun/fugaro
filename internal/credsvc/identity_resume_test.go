@@ -73,11 +73,10 @@ func resumeAsk(slug, run, resumes string) identitywire.TicketRequest {
 // orchestrator's class is served a resume for a pause this service recorded and
 // for nothing else.
 //
-// The whole of the evidence is that record, and the test states it two ways: the
-// orchestrator's own node is not read at all for a resume — the record carries no
-// attempt of a run that has not started, and a resume derived from it is the case
-// the class was not widened by (F52) — and a pause this service holds no node for
-// is refused, whatever the ask says about it.
+// The whole of the evidence is that record: a pause this service holds no node
+// for is refused, whatever the ask says about it. The orchestrator's own node is
+// read once, to hold a run an intent names to that intent; it carries no attempt
+// of a run that has not started, and no resume is served on it (F52).
 func TestTheIssuerServesOnlyAServiceWrittenPause(t *testing.T) {
 	const (
 		repo      = "acme/web"
@@ -104,8 +103,8 @@ func TestTheIssuerServesOnlyAServiceWrittenPause(t *testing.T) {
 		if err := check.Check(context.Background(), caller, resumeAsk(slug, resumedBy, pausedRun)); err != nil {
 			t.Fatalf("the ask to resume a pause this service recorded was refused: %v", err)
 		}
-		if record.reads != 0 {
-			t.Errorf("the orchestrator's own record was read %d time(s) for a resume, want none: the record carries no attempt of a run that has not started, and a resume is served on this service's own record of the pause (D3189)", record.reads)
+		if record.reads != 1 {
+			t.Errorf("the orchestrator's own record was read %d time(s) for a resume, want 1: an intent that names the run binds it, and one that is not there refuses nothing (D3189)", record.reads)
 		}
 		if len(pauses.reads) != 1 || pauses.reads[0] != slug+" "+pausedRun {
 			t.Errorf("this service's record was asked about %v, want the repository and the paused run the ask names", pauses.reads)

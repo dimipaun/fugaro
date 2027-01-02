@@ -11,7 +11,7 @@ import (
 // work. An agent that reads a ready pull request as finished work never runs
 // it, and a reader who is not told that a run never merges -- that a person
 // merges a ready pull request, and the only other merge is the project's
-// daemon's at the ladder's rung 3 -- treats a run as delivered when the merge
+// daemon's, by landing_policy -- treats a run as delivered when the merge
 // is still outstanding -- so the skill names the
 // stage, the switch that turns it off, the list the deferrals land in, and
 // both commands, with the flags that make the second one write anything.

@@ -499,8 +499,8 @@ func TestOrchestratorTickOnAnEmptyInstallationIsAPass(t *testing.T) {
 	if pass.Rev != 0 || pass.Items != 0 || pass.Intents != 0 || pass.LeaseHolder != "" {
 		t.Errorf("the empty installation's pass read %+v, and there is nothing in the node to read", pass)
 	}
-	if pass.SchemaVersion != orchestrator.SchemaVersion {
-		t.Errorf("the empty state came back at schema version %d, and the empty state is this release's (%d): a state a later write migrates from is a state a migration was never asked about", pass.SchemaVersion, orchestrator.SchemaVersion)
+	if pass.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Errorf("the empty state came back at schema version %d, and the empty state is the version every reader accepts (%d): a state a later write migrates from is a state a migration was never asked about", pass.SchemaVersion, orchestrator.HeldSchemaVersion)
 	}
 }
 

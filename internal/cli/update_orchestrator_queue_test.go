@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,8 @@ func withQueuedCopy(t *testing.T, doc string) string {
 	w := s.WorkItems[0]
 	w.ID, w.Phase, w.RunID, w.Attempts = "wi-2", orchestrator.PhaseQueued, "", 0
 	s.WorkItems = append(s.WorkItems, w)
+	// As the release behind wrote it.
+	s.SchemaVersion = orchestrator.HeldSchemaVersion
 	raw, err := orchestrator.EncodeState(s)
 	if err != nil {
 		t.Fatal(err)
@@ -75,6 +78,10 @@ func TestUpdateMovesTheProjectsQueue(t *testing.T) {
 	}
 	if w, ok := s.Item("wi-1"); !ok || w.RunID != residentLaunchRun || w.Approved == nil || w.Approved.By != "owner" || len(s.Intents) != 1 {
 		t.Errorf("the item, its run or its approval did not move whole: %+v", s)
+	}
+	// The same update allows the state's newest version and leaves the queue's own.
+	if got := fmt.Sprint(r.db.Value(orchestrator.RaisedPath)); got != fmt.Sprint(orchestrator.SchemaVersion) || s.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Errorf("the version allowed is %s and the queue's is %d", got, s.SchemaVersion)
 	}
 }
 

@@ -98,6 +98,47 @@ var launchReasons = map[string]string{
 	LaunchHeld:          "new runs are on hold",
 }
 
+// The reasons a run is refused for what its intent says (ST2 of
+// docs/orchestrator-reliability): a closed set. They travel in the refusal's
+// reason beside a type every release knows, because an older CLI reads a type it
+// does not know as an unknown outcome and keeps its claim.
+const (
+	IntentNone       = "intent-none"
+	IntentClosed     = "intent-closed"
+	IntentRepository = "intent-repository"
+	// IntentAsk is the ticket route's: the ask names another branch, pull
+	// request, workflow or context than the stored task.
+	IntentAsk    = "intent-ask"
+	IntentNoTask = "intent-no-task"
+	IntentTask   = "intent-task"
+	IntentTitle  = "intent-title"
+	IntentKind   = "intent-kind"
+	IntentRecipe = "intent-recipe"
+	IntentEngine = "intent-engine"
+	IntentBase   = "intent-base"
+)
+
+var intentReasons = map[string]string{
+	IntentNone:       "the orchestrator has no open intent for it",
+	IntentClosed:     "its intent is no longer one to start",
+	IntentRepository: "its intent is for another repository",
+	IntentAsk:        "the request is not for its stored task",
+	IntentNoTask:     "its intent names no stored task yet",
+	IntentTask:       "its task is not the one its intent names",
+	IntentTitle:      "its task has no title",
+	IntentKind:       "its task and its intent differ in kind or pull request",
+	IntentRecipe:     "its task and its intent differ in recipe",
+	IntentEngine:     "its task and its intent differ in engine",
+	IntentBase:       "its task and its intent differ in base branch",
+}
+
+// IntentReason answers the fixed text of an intent's refusal, and false for a
+// word outside the set.
+func IntentReason(code string) (string, bool) {
+	r, ok := intentReasons[code]
+	return r, ok
+}
+
 // LaunchReason answers the fixed reason of a refusal type, and false for a type
 // that is not a refusal.
 func LaunchReason(typ string) (string, bool) {

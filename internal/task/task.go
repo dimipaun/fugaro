@@ -739,7 +739,10 @@ type Spec struct {
 	// field has, which is why the launcher omits the field, and warns with
 	// the reason, against a job image older than reviewSpecSince (D2933).
 	ReviewSpec *ReviewSpec `json:"review_spec,omitempty"`
-	// FromFindings marks a follow-up launched from a review's own findings
+	// FromFindings also marks a run a picked move launched, a first run among
+	// them: OwnText is then the approved brief, and the rest a model's words.
+	//
+	// It marks a follow-up launched from a review's own findings
 	// (fugaro run --pr N --review-run R, R2/F30): such a run's task text is
 	// the rendered findings followed by the person's TEXT, and only the
 	// person's part is a brief — the rest is a reviewer's words, and quoting
@@ -2669,6 +2672,13 @@ func (s *Spec) Validate() error {
 
 // Marshal encodes the spec as indented JSON.
 func (s *Spec) Marshal() ([]byte, error) { return json.MarshalIndent(s, "", "  ") }
+
+// Digest names a stored task.json by its exact bytes. Never take it over a
+// re-encoding: a task written by another release does not encode back to itself.
+func Digest(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
 
 // Apply writes the overrides into the repository config and selected workflow.
 func (s *Spec) Apply(c *config.Config, w *config.Workflow) error {

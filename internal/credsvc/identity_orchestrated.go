@@ -94,7 +94,9 @@ import (
 // WHAT THIS FILE DOES NOT DO. No committer is read and no scope is judged for
 // this class (D3136): the check never asks the roles-and-scopes resolver about an
 // orchestrator, and it hands every OTHER class to the check it was built with
-// (LM23's resolver, which judges persons and roster service accounts). The one
+// (LM23's resolver, which judges persons and roster service accounts), and then
+// holds that class's run to the open intent that names it, if one does
+// (run_intent.go). The one
 // audit line a refusal earns is the ROUTE's — audit.go's rule is one line per
 // refusal once the caller's identity is verified, and this check holds no
 // auditor, so a line written here would be a second one. What this file returns
@@ -256,7 +258,10 @@ var _ ScopeCheck = orchestratedScope{}
 // which arm of this check it meets.
 func (c orchestratedScope) Check(ctx context.Context, caller IdentityCaller, ask identitywire.TicketRequest) error {
 	if caller.Class != identitywire.ClassOrchestrator {
-		return c.next.Check(ctx, caller, ask)
+		if err := c.next.Check(ctx, caller, ask); err != nil {
+			return err
+		}
+		return c.heldToIntent(ctx, caller, ask)
 	}
 	return c.checkOrchestrated(ctx, caller, ask)
 }
@@ -315,14 +320,22 @@ func (c orchestratedScope) checkOrchestrated(ctx context.Context, caller Identit
 		// item, no open attempt recorded under that run id, an item the record
 		// has finished (done or cancelled), an item edited since the attempt
 		// was committed, or an approval a person has replaced since.
-		return fmt.Errorf("%w: the orchestrator's record does not carry the attempt %q of run %q as one its own gate would start: %v", ErrOrchestratedAsk, safetext.OneLine(attempt), safetext.OneLine(ask.Run), err)
+		code := identitywire.IntentNone
+		if id, _, open := orchestrator.OpenAttempt(state, ask.Run); open && id == attempt {
+			code = identitywire.IntentClosed
+		}
+		return refusedByIntent(code, fmt.Errorf("%w: the orchestrator's record does not carry the attempt %q of run %q as one its own gate would start: %v", ErrOrchestratedAsk, safetext.OneLine(attempt), safetext.OneLine(ask.Run), err))
 	}
 	if !askNamesTheItemsRepo(ask.Slug, item.Repo) {
 		// The attempt is a recorded one, and it is the record's for another
 		// repository: what the class may be issued is an attempt OF THE
 		// REPOSITORY the ask names (D3136), so an ask that points one item's
 		// attempt at another repository's run is refused.
-		return fmt.Errorf("%w: the attempt %q is the record's for %q, and the ask's slug %q is not that repository's", ErrOrchestratedAsk, safetext.OneLine(attempt), safetext.OneLine(item.Repo), safetext.OneLine(ask.Slug))
+		return refusedByIntent(identitywire.IntentRepository, fmt.Errorf("%w: the attempt %q is the record's for %q, and the ask's slug %q is not that repository's", ErrOrchestratedAsk, safetext.OneLine(attempt), safetext.OneLine(item.Repo), safetext.OneLine(ask.Slug)))
+	}
+	// An intent from before schema 10 states no task, and is judged as above.
+	if _, spec, _ := orchestrator.OpenAttempt(state, ask.Run); spec.StatesTask() {
+		return taskIsTheIntents(ctx, caller, ask, spec)
 	}
 	return nil
 }
@@ -338,6 +351,10 @@ func (c orchestratedScope) checkOrchestrated(ctx context.Context, caller Identit
 // is where the two would come apart. What this arm answers is the one question
 // this route is the door for: is this ask one this service's own record carries
 // at all?
+//
+// The new run's ID is in no intent, so one that an intent names is held to that
+// intent. A state nobody could read refuses no resume: one broken node would
+// hold every paused run.
 func (c orchestratedScope) checkResume(ctx context.Context, caller IdentityCaller, ask identitywire.TicketRequest) error {
 	if err := c.pauses.Paused(ctx, ask.Slug, ask.Resumes); err != nil {
 		if errors.Is(err, ErrNoPause) {
@@ -351,7 +368,7 @@ func (c orchestratedScope) checkResume(ctx context.Context, caller IdentityCalle
 			Caller:     caller,
 		}
 	}
-	return nil
+	return c.heldToIntent(ctx, caller, ask)
 }
 
 // askNamesTheItemsRepo reports whether askSlug is a storage slug of itemRepo:

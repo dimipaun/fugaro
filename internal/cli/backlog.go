@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -202,7 +203,8 @@ func runBacklogAdd(cmd *cobra.Command, o *backlogAddOptions) error {
 			return failStep(rep, step, err)
 		}
 	}
-	if _, err := backlogUpsert(ctx, node, db, s, etag, []backlogItem{{ID: id, Title: title, Repo: repo, Brief: brief.brief, BriefSHA256: brief.sha256}}, record...); err != nil {
+	if _, err := backlogUpsert(ctx, node, db, s, etag, []backlogItem{{ID: id, Title: title, Repo: repo, Brief: brief.brief, BriefSHA256: brief.sha256,
+		Recipe: filedRecipe(ctx, lc, repo, cmd.ErrOrStderr())}}, record...); err != nil {
 		return failStep(rep, step, backlogWriteErr(lc, s, err))
 	}
 	step.Done(id)
@@ -254,6 +256,8 @@ type backlogItem struct {
 	Brief string
 	// BriefSHA256 names a long brief (itemBrief); Brief is then its summary.
 	BriefSHA256 string
+	// Recipe is "" for the default.
+	Recipe string
 }
 
 // backlogUpsert writes items into the backlog node, skipping every id the node
@@ -278,7 +282,7 @@ type backlogItem struct {
 //
 // The recipe and the tier the run is dispatched with are not a filer's to
 // invent silently: the state model requires both of every item, so what is
-// written is the recipe a project has without configuring one and the smallest
+// written is the filer's recipe, or the default where it names none, and the smallest
 // tier, and the person's approval is what changes either (fugaro orchestrator
 // patch).
 //
@@ -290,12 +294,13 @@ func backlogUpsert(ctx context.Context, node *orchestrator.Node, db *rtdb.Client
 	have := backlogKnown(s)
 	var ops []orchestrator.Op
 	var wrote []string
-	recipeName, tierName := recipe.DefaultName, string(tier.Small)
+	tierName := string(tier.Small)
 	for _, it := range items {
 		if have[it.ID] {
 			continue
 		}
 		title, repo, brief := it.Title, it.Repo, it.Brief
+		recipeName := cmp.Or(it.Recipe, recipe.DefaultName)
 		op := &orchestrator.WorkItemOp{
 			ID: it.ID, Title: &title, Repo: &repo, Recipe: &recipeName,
 			RigorTier: &tierName, Brief: &brief,
@@ -483,12 +488,12 @@ func runBacklogList(cmd *cobra.Command, o *backlogListOptions) error {
 			// done or cancelled item), and the last few finished items stay in the
 			// node's work list, so counting them would print a figure that never
 			// clears and a person could do nothing about.
-			if w.Approved == nil && !w.Phase.Done() {
+			if w.Approved == nil && !w.Phase.Done() && !src.s.IsSplit(w) {
 				doc.Waiting++
 			}
 			doc.Items = append(doc.Items, backlogRow{
 				ID: w.ID, Title: w.Title, Phase: string(w.Phase), Repo: w.Repo,
-				Node: src.node, Approved: w.Approved != nil,
+				Node: src.node, Approved: w.Approved != nil, Split: src.s.IsSplit(w),
 			})
 		}
 	}
@@ -508,6 +513,8 @@ func runBacklogList(cmd *cobra.Command, o *backlogListOptions) error {
 		approved := "no"
 		if r.Approved {
 			approved = "yes"
+		} else if r.Split {
+			approved = "split"
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
 			safetext.Field(r.ID), safetext.Field(r.Phase), safetext.Field(r.Node),
@@ -554,4 +561,6 @@ type backlogRow struct {
 	Repo     string `json:"repo"`
 	Node     string `json:"node"`
 	Approved bool   `json:"approved"`
+	// Split is a task whose pieces run under the approval it had: it waits for none.
+	Split bool `json:"split,omitempty"`
 }

@@ -492,6 +492,7 @@ type pullDetail struct {
 	State             string    `json:"state"` // open or closed
 	Merged            bool      `json:"merged"`
 	ChangedFiles      int       `json:"changed_files"`
+	Mergeable         *bool     `json:"mergeable"` // null while GitHub works it out
 	User              *restUser `json:"user"`
 	AuthorAssociation string    `json:"author_association"`
 	Labels            []struct {
@@ -611,7 +612,7 @@ func (p *Provider) FetchPRHead(ctx context.Context, number int) (gitprov.PRHead,
 	if err != nil {
 		return gitprov.PRHead{}, err
 	}
-	fork := !strings.EqualFold(info.SourceRepo, p.owner+"/"+p.repo)
+	fork := p.isFork(info)
 	slug, known := p.appSlug(ctx)
 	self := known && d.User.login() == slug+botSuffix && !fork
 	return gitprov.PRHead{
@@ -620,6 +621,11 @@ func (p *Provider) FetchPRHead(ctx context.Context, number int) (gitprov.PRHead,
 		Association: d.AuthorAssociation, Collaborator: collaborator(d.AuthorAssociation),
 		Self: self, SourceRepo: info.SourceRepo,
 	}, nil
+}
+
+// isFork fails closed: a deleted head repository has no name and is a fork.
+func (p *Provider) isFork(info gitprov.PRInfo) bool {
+	return !strings.EqualFold(info.SourceRepo, p.owner+"/"+p.repo)
 }
 
 // updateByNumber is EnsurePR for spec.Number: it reads that pull request

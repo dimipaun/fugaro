@@ -212,7 +212,6 @@ func Validate(c *Config) []Problem {
 	}
 	ps = append(ps, validateAgentModels(c.Agent)...)
 	ps = append(ps, validateReadonlyPaths(c.ReadonlyPaths)...)
-	ps = append(ps, validateMerge(c.Merge)...)
 	ps = append(ps, validateBudget(c.Budget)...)
 	ps = append(ps, validateFollowup(c.Git.Provider, c.Followup)...)
 	ps = append(ps, titleRuleProblems("git.pr", c.Git.PR.TitlePattern, c.Git.PR.TitleFallbackPrefix)...)

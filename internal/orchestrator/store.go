@@ -221,12 +221,11 @@ func (n *Node) Shard() Shard { return n.shard }
 // Load reads the node and returns it with the ETag the next save must
 // carry.
 //
-// A node that does not exist yet loads as this orchestrator's empty state at
-// this release's schema version, so a daemon's first tick creates the node
+// A node that does not exist yet loads as this orchestrator's empty state, so a daemon's first tick creates the node
 // with Save and there is no second, unconditional "create" path. A document
 // this release cannot read is refused rather than repaired: the decode is
-// strict, an older schema version is raised by Migrate (which the next Save
-// then writes), a newer one is refused (ErrSchemaVersion), and a document
+// strict, an older schema version is raised (which the next Save then writes) as
+// far as `fugaro update` allows (RaisedPath), a newer one is refused (ErrSchemaVersion), and a document
 // ValidState refuses is refused here too (D1241).
 //
 // A node another id or role wrote is refused (ErrNotThisNode) and comes back
@@ -242,10 +241,27 @@ func (n *Node) Load(ctx context.Context) (State, ETag, error) {
 	if err != nil {
 		return State{}, "", err
 	}
+	if s.SchemaVersion < SchemaVersion && n.raised(ctx) {
+		s, _ = Migrate(s)
+	}
 	if n.audit != nil {
 		n.seen.Store(&loaded{etag: ETag(etag), items: seenItems(s)})
 	}
 	return s, ETag(etag), nil
+}
+
+// RaisedPath is the node `fugaro update` writes the newest schema version every
+// deployed reader of the project's state nodes accepts to: a bare number, never
+// lowered. It is the project's and not a node's own, so a plan imported and a
+// queue opened after the update start at it too. Only an admin's IAM writes it.
+const RaisedPath = "config/policy/orchestrator_state_version"
+
+// raised reports whether `fugaro update` allows SchemaVersion. One that cannot
+// be read keeps the version every reader accepts; the next load asks again.
+func (n *Node) raised(ctx context.Context) bool {
+	var v int
+	_, found, err := n.db.GetETag(ctx, RaisedPath, &v)
+	return err == nil && found && v >= SchemaVersion
 }
 
 // ReadState reads one orchestrator's state node for a reader that holds
@@ -294,7 +310,7 @@ func ReadShard(ctx context.Context, db Reader, agentID, role string, shard Shard
 // nor readable by a person.
 func stateAt(raw json.RawMessage, found bool, agentID, role string) (State, error) {
 	if !found {
-		return State{SchemaVersion: SchemaVersion, AgentID: agentID, Role: role}, nil
+		return State{SchemaVersion: HeldSchemaVersion, AgentID: agentID, Role: role}, nil
 	}
 	s, err := decodeStateForStore(raw)
 	if err != nil {

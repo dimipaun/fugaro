@@ -901,42 +901,6 @@
         "endpoints.storage": {
           "default": "unset = the global Storage endpoint"
         },
-        "escalation.cost_ceiling": {
-          "default": "unset = none: a file that states no ceiling gets no cost trigger"
-        },
-        "escalation.critical_path_factor": {
-          "$comment": "localcfg.DefaultEscalationCriticalPathFactor",
-          "default": "0.5"
-        },
-        "escalation.enabled": {
-          "$comment": "localcfg.DefaultEscalationEnabled",
-          "default": "false"
-        },
-        "escalation.merge_rules": {
-          "default": "unset = none: only a repository's own merge.rules"
-        },
-        "escalation.modes.*.r2_after_attempts": {
-          "default": "unset = the block's own, or the shipped table's when it states none"
-        },
-        "escalation.modes.*.r2_after_hours": {
-          "default": "unset = the block's own, or the shipped table's when it states none"
-        },
-        "escalation.modes.*.r3_after_hours": {
-          "default": "unset = the block's own, or the shipped table's when it states none"
-        },
-        "escalation.r2_after_attempts": {
-          "default": "unset = the shipped table's own, one row per mode (escalation.DefaultThresholds)"
-        },
-        "escalation.r2_after_hours": {
-          "default": "unset = the shipped table's own, one row per mode (escalation.DefaultThresholds)"
-        },
-        "escalation.r3_after_hours": {
-          "default": "unset = the shipped table's own, one row per mode (escalation.DefaultThresholds)"
-        },
-        "escalation.ready_drafts": {
-          "$comment": "localcfg.DefaultEscalationReadyDrafts",
-          "default": "true"
-        },
         "exclude_project_uuids": {
           "default": "unset = none: a project-form entry matches by its key until a bulk repos add records the project's UUID"
         },
@@ -1644,15 +1608,6 @@
           "$comment": "localcfg.DefaultMaxParallel",
           "default": "20"
         },
-        "merge.method": {
-          "default": "unset = merge"
-        },
-        "merge.rules": {
-          "default": "unset = none: nothing merges"
-        },
-        "merge.tests": {
-          "default": "unset = ci"
-        },
         "mobile.enabled": {
           "default": "unset = false: no phone can join or connect"
         },
@@ -1769,6 +1724,12 @@
         },
         "orchestrator.spawn_per_minute": {
           "default": "unset = 2 (policy.DefaultSpawnPerMinute)"
+        },
+        "landing_policy": {
+          "default": "unset = signed-sensitive: a ready pull request lands by itself, one on a security path after a signed review, a critical one only on your word"
+        },
+        "orchestrator_runs_per_task": {
+          "default": "unset = 5: the runs one approval of a task covers, split pieces included (projectpolicy.DefaultRunsPerTask)"
         },
         "local_runs.max_jobs": {
           "default": "unset = 0: every launch goes to the cloud"

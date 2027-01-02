@@ -209,7 +209,7 @@ func (l *launchRun) claim(ctx context.Context) (bool, error) {
 		if found {
 			read = &m
 		}
-		mine := launchMark{Caller: who, State: launchStarting, At: l.s.now(), Nonce: nonce}
+		mine := launchMark{Caller: who, State: launchStarting, At: l.s.now(), Nonce: nonce, TaskDigest: l.ask.TaskDigest}
 		var werr error
 		switch launchMarkExit(read, who, mine.At) {
 		case exitLaunched:

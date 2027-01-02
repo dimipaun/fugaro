@@ -395,8 +395,9 @@ func TestSelectTheReadMapNarrowingIsPinned(t *testing.T) {
 		// (the test registry), which reads `internal/verify`, is one more.
 		// `internal/modelprice` (the run cost estimate), which `internal/runner` imports and which imports `internal/config`, is one more.
 		// `internal/computersession` and `internal/personsession` (`fugaro login`) are two more.
-		{"internal/policy/policy.go", 155},
-		{"internal/cli/creds.go", 155},
+		// `internal/stalled`, deleted with the escalation ladder, is one less.
+		{"internal/policy/policy.go", 154},
+		{"internal/cli/creds.go", 154},
 		// A document: the readers alone (R7), which is the map and nothing
 		// else. 17 since the leak-scan allowance (issue #5146): its over-broad
 		// patterns ("*", "**", ".*") stand in internal/backend/gcp's catalog

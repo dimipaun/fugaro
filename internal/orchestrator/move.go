@@ -211,7 +211,8 @@ func settleClash(ctx context.Context, db CAS, next *State, src, dst State, moved
 		if note == "" {
 			continue
 		}
-		w.Approved, w.SpentApprovalAt, w.SpentApprovalBy, w.Note = nil, nil, "", note
+		next.revoke(w)
+		w.SpentApprovalAt, w.SpentApprovalBy, w.Note = nil, "", note
 		if w.Phase != PhaseRunning {
 			w.Phase, w.Note = PhaseBlocked, blockNoteMark+note
 		}
@@ -338,6 +339,14 @@ func mergeQueue(dst, src State, copied map[string]bool) (next State, moved []Wor
 			kept = append(kept, w.ID)
 			continue
 		case goesOnUnknown(src, next, w.ID):
+			// Both queues ran it: the count src kept never saw dst's runs.
+			at, _ := ladderCoveredAt(w)
+			for _, it := range next.Intents {
+				if IntentItem(it.ID) == w.ID && it.ApprovalAt.Equal(at) && it.Kind != IntentLand &&
+					!slices.ContainsFunc(src.Intents, func(o Intent) bool { return o.RunID == it.RunID }) {
+					spendRun(&next, &w)
+				}
+			}
 			w.Attempts = max(w.Attempts, appendAttempts(&next, &src, w.ID))
 			next.WorkItems[i] = w
 		case w.Attempts > next.WorkItems[i].Attempts,
@@ -367,8 +376,22 @@ func mergeQueue(dst, src State, copied map[string]bool) (next State, moved []Wor
 		}
 	}
 	for _, a := range src.Archived {
-		if !slices.ContainsFunc(next.Archived, func(o Archived) bool { return o.ID == a.ID }) {
+		// An id may have been archived twice, and its newest line holds its count.
+		if !slices.ContainsFunc(dst.Archived, func(o Archived) bool { return o.ID == a.ID && o.At.Equal(a.At) }) {
 			next.Archived = append(next.Archived, a)
+		}
+	}
+	// Whichever copy of an item stands, a session goes on with the lower count.
+	for _, q := range []State{dst, src} {
+		for _, w := range q.WorkItems {
+			i, ok := next.indexOf(w.ID)
+			if !ok || onParentsCount(w) {
+				continue
+			}
+			o := &next.WorkItems[i]
+			if n, had := countLeft(next, *o); q.keeps(w) != nil && (!had || *q.keeps(w) < n) {
+				o.RunsKept = q.keeps(w)
+			}
 		}
 	}
 	// History never keeps live work from moving.
@@ -385,7 +408,8 @@ func mergeQueue(dst, src State, copied map[string]bool) (next State, moved []Wor
 	if next.Goal == "" {
 		next.Goal = src.Goal
 	}
-	next.SchemaVersion = SchemaVersion
+	// A queue already raised carries fields the other version has no room for.
+	next.SchemaVersion = max(dst.SchemaVersion, src.SchemaVersion)
 	next.Rev++
 	return next, moved, kept
 }

@@ -1,18 +1,9 @@
 // `fugaro runs watch`: the long-run triage, printed (O14c, BF2 slice 1).
 //
-// A run can outlive its usefulness without failing, and the daemon decides
-// what to do about one (O14a's rule, acted on by O14b's seams). That decision
-// is otherwise only visible after the fact, in the one line of audit the tick
-// leaves once it has already acted. This command prints it first, for every run
-// in the window, so a person can read what the daemon would decide before it
-// does.
-//
-// What makes the print worth reading is that it is not a second opinion. The
-// rule is orchestrator.Triage and the reading is GatherTriageInput, the same
-// two functions the daemon's tick calls (the daemon then drops CI, D5453), and the threshold is TriageAfter's own
-// ceiling for the run's mode — the same expression the cycle builds its targets
-// with. Nothing here re-implements a gate, and no number here is this file's
-// own.
+// A run can outlive its usefulness without failing. This command prints what the
+// triage rule (orchestrator.Triage) says of every run in the window, over the
+// reading GatherTriageInput makes and the threshold TriageAfter answers. Nothing
+// acts on the answer: the daemon lands and moves pull requests by its own steps.
 //
 // It is a reading and nothing else, which is the whole of what D1247 asks of
 // it: no record, no audit line, no cancel marker, no work item, and no host
@@ -20,12 +11,7 @@
 // --apply, no --yes, no --force — so there is no argv that reaches a write from
 // here, and the L2 review can check that by mutation rather than by trust.
 //
-// The one figure this command has to derive for itself is the age. The daemon
-// ages a run from the intent it wrote into its own database node, which a
-// reader of the runs bucket has no part of and no permission to read. A run ID
-// is minted with the run's own start time (task.NewRunID), so the age printed
-// here is the run's mint time against now: the closest reading available
-// outside the daemon, and the one the document names as age_seconds.
+// The age is the run's mint time (task.NewRunID) against now.
 package cli
 
 import (
@@ -74,8 +60,8 @@ var openWatchProvider = OpenProvider
 
 // runsWatchOptions is runs watch's own flags: the window runs ls lists, and the
 // document. There is deliberately no flag beyond these — a flag that acted
-// would make an argv from this command a way to merge or cancel a run, which is
-// the daemon's to do on evidence and never a person's on a listing.
+// would make an argv from this command a way to merge or cancel a run, and a
+// listing is no evidence for either.
 type runsWatchOptions struct {
 	cloud              cloudOptions
 	repo, since, batch string
@@ -123,9 +109,8 @@ type watchRow struct {
 type watchDoc struct {
 	Version int    `json:"version"`
 	Project string `json:"project"`
-	// ThresholdSeconds is what a run is judged against: the ladder's ceiling
-	// for the default mode, which is the threshold the daemon's own cycle
-	// builds its targets with. It is in the document because an outcome is not
+	// ThresholdSeconds is what a run is judged against: the ceiling for the
+	// default mode. It is in the document because an outcome is not
 	// readable without it — the same recommend-only means something else
 	// against a different ceiling.
 	ThresholdSeconds int64 `json:"threshold_seconds"`
@@ -142,30 +127,23 @@ func newRunsWatchCmd() *cobra.Command {
 	var o runsWatchOptions
 	cmd := &cobra.Command{
 		Use:   "watch",
-		Short: "Print the triage the daemon would decide about the window's long runs",
-		Long: "Print, for every run in the window, what the daemon's long-run triage would\n" +
-			"decide about it: the outcome, the closed codes behind it, the input nobody\n" +
-			"could read, and the threshold the decision is taken against.\n\n" +
+		Short: "Print what the triage rule says of the window's long runs",
+		Long: "Print, for every run in the window, what the long-run triage rule says of it:\n" +
+			"the outcome, the closed codes behind it, the input nobody could read, and the\n" +
+			"threshold it is taken against. Nothing acts on the outcome.\n\n" +
 			"The window is runs ls's: the same --repo, --all, --mine, --since and --batch,\n" +
-			"and the same listing behind them. Each run of it is read the way the daemon\n" +
-			"reads one — its record from its own storage, its pull request and its checks\n" +
-			"from the host the run's repository is on, and the findings artifact it\n" +
-			"finalized with — and the outcome is the rule's own, so the print is what the\n" +
-			"daemon would decide and not a second opinion about it, with one exception:\n" +
-			"the daemon's triage reads CI as unknown, whatever the host answers here.\n\n" +
+			"and the same listing behind them. Each run is read from its record and its\n" +
+			"findings artifact in its own storage, and from its pull request and its checks\n" +
+			"on the host.\n\n" +
 			"This command changes nothing at all. It writes no record, no audit line, no\n" +
 			"cancel marker and no work item, it merges nothing, it cancels nothing, and it\n" +
-			"has no flag that acts on a run: everything the triage does is the daemon's,\n" +
-			"on its own evidence, and this is the reading a person takes before that.\n\n" +
+			"has no flag that acts on a run.\n\n" +
 			"An input that cannot be read is never an error: the rule answers\n" +
 			"recommend-only, which merges, cancels and restarts nothing, and the print\n" +
 			"names the input — record, findings, changed paths or ci — beside the outcome.\n" +
 			"A run under the threshold is printed as not-due: the rule read nothing about\n" +
 			"it, and that is not one of the four outcomes.\n\n" +
-			"The age is the run's own mint time against now. The daemon ages a run from\n" +
-			"the attempt it recorded in its own database, which this command does not\n" +
-			"read: the two agree to the minute for a run the daemon started, and a run\n" +
-			"somebody else started has no attempt for the daemon to age at all.\n\n" +
+			"The age is the run's own mint time against now.\n\n" +
 			"--json prints {version, project, threshold_seconds, runs[], warnings}; runs\n" +
 			"carries {run, repo, age_seconds, outcome, reasons[], unreadable,\n" +
 			"without_a_person}.",
@@ -280,7 +258,7 @@ func watchRead(ctx context.Context, env *cloudEnv, o *runsWatchOptions, since ti
 		// A host that cannot be built is not a failure of the print: the rule
 		// reads it as CI nobody could read and answers recommend-only, which is
 		// the same answer the daemon gives a project whose provider settings
-		// are incomplete (orchestratorTriageSeams).
+		// are incomplete.
 		warn("no code host is configured, so no run's checks are read: %v", err)
 		open = nil
 	}
@@ -298,19 +276,17 @@ func watchRead(ctx context.Context, env *cloudEnv, o *runsWatchOptions, since ti
 	return doc, nil
 }
 
-// watchInput is the daemon's own reading of one run, made with the two
-// functions the daemon makes it with: the record out of the run's own storage
-// and GatherTriageInput, over the host for the run's repository.
+// watchInput is the rule's reading of one run: the record out of the run's own
+// storage and GatherTriageInput, over the host for the run's repository.
 //
-// The repository is resolved the way the daemon's repoFor resolves it —
-// followUpsRepo over the run's launcher-written task and the slug the run was
-// found under — and never out of the record's own repo field, which the job
+// The repository is resolved by followUpsRepo over the run's launcher-written task and the slug the run was
+// found under, and never out of the record's own repo field, which the job
 // writes: a job that could name another repository would have this command ask
 // a forge about a repository the run never touched (F24, F30).
 //
 // Every reading that cannot be made leaves the rule's own unreadable input
 // rather than an error: a run whose repository this machine cannot resolve is
-// read with no host, exactly as the daemon reads it, and the rule answers
+// read with no host, and the rule answers
 // recommend-only with the input named.
 func watchInput(ctx context.Context, env *cloudEnv, open gitprov.Opener, kind string, opened map[string]gitprov.Provider, warn func(string, ...any), ref task.Ref, row runview.Row) (orchestrator.TriageInput, error) {
 	store := runstore.Open(env.bucket.Bucket, ref.Slug, ref.RunID)
@@ -331,9 +307,7 @@ func watchInput(ctx context.Context, env *cloudEnv, open gitprov.Opener, kind st
 	}
 	spec, err := store.ReadTask(ctx)
 	if err != nil || spec == nil {
-		// The daemon's repoFor reads the task the same way and falls back to
-		// the item's repository: a task nobody can read leaves the run's
-		// repository to this machine's config, which is the same answer here.
+		// A task nobody can read leaves the run's repository to this machine's config.
 		spec = &task.Spec{}
 	}
 	repo, err := followUpsRepo(ctx, env, ref.Slug, ref.RunID, spec)
@@ -353,8 +327,7 @@ func watchInput(ctx context.Context, env *cloudEnv, open gitprov.Opener, kind st
 // this command: the credential a real provider mints is cached inside it, and a
 // provider opened per run would mint one per run and hold none.
 //
-// The kind comes from the project config's own answer for the repository, as
-// the daemon's provider reads it, and the opener is the one this command built
+// The kind comes from the project config's own answer for the repository, and the opener is the one this command built
 // once from its environment.
 func watchProvider(ctx context.Context, env *cloudEnv, open gitprov.Opener, kind string, opened map[string]gitprov.Provider, warn func(string, ...any), repo string) (gitprov.Provider, error) {
 	if repo == "" {
@@ -422,10 +395,7 @@ func watchLines(s string) []string {
 }
 
 // watchCell is a row's TRIAGE cell: the outcome, the codes behind it, and the
-// input nobody could read. It is composed the way the tick composes its own
-// audit line — the outcome, a colon, the codes — so a person reading this
-// before the daemon acts and the log afterwards read the same words for the
-// same decision.
+// input nobody could read.
 func watchCell(r watchRow) string {
 	if r.Outcome == watchNotDue {
 		return watchNotDue

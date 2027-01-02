@@ -26,6 +26,10 @@ Success: `{execution, job, log_url}`. A probe: `{admitted}`. A refusal is `{erro
 `launch_held` and the non-refusal `unknown`. The message is `the credentials service refused the launch: <reason>; nothing started`, the reason fixed per
 type (`identitywire.LaunchReason`), under 140 characters.
 
+A run refused for what its orchestrator intent says is a `no_scope` with the cause in `reason`, one of
+`identitywire.IntentReason`'s words; the message and the audit line say that cause. The type stays one every release
+knows, so an older CLI drops its claim. The rule is in `docs/orchestrator-reliability/state-v10.md`.
+
 A resumed run is signed its paused run's recorded context repositories, only while the pause names this run, is not
 cancelled, the task asks for no more, and `allow_repos` (and a person's viewer role) still admits each. Otherwise the
 launch is refused: `resume_refused` where the ask holds a slip, `no_scope` where it holds none. An older CLI reads

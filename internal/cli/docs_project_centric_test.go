@@ -1659,7 +1659,7 @@ var chk49Citations = []chkCitation{
 	{"internal/runstore/runstore.go", "runRefRE"},
 	{"internal/runstore/runstore.go", "func ParseRef"},
 	{"internal/cli/exec.go", "os.Getenv(\"FUGARO_RUN\")"},
-	{"internal/runner/runner.go", "r.d.Store.ReadTask(ctx)"},
+	{"internal/runner/runner.go", "r.d.Store.ReadTaskDigest(ctx)"},
 	{"internal/backend/gcp/names.go", "func BucketCondition"},
 	{"internal/runner/project.go", "The run stops before any lease exists"},
 	{"internal/infra/spec.go", "env[MaxRunUSDEnv]"},

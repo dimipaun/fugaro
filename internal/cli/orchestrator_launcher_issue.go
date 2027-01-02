@@ -337,9 +337,17 @@ func (l *orchestratorLauncher) blockUnreadableTicket(ctx context.Context, spec o
 // The stamp is the database server's clock (D1230) and never the daemon's own:
 // this is a write under the state's subtree like any other, and a local clock
 // is exactly what no stamp there may come from.
+//
+// While a task is prepared the write waits for the intent (deferred).
 func (l *orchestratorLauncher) writeItem(ctx context.Context, itemID string, patch func(s orchestrator.State, w orchestrator.WorkItem, now time.Time) (orchestrator.State, error)) error {
 	if l.now == nil {
 		return orchestrator.ErrNoServerTime
+	}
+	if l.deferred != nil {
+		later := *l
+		later.deferred = nil
+		*l.deferred = func(ctx context.Context) error { return later.writeItem(ctx, itemID, patch) }
+		return nil
 	}
 	now, ok := l.now()
 	if !ok {
@@ -393,11 +401,22 @@ func blockUnreadableState(s orchestrator.State, w orchestrator.WorkItem, note st
 		blocked := orchestrator.PhaseBlocked
 		op.Phase = &blocked
 	}
+	var ops []orchestrator.Op
 	if id := openAttempt(s, w.ID); id != "" {
 		abandoned := orchestrator.OutcomeAbandoned
 		op.Intent = &orchestrator.IntentOp{ID: id, Outcome: &abandoned}
+	} else if !w.Phase.Done() {
+		// A picked move's item, with no attempt to close: with its approval left on,
+		// the same move would be picked and refused every cycle.
+		queued, blocked, off := orchestrator.PhaseQueued, orchestrator.PhaseBlocked, true
+		if w.Phase == orchestrator.PhaseFailed {
+			// failed reaches blocked only through queued.
+			ops = append(ops, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: &orchestrator.WorkItemOp{ID: w.ID, Phase: &queued}})
+		}
+		op.Phase, op.ClearApproval = &blocked, &off
 	}
-	return orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{{Op: orchestrator.OpWorkItemUpsert, WorkItem: &op}}}, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
+	ops = append(ops, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: &op})
+	return orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: ops}, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
 }
 
 // issueReadIsPermanent reports whether a refused read is a refusal that asking
@@ -438,6 +457,10 @@ func issueUnreadableNote(err error, repo, external string) string {
 func requeueBodyChangedState(s orchestrator.State, w orchestrator.WorkItem, body string, now time.Time) (orchestrator.State, error) {
 	blocked, queued, note := orchestrator.PhaseBlocked, orchestrator.PhaseQueued, issueBodyChangedNote
 	op := orchestrator.WorkItemOp{ID: w.ID, BodySHA256: &body, Phase: &blocked, Note: &note}
+	if w.Phase == orchestrator.PhaseFailed {
+		// A picked move's item: failed reaches queued, and not blocked.
+		op.Phase = nil
+	}
 	if id := openAttempt(s, w.ID); id != "" {
 		abandoned := orchestrator.OutcomeAbandoned
 		op.Intent = &orchestrator.IntentOp{ID: id, Outcome: &abandoned}
