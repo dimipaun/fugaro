@@ -92,9 +92,28 @@ module "profile_job" {
   # The credentials service starts the job for a launcher (the launch route).
   # Written out like profile_job_invoker's member, so the cover names its kind.
   launch_member = var.credentials_service == null ? "" : "serviceAccount:${var.credentials_service.account_id}@${var.project}.iam.gserviceaccount.com"
+  # It also reads the job, where the installation opted in to Cloud Batch.
+  read_member = try(var.credentials_service.batch_on, false) ? "serviceAccount:${var.credentials_service.account_id}@${var.project}.iam.gserviceaccount.com" : ""
 
   # The bucket grant waits for the installation that
   # creates the bucket this job's environment names.
+  depends_on = [module.installation, google_project_iam_custom_role.job_reader]
+}
+
+# One permission, bound per job in modules/profilejob. roles/run.viewer would
+# read every service and execution of the project. A deleted role keeps its id
+# for seven days and cannot be created again for weeks after, so an opt-out
+# drops the bindings above and keeps the role (batch_role).
+resource "google_project_iam_custom_role" "job_reader" {
+  count = try(var.credentials_service.batch_on || var.credentials_service.batch_role, false) ? 1 : 0
+
+  project     = var.project
+  role_id     = "fugaroJobReader"
+  title       = "Fugaro job reader"
+  description = "Reads a job-shape job's definition, which a Cloud Batch launch runs."
+  permissions = ["run.jobs.get"]
+
+  # A fresh project has no IAM API until the installation enables it.
   depends_on = [module.installation]
 }
 

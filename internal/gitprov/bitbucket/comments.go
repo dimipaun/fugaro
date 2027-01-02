@@ -35,12 +35,13 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 )
 
-// maxPages bounds the comment listing: a pull request with more pages
-// than this is refused rather than read without end.
+// maxPages bounds a listing (eachPage): one with more pages than this is
+// refused rather than read without end.
 const maxPages = 20
 
 // user is an account in a Bitbucket response; null for a deleted one.
 type user struct {
+	Type        string `json:"type"` // app_user is a bot
 	UUID        string `json:"uuid"`
 	AccountID   string `json:"account_id"`
 	DisplayName string `json:"display_name"`
@@ -59,6 +60,8 @@ func (u *user) uuid() string {
 	}
 	return u.UUID
 }
+
+func (u *user) bot() bool { return u != nil && u.Type == "app_user" }
 
 func (u *user) displayName() string {
 	if u == nil {
@@ -169,8 +172,7 @@ func (p *Provider) ownIdentities(selfUUID string) map[string]bool {
 // Comments implements gitprov.Provider: every published comment on the
 // pull request, oldest first. Bitbucket has no review summaries, so no
 // comment is a gitprov.CommentReview. Collaborator is always true:
-// Bitbucket has no author association, and followup.trusted is its only
-// author rule.
+// Bitbucket has no author association.
 func (p *Provider) Comments(ctx context.Context, number int) ([]gitprov.Comment, error) {
 	if number <= 0 {
 		return nil, fmt.Errorf("listing the comments of pull request #%d: not a pull request number", number)
@@ -216,6 +218,7 @@ func (p *Provider) Comments(ctx context.Context, number int) ([]gitprov.Comment,
 		cm := gitprov.Comment{
 			ID: strconv.Itoa(c.ID), Kind: gitprov.CommentGeneral,
 			Author: c.User.displayName(), AuthorID: c.User.accountID(), Collaborator: true,
+			AuthorUUID: c.User.uuid(), Bot: c.User.bot(),
 			Self:      own[c.User.uuid()],
 			SelfKnown: selfKnown,
 			Deleted:   c.Deleted,
@@ -253,32 +256,41 @@ func threadRoot(c *comment, byID map[int]*comment) *comment {
 	return c
 }
 
-// listComments reads every page of the pull request's comments, following
-// the body's "next" only on the API's own scheme and host, and at most
-// maxPages pages.
+// listComments reads every page of the pull request's comments.
 func (p *Provider) listComments(ctx context.Context, number int) ([]comment, error) {
 	var all []comment
-	path := p.prPath(fmt.Sprintf("/%d/comments?pagelen=100", number))
-	for pages := 0; path != ""; pages++ {
-		if pages == maxPages {
-			return nil, fmt.Errorf("listing the comments of pull request #%d: more than %d pages", number, maxPages)
-		}
-		var page struct {
-			Values []comment `json:"values"`
-			Next   string    `json:"next"`
-		}
-		if err := p.api.Do(ctx, "GET", path, nil, &page); err != nil {
-			return nil, fmt.Errorf("listing the comments of pull request #%d: %w", number, err)
-		}
-		all = append(all, page.Values...)
-		path = ""
-		if page.Next != "" {
-			next, err := p.api.PagePath(page.Next)
-			if err != nil {
-				return nil, fmt.Errorf("listing the comments of pull request #%d: %w", number, err)
-			}
-			path = next
-		}
+	err := eachPage(ctx, p.api, p.prPath(fmt.Sprintf("/%d/comments?pagelen=100", number)), func(page []comment) error {
+		all = append(all, page...)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing the comments of pull request #%d: %w", number, err)
 	}
 	return all, nil
+}
+
+// eachPage hands each page's values to each (nil when the answer has none),
+// following the body's "next" only on the API's own scheme and host, and at
+// most maxPages pages. A failed request's error is returned as it is.
+func eachPage[T any](ctx context.Context, api *httpjson.Client, path string, each func([]T) error) error {
+	for range maxPages {
+		var page struct {
+			Values []T    `json:"values"`
+			Next   string `json:"next"`
+		}
+		if err := api.Do(ctx, "GET", path, nil, &page); err != nil {
+			return err
+		}
+		if err := each(page.Values); err != nil {
+			return err
+		}
+		if page.Next == "" {
+			return nil
+		}
+		var err error
+		if path, err = api.PagePath(page.Next); err != nil {
+			return err
+		}
+	}
+	return fmt.Errorf("more than %d pages", maxPages)
 }

@@ -1192,6 +1192,7 @@ func TestWorkspaceModeRefusesEveryOtherRoute(t *testing.T) {
 		{PersonalPoolEditPath, false},
 		{SlipClaimPath, true},
 		{WorkflowSecretsPath, true},
+		{FollowUpTrustPath, true},
 		{BuildTokenPath, false},
 	} {
 		t.Run(tc.path, func(t *testing.T) {

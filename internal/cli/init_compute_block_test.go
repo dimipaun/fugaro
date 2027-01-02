@@ -45,14 +45,10 @@ import (
 // The other half -- the selection -- is `fugaro backends use`, and the one line
 // this stage ends with (backends_use_test.go).
 
-// computeOwnPin is the base image of an installation that may run on Batch: an
-// image of the installation's own Artifact Registry. The rig's own computePin is
-// the release pin through the remote repository, which the block's readers
-// refuse, so the cases that expect a block recorded need this one.
+// computeOwnPin is a base image in the installation's own Artifact Registry.
 const computeOwnPin = "us-east5-docker.pkg.dev/" + initProject + "/" + infra.BaseRegistry + "/fugaro-base:1.2.3"
 
-// computePinDigest is a release pin with the digest its shape requires, for the
-// case that pins the refusal's own wording.
+// computePinDigest is a release pin with the digest its shape requires.
 var computePinDigest = "us-east5-docker.pkg.dev/" + initProject + "/" + infra.GhcrRegistry +
 	"/acme/fugaro-base:1.2.3@" + cdg([]byte("the release pin"))
 
@@ -91,12 +87,11 @@ func localBatchBlock(t *testing.T, r *initRig) *localcfg.Batch {
 
 // retiredBatchBlock writes the `batch:` block the release before this one left
 // on a machine's file: the fields this stage fills, the opt-in fact an operator
-// recorded, and the two facts this release retires -- `secrets`, the Secret
-// Manager mounts a launch stopped carrying, and `seal_key`, the key fact
+// recorded, and the retired facts -- `secrets`, `image` and `service_account`,
+// which the credentials service settles itself, and `seal_key`, the key fact
 // `fugaro update` wrote out of the compute root's own output before a run's
 // identity came from the claims service (R10). The caller chooses which of the
-// two it carries, so each is pinned on its own mechanism: the mounts leave with
-// the block's merge, the key with the write the file's own text forces.
+// two sets it carries, so each is pinned on its own.
 //
 // The key is written the way that release wrote it -- a KMS version path and
 // the public key as a BLOCK SCALAR -- which is the shape a rewrite has to
@@ -113,14 +108,14 @@ func localBatchBlock(t *testing.T, r *initRig) *localcfg.Batch {
 func retiredBatchBlock(t *testing.T, r *initRig, secrets, key bool) {
 	t.Helper()
 	block := "batch:\n" +
-		"  image: " + computeOwnPin + "\n" +
 		"  boot_image: projects/" + initProject + "/global/images/family/" + infra.PreloadedImage(computeOwnPin) + "\n" +
 		"  network: " + infra.DefaultNetwork(initProject) + "\n" +
 		"  subnetwork: " + infra.DefaultSubnetwork(initProject, updateBatchRegion) + "\n" +
-		"  service_account: fugaro-acme-web@proj-1234.iam.gserviceaccount.com\n" +
 		"  opt_in: " + localcfg.BatchOptInOn + "\n"
 	if secrets {
-		block += "  secrets:\n    FUGARO_RUN_TOKEN: projects/" + initProject + "/secrets/run-token\n"
+		block += "  image: " + computeOwnPin + "\n" +
+			"  service_account: fugaro-acme-web@proj-1234.iam.gserviceaccount.com\n" +
+			"  secrets:\n    FUGARO_RUN_TOKEN: projects/" + initProject + "/secrets/run-token\n"
 	}
 	if key {
 		version, publicKey := sealKeyFact(t)
@@ -226,18 +221,12 @@ func TestComputeStageRecordsTheBatchBlock(t *testing.T) {
 	for _, f := range []struct {
 		key, got, want string
 	}{
-		// The image is the config's own base, which is the one field no root
-		// output answers.
-		{"image", b.Image, computeOwnPin},
 		// The family the preload publishes, as the resource name a run's
 		// bootDisk.image takes: the root's own output, which the module
 		// derives from the same pin.
 		{"boot_image", b.BootImage, "projects/" + initProject + "/global/images/family/" + infra.PreloadedImage(computeOwnPin)},
 		{"network", b.Network, infra.DefaultNetwork(initProject)},
 		{"subnetwork", b.Subnetwork, infra.DefaultSubnetwork(initProject, "us-east5")},
-		// The project's one run account: the block carries one account for
-		// every workflow, so it is written only when there is exactly one.
-		{"service_account", b.ServiceAccount, "fugaro-acme-web@proj-1234.iam.gserviceaccount.com"},
 	} {
 		if f.got != f.want {
 			t.Errorf("batch.%s = %q, want %q", f.key, f.got, f.want)
@@ -246,7 +235,7 @@ func TestComputeStageRecordsTheBatchBlock(t *testing.T) {
 	// The fields a root output cannot answer are left OUT rather than filled
 	// with a guess: empty means the backend's own default, and the socket gid
 	// is a fact about the boot image's build.
-	if b.MachineType != "" || b.SocketGID != 0 || b.Secrets != nil || b.TaskTimeout.Set {
+	if b.MachineType != "" || b.SocketGID != 0 || b.TaskTimeout.Set {
 		t.Errorf("the stage wrote a field no output answers: %+v", b)
 	}
 	// The selection is the owner's next command and not this stage's.
@@ -264,13 +253,12 @@ func TestComputeStageRecordsTheBatchBlock(t *testing.T) {
 
 // TestComputeStageLeavesAFieldTheOwnerWroteAlone: the merge is field by field
 // over the block the machine already has, and the owner's value wins. An
-// installation whose owner set a machine type and measured the socket gid --
-// and pointed the block at an image of their own -- keeps all three, and the
+// installation whose owner set a machine type and measured the socket gid
+// keeps both, and the
 // fields they left empty are the ones this run fills.
 func TestComputeStageLeavesAFieldTheOwnerWroteAlone(t *testing.T) {
 	r := computeBlockRig(t)
 	r.appendConfig(t, `batch:
-  image: us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro:9
   machine_type: e2-standard-4
   socket_gid: 989
 `)
@@ -282,13 +270,10 @@ func TestComputeStageLeavesAFieldTheOwnerWroteAlone(t *testing.T) {
 	if b == nil {
 		t.Fatalf("the provisioning dropped the owner's block:\n%s\n%s", readFileString(t, r.cfg), out)
 	}
-	if b.Image != "us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro:9" {
-		t.Errorf("batch.image = %q, want the image the owner recorded", b.Image)
-	}
 	if b.MachineType != "e2-standard-4" || b.SocketGID != 989 {
 		t.Errorf("the owner's machine_type/socket_gid were overwritten: %+v", b)
 	}
-	if b.BootImage == "" || b.Network == "" || b.Subnetwork == "" || b.ServiceAccount == "" {
+	if b.BootImage == "" || b.Network == "" || b.Subnetwork == "" {
 		t.Errorf("the fields the owner left empty were not filled: %+v", b)
 	}
 }
@@ -308,7 +293,7 @@ func TestComputeStageLeavesAFieldTheOwnerWroteAlone(t *testing.T) {
 func TestComputeStageKeepsTheOptInFactAndDropsTheKeyFact(t *testing.T) {
 	r := computeBlockRig(t)
 	version, publicKey := sealKeyFact(t)
-	r.appendConfig(t, "batch:\n  image: us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro:9\n  opt_in: in\n"+
+	r.appendConfig(t, "batch:\n  opt_in: in\n"+
 		"  seal_key:\n    version: "+version+"\n    public_key: |\n"+indentLines(publicKey, "      "))
 	out, err := provisionBatch(t, r)
 	if err != nil {
@@ -326,34 +311,23 @@ func TestComputeStageKeepsTheOptInFactAndDropsTheKeyFact(t *testing.T) {
 		t.Errorf("the converge left the key fact in the file:\n%s", got)
 	}
 	// The fields a root output answers are still filled, the fields no output
-	// answers are still left out rather than guessed, and the owner's own value
-	// for the image is still the one that stays.
-	if b.BootImage == "" || b.Network == "" || b.Subnetwork == "" || b.ServiceAccount == "" {
+	// answers are still left out rather than guessed.
+	if b.BootImage == "" || b.Network == "" || b.Subnetwork == "" {
 		t.Errorf("the fields the owner left empty were not filled: %+v", b)
 	}
 	if b.MachineType != "" || b.SocketGID != 0 {
 		t.Errorf("the stage wrote a field no output answers: %+v", b)
 	}
-	if b.Image != "us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro:9" {
-		t.Errorf("batch.image = %q, want the image the owner recorded", b.Image)
-	}
 }
 
-// TestSameBatchComparesTheOptInFactAndTheSecrets: two blocks that differ in
-// either fact the file may still carry are not the same block, so the stage's
-// own "already what this run would write" answer cannot be reached by ignoring
-// them -- a comparison that did would let a converge report a block unchanged
-// while the file it holds says something else about the installation. The
-// retired mounts are the case that matters: they are gone from the merged block
-// whatever the file holds, and this comparison is the whole of what makes the
-// write happen for a machine whose block is otherwise current.
-func TestSameBatchComparesTheOptInFactAndTheSecrets(t *testing.T) {
-	base := localcfg.Batch{Image: "image", OptIn: localcfg.BatchOptInOn}
+// TestSameBatchComparesTheOptInFact: two blocks that differ in it are not the
+// same block, or a converge would report a block unchanged while the file says
+// something else about the installation.
+func TestSameBatchComparesTheOptInFact(t *testing.T) {
+	base := localcfg.Batch{MachineType: "m", OptIn: localcfg.BatchOptInOn}
 	same := base
-	withdrawn := localcfg.Batch{Image: "image", OptIn: localcfg.BatchOptInWithdrawn}
-	absent := localcfg.Batch{Image: "image"}
-	mounted := localcfg.Batch{Image: "image", OptIn: localcfg.BatchOptInOn,
-		Secrets: map[string]string{"FUGARO_RUN_TOKEN": "projects/" + initProject + "/secrets/run-token"}}
+	withdrawn := localcfg.Batch{MachineType: "m", OptIn: localcfg.BatchOptInWithdrawn}
+	absent := localcfg.Batch{MachineType: "m"}
 	if !sameBatch(&base, &same) {
 		t.Error("two blocks carrying the same facts are not the same block")
 	}
@@ -362,9 +336,6 @@ func TestSameBatchComparesTheOptInFactAndTheSecrets(t *testing.T) {
 	}
 	if sameBatch(&base, &absent) {
 		t.Error("a block carrying the opt-in fact and one that carries none are the same block")
-	}
-	if sameBatch(&base, &mounted) {
-		t.Error("a block still mounting a secret and one that mounts nothing are the same block: the mounts are retired and the write is what removes them (R10)")
 	}
 }
 
@@ -435,76 +406,39 @@ func TestComputeStageRerunRecordsNothing(t *testing.T) {
 	}
 }
 
-// TestComputeStageRecordsNoBlockItCannotFillHonestly: the block is written or
-// nothing is, and the line on the terminal says which field stopped it. A block
-// naming an image the installation's own registry does not serve is one doctor
-// passes and the first run's pull fails on (a pull-through path is a stranger's
-// code), so the stage refuses rather than guesses -- and the case a fresh
-// installation forgives, the selection line, is not printed at all: the
-// selection would be refused for the block that is not there.
-//
-// The last case fails EARLIER than the block is formed -- a root with no base
-// image to build its preload from is refused by the stage's own plan -- which
-// is the same answer one step further back: the run stops with a line naming
-// what is missing, and no block follows it either.
-func TestComputeStageRecordsNoBlockItCannotFillHonestly(t *testing.T) {
-	for _, c := range []struct {
-		name, pin, extra, want string
-		stops                  bool
-	}{
-		{
-			name: "the tag under the remote repository",
-			pin:  computePin,
-			want: "without being a base this tool pinned for base",
-		},
-		{
-			name:  "the release pin",
-			pin:   computePinDigest,
-			extra: "image_source: ghcr.io/acme\n",
-			want:  "sh images/build-base.sh base",
-		},
-		{
-			name: "a base outside this project's registry",
-			pin:  "eu.gcr.io/other/fugaro-base:1.2.3",
-			want: "is not an image of this installation's own Artifact Registry",
-		},
-		{
-			name:  "no base image at all",
-			pin:   "",
-			want:  "needs the installation's pinned base image",
-			stops: true,
-		},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := newInitRig(t)
-			computeReadyWith(t, r, c.pin)
-			if c.extra != "" {
-				r.appendConfig(t, c.extra)
-			}
-			out, err := provisionBatch(t, r)
-			if !c.stops {
-				if err != nil {
-					t.Fatalf("%v\n%s", err, out)
-				}
-				if !strings.Contains(out, "the batch block was not recorded") {
-					t.Errorf("the terminal does not say why no block was recorded:\n%s", out)
-				}
-			} else if err == nil {
-				t.Fatalf("the run was not stopped before the block:\n%s", out)
-			}
-			if !strings.Contains(out, c.want) {
-				t.Errorf("the terminal does not say what stopped the block (want %q):\n%s", c.want, out)
-			}
-			if b := localBatchBlock(t, r); b != nil {
-				t.Fatalf("a block was recorded from %q: %+v", c.pin, b)
-			}
-			if strings.Contains(readFileString(t, r.cfg), "batch:") {
-				t.Errorf("a batch block was written for %q:\n%s", c.pin, readFileString(t, r.cfg))
-			}
-			if strings.Contains(out, "select the backend with fugaro backends use") {
-				t.Errorf("the stage named the selection command for an installation with no block:\n%s", out)
-			}
-		})
+// TestComputeStageRecordsTheBlockOfAReleasePin: an ordinary installation's base
+// is the release pin, and its block is recorded like any other's.
+func TestComputeStageRecordsTheBlockOfAReleasePin(t *testing.T) {
+	r := newInitRig(t)
+	computeReadyWith(t, r, computePinDigest)
+	r.appendConfig(t, "image_source: ghcr.io/acme\n")
+	out, err := provisionBatch(t, r)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	b := localBatchBlock(t, r)
+	if b == nil {
+		t.Fatalf("no block was recorded:\n%s", out)
+	}
+	if !strings.HasSuffix(b.BootImage, "/"+infra.PreloadedImage(computePinDigest)) || b.Network == "" || b.Subnetwork == "" {
+		t.Errorf("the block is not the one the service needs: %+v", b)
+	}
+	if !strings.Contains(out, "select the backend with fugaro backends use") {
+		t.Errorf("the stage did not name the selection command:\n%s", out)
+	}
+}
+
+// TestComputeStageRecordsNoBlockWithNoBaseImage: with no base to build the
+// preload from, the stage's own plan refuses and nothing is written.
+func TestComputeStageRecordsNoBlockWithNoBaseImage(t *testing.T) {
+	r := newInitRig(t)
+	computeReadyWith(t, r, "")
+	out, err := provisionBatch(t, r)
+	if err == nil || !strings.Contains(out, "needs the installation's pinned base image") {
+		t.Fatalf("err %v\n%s", err, out)
+	}
+	if strings.Contains(readFileString(t, r.cfg), "batch:") {
+		t.Errorf("a batch block was written:\n%s", readFileString(t, r.cfg))
 	}
 }
 
@@ -566,7 +500,7 @@ func TestUpdateRemovesTheKeyFactInPlace(t *testing.T) {
 		t.Errorf("the update dropped the operator's opt-in fact:\n%s", after)
 	}
 	b := localBatchBlock(t, r)
-	if b == nil || b.OptIn != localcfg.BatchOptInOn || b.Image != computeOwnPin || b.ServiceAccount == "" {
+	if b == nil || b.OptIn != localcfg.BatchOptInOn || b.BootImage == "" {
 		t.Errorf("the block the update left is not the installation's: %+v", b)
 	}
 	// In place, and not in place of the file: the removal is a write of the
@@ -611,8 +545,7 @@ func TestUpdateRemovesTheKeyFactWithNothingToApply(t *testing.T) {
 	if b == nil {
 		t.Fatalf("the update dropped the block:\n%s", after)
 	}
-	if b.OptIn != localcfg.BatchOptInOn || b.Image != computeOwnPin ||
-		b.BootImage == "" || b.Network == "" || b.Subnetwork == "" || b.ServiceAccount == "" {
+	if b.OptIn != localcfg.BatchOptInOn || b.BootImage == "" || b.Network == "" || b.Subnetwork == "" {
 		t.Errorf("the block the update left is not the installation's: %+v", b)
 	}
 	if got := backupHolding(t, r, "seal_key"); got == "" {
@@ -620,13 +553,10 @@ func TestUpdateRemovesTheKeyFactWithNothingToApply(t *testing.T) {
 	}
 }
 
-// TestUpdateRemovesBatchSecretsInPlace: the Secret Manager mounts a launch
-// stopped carrying leave the machine's file in the same update (R10). They go
-// by the block's own merge -- which no longer copies them -- and not by the
-// key's text-level rewrite, so this is the case that pins the second mechanism:
-// the mapping, the variable name and the secret's own resource are gone, the
-// block reads back, and the installation's own facts stand.
-func TestUpdateRemovesBatchSecretsInPlace(t *testing.T) {
+// TestUpdateRemovesTheLaunchFactsInPlace: the image, the account and the secrets
+// leave the machine's file in the same update (R10), the block reads back, and
+// the installation's own facts stand.
+func TestUpdateRemovesTheLaunchFactsInPlace(t *testing.T) {
 	r := updateRigOnTheReleaseBehind(t, true, false, launcherGrantChange(updateBatchOperator))
 	before := readFileString(t, r.cfg)
 	if !strings.Contains(before, "FUGARO_RUN_TOKEN") {
@@ -638,29 +568,22 @@ func TestUpdateRemovesBatchSecretsInPlace(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	after := readFileString(t, r.cfg)
-	for _, gone := range []string{"secrets:", "FUGARO_RUN_TOKEN", "/secrets/run-token"} {
+	for _, gone := range []string{"secrets:", "FUGARO_RUN_TOKEN", "/secrets/run-token", " image:", " service_account: fugaro-acme-web@"} {
 		if strings.Contains(after, gone) {
-			t.Errorf("the update left the retired mounts in the file (%q):\n%s", gone, after)
+			t.Errorf("the update left a retired fact in the file (%q):\n%s", gone, after)
 		}
 	}
 	b := localBatchBlock(t, r)
 	if b == nil {
 		t.Fatalf("the update dropped the block:\n%s", after)
 	}
-	if b.Secrets != nil {
-		t.Errorf("the block still mounts a secret: %v", b.Secrets)
-	}
-	if b.OptIn != localcfg.BatchOptInOn || b.Image != computeOwnPin || b.ServiceAccount == "" || b.BootImage == "" {
+	if b.OptIn != localcfg.BatchOptInOn || b.BootImage == "" {
 		t.Errorf("the update left a block that is not the installation's: %+v", b)
 	}
 }
 
-// TestNoKeyFactIsEverWritten: the block this stage writes names no key fact,
-// and neither does the code that writes it. The second half is what makes
-// BR23's deletion land -- it takes the field, its type, its validation and its
-// doc out of the tree, and a writer that named any of them would be a file that
-// deletion has to reach into -- so the pin is the writer's own source: the key
-// is the text its config file spells, and nothing else of it.
+// TestNoKeyFactIsEverWritten: the block this stage writes names no key fact, and
+// neither does the code that writes it.
 func TestNoKeyFactIsEverWritten(t *testing.T) {
 	r := computeBlockRig(t)
 	if out, err := provisionBatch(t, r); err != nil {
@@ -677,11 +600,8 @@ func TestNoKeyFactIsEverWritten(t *testing.T) {
 	code := string(data)
 	for _, name := range []string{"SealKey", "sealKey"} {
 		if strings.Contains(code, name) {
-			t.Errorf("%s names %s: this file knows the retired key only as the text its config file spells, or BR23's deletion has to reach into it", src, name)
+			t.Errorf("%s names %s: the retired key is localcfg.RetiredBatchFacts' alone", src, name)
 		}
-	}
-	if n := strings.Count(code, `"seal_key"`); n != 1 {
-		t.Errorf("%s names the retired key as text %d times, want the one list of retired facts", src, n)
 	}
 }
 

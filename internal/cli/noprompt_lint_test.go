@@ -698,6 +698,7 @@ var sanctionedSites = map[string]string{
 	// duplicated). Both are the flag's own read, so the exemption is still one
 	// site: the owner's single sanctioned confirmation (D1544, T1, D1720).
 	"managed_ask.go:askAtTerminal":          "the --ask helper, the owner's single sanctioned exemption (D1544, T1), read for the managed confirmations and for `fugaro issue submit --ask` (D1720, F24)",
+	"managed_ask.go:askNumber":              "the same --ask exemption, for a numbered list: which git account is a person's (docs/followup-trust R11), refused like askAtTerminal before anything is read",
 	"valueentry.go:readValueIn":             "the value-entry helper: a value is not a confirmation and cannot be defaulted (D1540)",
 	"restore.go:readConfirmLine":            "the line read both sanctioned helpers read through: a value's line is read here, and T6 deletes restore's confirmations, not this",
 	"secrets_hidden.go:readHiddenRaw":       "the raw read under both hidden prompts, readValue to readHidden to readHiddenLine and readHiddenPEM (D1540: value entry, not a confirmation)",

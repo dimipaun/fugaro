@@ -127,3 +127,23 @@ func TestSelfUserKeepsTheFallbackWhenTheSetMayBeIncomplete(t *testing.T) {
 		t.Fatalf("comment 151: body = %q, want the run's own marker on a comment by an unlisted account", got[0].Body)
 	}
 }
+
+func TestCommentsNameTheAccountAndTheBots(t *testing.T) {
+	p := open(t, "comments_self.json")
+	got, err := p.Comments(ctx, 12)
+	if err != nil || len(got) != 4 {
+		t.Fatalf("Comments = %+v, %v", got, err)
+	}
+	for i, want := range []struct {
+		uuid string
+		bot  bool
+	}{{"{00000000-0000-4000-8000-00000000b07e}", true}, {aliceUUID, false}, {appUUID, true}, {"", false}} {
+		if got[i].AuthorUUID != want.uuid || got[i].Bot != want.bot {
+			t.Errorf("comment %s: uuid %q, bot %v, want %+v", got[i].ID, got[i].AuthorUUID, got[i].Bot, want)
+		}
+	}
+	// The fixture holds a second listing, and an unused one fails the test.
+	if _, err := p.Comments(ctx, 12); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -27,6 +27,7 @@ D4520, D4527, D4529, D4533, D4539. What the service, relay, launcher and runner 
 | `credsvc.WorkspaceKeepWarmPath` | |
 | `credsvc.BitbucketProxyPrefix` (`gateway.GitProxyPrefix`) | a prefix; `.` and `..` segments refused |
 | `credsvc.RunProjectsPath` | |
+| `credsvc.FollowUpTrustPath` | |
 | `runstore.PausePath` | |
 | `credsvc.WorkflowSecretsPath` | mode `all` only |
 

@@ -53,8 +53,7 @@ func TestABatchLaunchCarriesTheTicketAndNothingElse(t *testing.T) {
 	}
 	// The plain budget marker is never a job variable (BR1, F21): the seal
 	// key's value is the marker's, and a job's variables are readable by every
-	// launcher the job-name condition admits and by the reaper for as long as
-	// the job is kept. A launch that spells it plainly is refused, exactly as a
+	// launcher and by the reaper for as long as the job is kept. A launch that spells it plainly is refused, exactly as a
 	// sealed one is, and nothing is created either way.
 	m, _, _, _ := newTestBackend(t, nil)
 	mark := spec()
@@ -64,16 +63,9 @@ func TestABatchLaunchCarriesTheTicketAndNothingElse(t *testing.T) {
 	}
 }
 
-// TestASealedBatchLaunchIsRefused is AB9's rule at BR1's rewrite (F21, R8): a
-// Batch launch with a sealed entry is refused, and the refusal says what the
-// new one says -- that this is about the budget token alone, and that a Batch
-// run's identity travels as its ticket.
-//
-// The sentence is pinned by three readers at once
-// (TestDocsBudgetTokenChannelAnswersTheBatchSeal and the two documents), so
-// this test holds the one thing the code owes the pin: the phrase is really in
-// what an operator reads, and it closes the sentence rather than replacing the
-// limit.
+// TestASealedBatchLaunchIsRefused is AB9's rule (F21, R8): a Batch launch with a
+// sealed entry is refused before anything is created, by the entry's name and
+// never its value, in a line short enough to read.
 func TestASealedBatchLaunchIsRefused(t *testing.T) {
 	ctx := context.Background()
 	b, bf, _, warns := newTestBackend(t, nil)
@@ -90,13 +82,8 @@ func TestASealedBatchLaunchIsRefused(t *testing.T) {
 	if !strings.Contains(err.Error(), gitops.BudgetTokenEnv) {
 		t.Errorf("the refusal does not name the entry it refused: %v", err)
 	}
-	for _, want := range []string{
-		"a Batch run's identity travels as its ticket",
-		"cannot launch any run on Batch",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not carry %q, which the two documents and their test pin: %v", want, err)
-		}
+	if msg := strings.TrimPrefix(err.Error(), backend.ErrRejected.Error()+": "); len(msg) >= 140 {
+		t.Errorf("the refusal is %d characters, want under 140: %s", len(msg), msg)
 	}
 	if n := len(bf.Creates()); n != 0 {
 		t.Fatalf("a sealed launch created %d job(s): the key would be a standing copy in the job resource", n)

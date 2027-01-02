@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/dimipaun/fugaro/internal/config"
 )
@@ -372,8 +373,8 @@ var providerResponseHeaders = []string{"Retry-After", "X-Request-Id", "Request-I
 
 // providerError is the gateway's own error for a provider's non-2xx
 // answer. Providers echo the key they were sent (masked or whole) in these,
-// so nothing of the body or its message is kept: only the error type the
-// agent acts on (from the body when it is one of Anthropic's, else from
+// so the agent gets nothing of the body or its message: only the error type it
+// acts on (from the body when it is one of Anthropic's, else from
 // the status), a generic message and an allowlist of headers.
 func providerError(w http.ResponseWriter, resp *http.Response, body []byte) string {
 	typ := errorTypeFromBody(body)
@@ -391,6 +392,71 @@ func providerError(w http.ResponseWriter, resp *http.Response, body []byte) stri
 	_, _ = fmt.Fprintf(w, `{"type":"error","error":{"type":%s,"message":%s}}`, jsonString(typ),
 		jsonString(fmt.Sprintf("fugaro: the provider answered with status %d", resp.StatusCode)))
 	return typ
+}
+
+// maxProviderDetail bounds what a refusing provider can put in the log.
+const maxProviderDetail = 300
+
+var (
+	detailTokenRE = regexp.MustCompile(`[A-Za-z0-9_*+/=.…\-]{6,}`)
+	keyPrefixRE   = regexp.MustCompile(`(?i)(^|=)g?(sk|pk|rk)[-_]`)
+)
+
+// providerErrorDetail is what the operator's log keeps of a provider's
+// refusal, without which a 400 has no cause: the error's code and message
+// (and OpenRouter's upstream text), never the raw body, with the credentials
+// sent and anything key-shaped removed.
+func providerErrorDetail(body []byte, secrets ...string) string {
+	var e struct {
+		Error struct {
+			Code     json.RawMessage `json:"code"`
+			Message  string          `json:"message"`
+			Metadata struct {
+				Raw json.RawMessage `json:"raw"`
+			} `json:"metadata"`
+		} `json:"error"`
+	}
+	// A body of another shape leaves fields empty, which is all that is lost.
+	_ = json.Unmarshal(body, &e)
+	var parts []string
+	for _, p := range []string{string(e.Error.Code), e.Error.Message, string(e.Error.Metadata.Raw)} {
+		if p != "" && p != "null" {
+			parts = append(parts, p)
+		}
+	}
+	s := strings.Join(parts, ": ")
+	for _, k := range secrets {
+		if k != "" {
+			s = strings.ReplaceAll(s, k, redacted)
+		}
+	}
+	// Quotes escaped inside the upstream text would glue to a token.
+	s = strings.ReplaceAll(s, `\"`, `"`)
+	s = detailTokenRE.ReplaceAllStringFunc(s, func(t string) string {
+		if keyShaped(t) {
+			return redacted
+		}
+		return t
+	})
+	if len(s) > maxProviderDetail {
+		s = strings.ToValidUTF8(s[:maxProviderDetail], "")
+	}
+	return s
+}
+
+// keyShaped says t could be a credential, whole or masked: a key prefix, a
+// mask, or a long segment mixing letters and digits. Model, beta and parameter
+// names are built of short or unmixed segments.
+func keyShaped(t string) bool {
+	if keyPrefixRE.MatchString(t) || strings.Contains(t, "**") || strings.Contains(t, "...") || strings.Contains(t, "…") {
+		return true
+	}
+	for _, seg := range strings.FieldsFunc(t, func(r rune) bool { return strings.ContainsRune("-_./*", r) }) {
+		if len(seg) >= 12 && strings.ContainsAny(seg, "0123456789") && strings.IndexFunc(seg, unicode.IsLetter) >= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 var providerErrTypeRE = regexp.MustCompile(`^[a-z][a-z_]{0,39}$`)

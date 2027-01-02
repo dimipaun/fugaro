@@ -62,22 +62,21 @@ func TestBackendsUseRefusesAnInstallationWithNoBlock(t *testing.T) {
 }
 
 // TestBackendsUseRefusesAnInstallationDoctorRefuses: the second fence. The
-// block is there and one of the checks it needs is not -- the job image's
-// repository -- so the selection is refused, in doctor's own words with
+// block is there and one of the checks it needs is not -- the network -- so the selection is refused, in doctor's own words with
 // doctor's own fix, and nothing is written. (The check's own test is what says
 // it is reported; here it is the GATE that is asserted, and the case is one
 // check rather than a dozen so the assertion is about the gate and not about
 // every check's text.)
 func TestBackendsUseRefusesAnInstallationDoctorRefuses(t *testing.T) {
 	r, f := newDoctorRig(t), newBatchFakes(t)
-	batchProvisionedWithout(t, r, f, batchStepRepo)
+	batchProvisionedWithout(t, r, f, batchStepNetwork)
 	r.withBatch(t, f, batchLists)
 	before := readFileString(t, r.cfgPath)
 	out, err := useBackend(t, r, backend.CloudBatch)
 	if err == nil {
 		t.Fatalf("an installation that fails a Batch check selected the backend:\n%s", out)
 	}
-	if !strings.Contains(err.Error(), "batch-job-image") || !strings.Contains(err.Error(), "fugaro doctor") {
+	if !strings.Contains(err.Error(), "batch-network") || !strings.Contains(err.Error(), "fugaro doctor") {
 		t.Errorf("the refusal does not name the failing check and the command that reports them all: %v", err)
 	}
 	if after := readFileString(t, r.cfgPath); after != before {
@@ -278,6 +277,26 @@ func TestAnOperatorsSelectionPublishesTheOptIn(t *testing.T) {
 	}
 }
 
+// After an opt-out the config still selects cloud-batch, and selecting it again
+// is the fix the opt-out names: it writes and publishes the opt-in (#7856).
+func TestSelectingCloudBatchAfterAnOptOutOptsInAgain(t *testing.T) {
+	r, f := newDoctorRig(t), newBatchFakes(t)
+	dir := sharedRuns(t)
+	asOperator(t, r)
+	batchProvisioned(t, r, f)
+	r.withBatchBlock(t, f, batchBlockWithoutOptIn+"  opt_in: withdrawn\n", batchLists+"backend: cloud-batch\nbucket_url: file://"+dir+"\n")
+	out, err := useBackend(t, r, backend.CloudBatch)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if local, pub := localOptIn(t, r.cfgPath), publishedOptIn(t, dir); local != localcfg.BatchOptInOn || pub != localcfg.BatchOptInOn {
+		t.Errorf("opt-in is %q here and %q published, want both %q\n%s", local, pub, localcfg.BatchOptInOn, out)
+	}
+	if out, err = useBackend(t, r, backend.CloudBatch); err != nil || !strings.Contains(out, "is unchanged") {
+		t.Errorf("a second selection = %v, %q, want nothing to do", err, out)
+	}
+}
+
 // TestANonOperatorsSelectionDoesNotOptIn: only an operator can opt an
 // installation in, and a person who is not one can still select the backend on
 // their own machine (R2). Nothing about the installation moves: the fact is not
@@ -345,10 +364,7 @@ func TestBackendsUseNamesTheUpdateAsTheNextStep(t *testing.T) {
 // failure of this command is about a key. Every world the gate can refuse in is
 // walked -- each Batch step missing on its own, and the block itself absent --
 // because the refusal carries doctor's own sentences, so a check whose text
-// named a key would be a sentence an operator reads. Nothing here names the
-// budget token's seal: that check is the always-a-budget plan's and fires only
-// on an installation that names a budget database, which none of these worlds
-// does (docs/compute-backend/implementation-plan.md, Task 14).
+// named a key would be a sentence an operator reads.
 func TestNoSelectionFailureMentionsAKey(t *testing.T) {
 	worlds := []string{""}
 	for _, s := range batchSteps() {

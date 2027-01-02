@@ -76,17 +76,16 @@ func TestLaunchNotDeployedOnABuiltEntryKeepsItsLine(t *testing.T) {
 
 func TestLaunchNamesTheImageEntryNotTheJobEntry(t *testing.T) {
 	f := unbuiltWorld(t, "node")
-	publishPolicy(t, f.launchBudgetFixture, unmappedRepoImagesPolicy(`"github/acme/app"`, "github/acme/app", "base"))
-	// base's job runs the marked default's image, which is node's.
-	writeCatalogRecord(t, f.cloudFixture, appSlug, "base", "sha256:"+strings.Repeat("d", 64))
+	publishPolicy(t, f.launchBudgetFixture, unmappedRepoImagesPolicy(`"github/acme/app"`, "github/acme/app", "gone"))
+	// The catalog holds no gone, so its job runs the marked default's image.
 	lc, err := localcfg.Load(os.Getenv("FUGARO_CONFIG"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	env := &cloudEnv{lc: lc}
-	got := env.unbuiltImageFix(t.Context(), &launchProjectJob{Name: gcp.ProfileJobName("standard", "base"), ProfileJob: true, Entry: "base"})
+	got := env.unbuiltImageFix(t.Context(), &launchProjectJob{Name: gcp.ProfileJobName("standard", "gone"), ProfileJob: true, Profile: "standard", Entry: "gone"})
 	if !strings.Contains(got, "no image built yet: fugaro image build node") {
-		t.Fatalf("fix = %q, want node (the image), not base (the job)", got)
+		t.Fatalf("fix = %q, want node (the image), not gone (the job)", got)
 	}
 }
 
@@ -112,7 +111,7 @@ func TestLaunchLineOfALongEntryStaysUnder140(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fix := (&cloudEnv{lc: lc}).unbuiltImageFix(t.Context(), &launchProjectJob{Name: gcp.ProfileJobName("standard", long), ProfileJob: true, Entry: long})
+	fix := (&cloudEnv{lc: lc}).unbuiltImageFix(t.Context(), &launchProjectJob{Name: gcp.ProfileJobName("standard", long), ProfileJob: true, Profile: "standard", Entry: long})
 	if !strings.Contains(fix, long) || len(fix+"; nothing started") > 140 {
 		t.Fatalf("fix = %q (%d with the suffix)", fix, len(fix+"; nothing started"))
 	}

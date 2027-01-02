@@ -1519,6 +1519,51 @@ func TestFollowUpLineCountsAllUntrusted(t *testing.T) {
 	}
 }
 
+// diagnose says why each author counted; a record from before the reasons
+// shows the counts alone (TestDiagnoseFollowUp).
+func TestDiagnoseFollowUpReasons(t *testing.T) {
+	line := followUpLine(&runstore.FollowUp{PR: 7, PreviousRun: "20260101-000000-0000", Session: "fresh", Comments: 6,
+		Authors:       map[string]int{"ana": 3, "mia": 3},
+		AuthorReasons: map[string][]string{"ana": {"write_access", "listed"}, "mia": {"fugaro_role"}}})
+	if want := "6 comments from ana (3, write access, listed), mia (3, Fugaro role)"; !strings.HasSuffix(line, want) {
+		t.Fatalf("line = %q, want it to end %q", line, want)
+	}
+}
+
+// diagnose shows each author's link state and the trust notes, and names that
+// redaction makes one keep every reason and the worst link state.
+func TestDiagnoseFollowUpLinks(t *testing.T) {
+	const secret = "ghp_test0123456789abcdef"
+	t.Setenv("FUGARO_BITBUCKET_TOKEN", secret)
+	f := newCloudFixture(t)
+	root, id := runIDAt(1, "090000", "aaaa"), runIDAt(0, "000100", "bbbb")
+	seedSpec(t, f, followUpSpec(id, root, root, 7), false)
+	rec := prRecord(id, "", 7, 1)
+	rec.Branch = "fugaro/" + root
+	rec.FollowUp = &runstore.FollowUp{PR: 7, PreviousRun: root, Session: "fresh", Comments: 5,
+		Authors:       map[string]int{"[REDACTED]": 1, secret: 1, "ana": 1, "bob": 1, "cyd": 1},
+		AuthorReasons: map[string][]string{"[REDACTED]": {"listed"}, secret: {"listed"}, "ana": {"listed"}, "bob": {"listed"}, "cyd": {"listed"}},
+		AuthorLinks:   map[string]string{"[REDACTED]": "linked", secret: "not_linked", "ana": "linked", "bob": "unknown"},
+		TrustNotes:    []string{"refused: " + secret, "two", "three", "four"}}
+	writeRecord(t, f, id, rec)
+
+	human, _, err := execute(t, "diagnose", id)
+	want := "5 comments from [REDACTED] (2, listed, not linked), ana (1, listed, linked), bob (1, listed, link unknown), cyd (1, listed)\n" +
+		"Trust:    refused: [REDACTED]\nTrust:    two\nTrust:    three\n"
+	if err != nil || !strings.Contains(human, want) || strings.Contains(human, "four") {
+		t.Fatalf("human diagnose lacks %q (%v):\n%s", want, err, human)
+	}
+	out, _, err := execute(t, "diagnose", "--json", id)
+	var d Diagnosis
+	if err != nil || json.Unmarshal([]byte(out), &d) != nil || strings.Contains(out, secret) {
+		t.Fatalf("diagnose --json = %s, %v", out, err)
+	}
+	if fu := d.FollowUp; fu.AuthorLinks["[REDACTED]"] != "not_linked" || fu.AuthorLinks["bob"] != "unknown" ||
+		strings.Join(fu.AuthorReasons["[REDACTED]"], ",") != "listed" || len(fu.TrustNotes) != 3 {
+		t.Fatalf("follow_up = %+v", fu)
+	}
+}
+
 func TestDiagnoseHaltBlock(t *testing.T) {
 	f := newCloudFixture(t)
 	const id = "20260927-100000-abcd"

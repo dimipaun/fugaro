@@ -2229,28 +2229,22 @@ const SecretExpiryLayout = "2006-01-02"
 //
 // Most fields are what the compute root's apply already produces and
 // internal/infra/compute.go's ComputeOutputs already decodes (the machine
-// type, the preloaded boot image family, the network, the subnetwork, the run
-// account, and the socket gid Task 6 reads off the VM it builds the image on).
-// Image and TaskTimeout are the two batch.New requires that no output carries
-// yet: the image a run's job runs is a per-workflow fact
-// (backend/batch.Options.Image's own comment), and on Batch there is no
-// deployed job to read a timeout back from, so both are recorded here as the
-// installation's answers until the task that resolves them per workflow does.
+// type, the preloaded boot image family, the network, the subnetwork, and the
+// socket gid Task 6 reads off the VM it builds the image on).
+// The image and the account are not fields: the credentials service takes the
+// first from the deployed Cloud Run job and fixes the second
+// (docs/design/cloud-batch-launch.md).
+// TaskTimeout is the one batch.New requires that no output carries: a Batch
+// run has no job of its own to read a timeout back from before it exists.
 //
 // What is checked here is the *spelling* of each field — this file is where an
 // operator writes it, so a typo must fail at parse rather than at the first
 // launch. The rules that need more than one field, or a workflow to be
 // involved (the subnetwork being in the backend's region, a Docker workflow on
-// an installation with no gid recorded, the default Compute Engine account),
-// stay where they are enforced: internal/backend/batch's checkNetwork,
-// checkDocker and checkServiceAccount, which the opener runs on the same
-// values. Both sides fail closed.
+// an installation with no gid recorded), stay where they are enforced:
+// internal/backend/batch's checkNetwork and checkDocker, which the opener runs
+// on the same values. Both sides fail closed.
 type Batch struct {
-	// Image is the container image a run's job runs, as the workflow's
-	// derived image would be named (a registry path with a tag or a digest).
-	// batch.New refuses an empty one, so a batch block without it is refused
-	// here too.
-	Image string `yaml:"image,omitempty"`
 	// MachineType is the Compute Engine machine type a run's VM is. Empty
 	// means the backend's own default (e2-standard-8, the smallest type whose
 	// task share carries the config's default 4 CPU/8Gi); it must be one the
@@ -2265,16 +2259,6 @@ type Batch struct {
 	// run's VMs carry no external IP (design §1.7, C7).
 	Network    string `yaml:"network,omitempty"`
 	Subnetwork string `yaml:"subnetwork,omitempty"`
-	// ServiceAccount is the email of the dedicated service account a job's
-	// VMs run as (design §3.2). It must not be the default Compute Engine
-	// account, which is Editor on the project; the backend refuses that one.
-	ServiceAccount string `yaml:"service_account,omitempty"`
-	// Secrets maps an environment variable name to a Secret Manager secret's
-	// resource name — a NAME, never a value (design §1.6, C10). They are sent
-	// as the job's secretVariables, so the values never enter the job
-	// definition. A value that is not a secret's resource name is refused
-	// here, which is what keeps a pasted value from reaching a job.
-	Secrets map[string]string `yaml:"secrets,omitempty"`
 	// SocketGID is the gid of the Docker daemon's socket on the boot image,
 	// read off the VM Task 6 builds it on rather than assumed. Zero means
 	// this installation has no socket recorded, and the backend then refuses
@@ -2312,14 +2296,6 @@ type Batch struct {
 	OptIn string `yaml:"opt_in,omitempty"`
 }
 
-// ValidBatchImage reports whether ref is a reference a batch block's image may
-// be: the spelling validateBatch holds Batch.Image to. It is exported for the
-// one caller that FORMS such a reference instead of reading one -- the compute
-// stage's own block write (internal/cli/init_compute.go), which must not write
-// a block this parser would then refuse -- and validateBatch goes through it so
-// the formed value and the accepted one cannot come apart.
-func ValidBatchImage(ref string) bool { return ref != "" && batchImageRE.MatchString(ref) }
-
 // BatchTaskTimeout is the task timeout a Batch job gets when the launch names
 // none: the config's batch.task_timeout, or backend.MaxRunTime when this file
 // sets none (see Batch.TaskTimeout's comment for why the default is the
@@ -2340,12 +2316,6 @@ func validateBatch(bad func(string, ...any), c *Config) {
 	if b == nil {
 		return
 	}
-	switch {
-	case b.Image == "":
-		bad("batch.image: the Cloud Batch backend needs the image a run's job runs; set it to the installation's registry image")
-	case !ValidBatchImage(b.Image):
-		bad("batch.image %q is not a container image reference (a lowercase registry path with a tag or a digest, such as <region>-docker.pkg.dev/<project>/fugaro/fugaro:1)", b.Image)
-	}
 	if b.MachineType != "" && !vmMachineTypeRE.MatchString(b.MachineType) {
 		bad("batch.machine_type %q is not a Compute Engine machine type such as e2-standard-4", b.MachineType)
 	}
@@ -2357,9 +2327,6 @@ func validateBatch(bad func(string, ...any), c *Config) {
 	}
 	if b.Subnetwork != "" && !batchSubnetRE.MatchString(b.Subnetwork) {
 		bad("batch.subnetwork %q is not a subnetwork's full resource name (projects/<p>/regions/<region>/subnetworks/<s>): Batch refuses a job with no external IP unless the subnetwork is named explicitly", b.Subnetwork)
-	}
-	if b.ServiceAccount != "" && !emailRE.MatchString(b.ServiceAccount) {
-		bad("batch.service_account %q is not a service account email address", b.ServiceAccount)
 	}
 	if b.SocketGID < 0 {
 		bad("batch.socket_gid %d is negative: it is a gid read off the boot image's Docker socket (stat -c %%g /var/run/docker.sock)", b.SocketGID)
@@ -2383,25 +2350,6 @@ func validateBatch(bad func(string, ...any), c *Config) {
 		bad("batch.task_timeout %v is longer than %v, the longest a run may be given (--total-timeout is capped there): a job sized past it is headroom no run can use, and the reaper of an installation whose config it cannot read derives its own bound from that ceiling, so the two would disagree about when a live run has ended", b.TaskTimeout.Duration, backend.MaxRunTime)
 	}
 	validateBatchOptIn(bad, b)
-	// Each entry is named by its position in the sorted map, and never by its
-	// key: neither side of the map is printed, because **either** side can hold
-	// a secret's value. The value slot is the one a value is usually written
-	// into, but the key slot is no safer -- an environment variable name and an
-	// access key id can be spelled identically (`AKIAIOSFODNN7EXAMPLE` is
-	// both), so a key that fails batchEnvNameRE may be the very value this
-	// section must never carry, and a refusal that quoted it would put it on
-	// stderr, in a log and in an issue report. It is the same reasoning and the
-	// same shape as internal/backend/batch/batch.go's checkSecrets, which names
-	// its entry by position for this reason (design §1.6, C10).
-	keys := slices.Sorted(maps.Keys(b.Secrets))
-	for i, k := range keys {
-		if !batchEnvNameRE.MatchString(k) {
-			bad("batch.secrets: entry %d of %d has a key that is not an environment variable name (letters, digits and _, not starting with a digit). The refused key is not repeated here: a secret's value can be spelled like one, so a value written where the name belongs stops here, and a refusal is not the place to print it", i+1, len(keys))
-		}
-		if !batchSecretNameRE.MatchString(b.Secrets[k]) {
-			bad("batch.secrets: entry %d of %d is not a Secret Manager secret's resource name (projects/<p>/secrets/<name>), and is named by its position and not by its key for the same reason: it must be a name, never the secret itself, because the job definition is readable by anyone with batch.jobs.get", i+1, len(keys))
-		}
-	}
 }
 
 // Images is the project layer's shared-image policy
@@ -2568,19 +2516,16 @@ var (
 	apiKeyRE      = regexp.MustCompile(`^[A-Za-z0-9_-]{20,128}$`)
 	// The batch block's own spellings. Each is the shape
 	// internal/backend/batch requires of the same value — its
-	// networkNameRE, subnetworkNameRE, envNameRE and secretNameRE — spelled
-	// again here because this file is where an operator writes them and a
-	// typo must fail at parse. Both sides fail closed; a value that passes
-	// here and not there is refused by batch.New when the opener opens the
-	// backend, which is the authoritative check.
-	batchImageRE      = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]*(:[\w.-]{1,128}|@sha256:[a-f0-9]{64})$`)
-	vmMachineTypeRE   = regexp.MustCompile(`^[a-z][a-z0-9-]{1,40}$`)
-	bootImageRE       = regexp.MustCompile(`^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/global/images/family/[a-z0-9-]{1,63}$`)
-	batchNetworkRE    = regexp.MustCompile(`^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/global/networks/[a-z0-9-]{1,63}$`)
-	batchSubnetRE     = regexp.MustCompile(`^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/regions/[a-z][a-z0-9-]{0,62}/subnetworks/[a-z0-9-]{1,63}$`)
-	batchEnvNameRE    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	batchSecretNameRE = regexp.MustCompile(`^projects/([a-z][a-z0-9-]{4,28}[a-z0-9])/secrets/([A-Za-z0-9_-]{1,255})(/versions/([A-Za-z0-9_-]{1,255}))?$`)
-	signerRE          = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$`)
+	// networkNameRE and subnetworkNameRE — spelled again here because this
+	// file is where an operator writes them and a typo must fail at parse.
+	// Both sides fail closed; a value that passes here and not there is refused
+	// by batch.New when the opener opens the backend, which is the
+	// authoritative check.
+	vmMachineTypeRE = regexp.MustCompile(`^[a-z][a-z0-9-]{1,40}$`)
+	bootImageRE     = regexp.MustCompile(`^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/global/images/family/[a-z0-9-]{1,63}$`)
+	batchNetworkRE  = regexp.MustCompile(`^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/global/networks/[a-z0-9-]{1,63}$`)
+	batchSubnetRE   = regexp.MustCompile(`^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/regions/[a-z][a-z0-9-]{0,62}/subnetworks/[a-z0-9-]{1,63}$`)
+	signerRE        = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$`)
 )
 
 // configDir is $XDG_CONFIG_HOME/fugaro, else the platform's own config
@@ -3081,7 +3026,7 @@ func parse(data []byte) (*Config, error) {
 		return nil, fmt.Errorf("local config: %w", err)
 	}
 	// A fact the `batch:` block no longer carries is dropped before the strict
-	// decode, so a block an un-updated machine still holds loads (R21, BR23).
+	// decode, so a block an un-updated machine still holds loads.
 	folded, err = foldRetiredBatchFacts(folded)
 	if err != nil {
 		return nil, err

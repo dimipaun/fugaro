@@ -53,12 +53,17 @@ unknown, the answer is `unknown`, as on Cloud Run, and the run cannot claim with
 | Who | Gains | Loses |
 | --- | --- | --- |
 | `fugaro-batch-job` (new) | Batch reporter, log writer, reader on the image registries, invoker on the credentials service | |
-| Credentials service | create and delete Fugaro-named Batch jobs; act as `fugaro-batch-job`; read each job-shape Cloud Run job | |
-| Launchers | read, list and delete Fugaro-named Batch jobs, for `watch` and `cancel` | Batch Job Editor; acting as any run account |
+| Credentials service | create, read and delete Batch jobs; act as `fugaro-batch-job`; read each job-shape Cloud Run job | |
+| Launchers | read, list and delete Batch jobs, for `watch` and `cancel` | Batch Job Editor; acting as any run account |
 | `fugaro-profile-job` | nothing | |
 
 One fixed account replaces the list of run accounts. The list can no longer be empty, which closes point 2,
 and nothing grows with repositories, people or secrets.
+
+**The Batch job grants cover every Batch job in the project** (owner, 2027-01-01). A condition on the job's name
+would not narrow them: Google does not list Batch among the services whose resource names IAM can read, and a
+condition on a name it cannot read never grants. So launchers can also read and delete Batch jobs that are not
+Fugaro's. They can create none.
 
 **In the service:** `fugaro-batch-job` is admitted only for a record that names a Batch job, and
 `fugaro-profile-job` only for one that does not. The ticket route then refuses an ask that names a job, and the
@@ -89,7 +94,6 @@ They merge together, through one integration branch.
 
 ## To prove on a live project (Check 831)
 
-- The job-name condition really limits the service's create, and the launchers' list and delete.
 - `cancel` works with the reduced launcher role.
 - One Docker run finishes with a pull request, and its catalog image is pulled.
 

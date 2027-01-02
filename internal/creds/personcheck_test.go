@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -128,5 +129,51 @@ func TestPersonCheckBitbucketRepositoriesRefusesBeforeSending(t *testing.T) {
 	}
 	if len(f.seen()) != 0 {
 		t.Errorf("the service saw %d calls, want none", len(f.seen()))
+	}
+}
+
+// TestPersonCheckGitAccounts: the accounts listing at its bound is read whole,
+// what the service says of the list is kept, and a repository that is not
+// canonical is never sent.
+func TestPersonCheckGitAccounts(t *testing.T) {
+	f := newServiceFake(t)
+	c := personCheckClient(f)
+	ctx := context.Background()
+
+	full := make([]PersonCheckAccount, 2000)
+	for i := range full {
+		full[i] = PersonCheckAccount{ID: fmt.Sprint(1000 + i), Handle: fmt.Sprintf("dev-%d", i), Name: strings.Repeat("n", 120)}
+	}
+	raw, err := json.Marshal(PersonCheckAnswer{Accounts: full})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) <= personCheckMaxAnswer {
+		t.Fatalf("the fixture is %d bytes, under the default cap: it proves nothing", len(raw))
+	}
+	f.answer = string(raw)
+	got, err := c.GitAccounts(ctx, "github/"+testRepo)
+	if err != nil || !slices.Equal(got.List, full) || got.Partial || got.Public {
+		t.Fatalf("GitAccounts = %d accounts, partial %v, public %v, %v", len(got.List), got.Partial, got.Public, err)
+	}
+	var req PersonCheckRequest
+	if err := json.Unmarshal([]byte(f.seen()[0].body), &req); err != nil || req != (PersonCheckRequest{Check: PersonCheckGitAccounts, Repository: "github/" + testRepo}) {
+		t.Errorf("the request = %+v, %v", req, err)
+	}
+
+	f.answer = `{"accounts":[{"id":"557058:00000000-0000-0000-0000-000000000001","handle":"ana"}],"partial":true,"public":true}`
+	got, err = c.GitAccounts(ctx, "bitbucket/acme/app")
+	if err != nil || len(got.List) != 1 || got.List[0].Handle != "ana" || !got.Partial || !got.Public {
+		t.Errorf("a partial answer = %+v, %v", got, err)
+	}
+
+	sent := len(f.seen())
+	for _, repo := range []string{"", "acme/app", "github/acme", "github/Acme/App", "github/acme/app.git", "github//app"} {
+		if _, err := c.GitAccounts(ctx, repo); !errors.Is(err, ErrPersonCheck) {
+			t.Errorf("repository %q: %v", repo, err)
+		}
+	}
+	if len(f.seen()) != sent {
+		t.Error("a refused repository was sent")
 	}
 }

@@ -11,7 +11,7 @@ func TestLocalRunsListsPinned(t *testing.T) {
 	routes := []string{
 		"/v1/identity/claim", "/v1/storage/token", "/v1/github/installation-token", "/v1/github/context-tokens", "/v1/slip/claim",
 		"/v1/messages", "/v1/messages/count_tokens", "/v1/messages/ready", "/v1/provider/v1/messages", "/v1/provider/v1/messages/count_tokens",
-		"/v1/workspace/keep-warm", "/v1/bitbucket/proxy/", "/v1/bitbucket/run-projects", "/pause", "/v1/workflow-secrets",
+		"/v1/workspace/keep-warm", "/v1/bitbucket/proxy/", "/v1/bitbucket/run-projects", "/v1/followup/trust", "/pause", "/v1/workflow-secrets",
 	}
 	if got := LocalRunRoutes(); !slices.Equal(got, routes) {
 		t.Errorf("routes = %q", got)

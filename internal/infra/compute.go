@@ -18,10 +18,9 @@ import (
 
 	scheduler "google.golang.org/api/cloudscheduler/v1"
 	"google.golang.org/api/googleapi"
-	iam "google.golang.org/api/iam/v1"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 )
 
@@ -49,12 +48,6 @@ const StatePrefixCompute = "fugaro/compute"
 // have to agree on, and a name that moved between releases would orphan the
 // account it names.
 const (
-	// JobPrefix is the prefix every Batch job's name starts with. The
-	// launcher's Batch Job Editor grant is narrowed to exactly it (57a-9's
-	// Condition, measured accepted and read back as written on 2026-10-15,
-	// §3.7), and the reaper's sweep is defined over the same prefix, so
-	// both read this one constant.
-	JobPrefix = gcp.BatchJobPrefix
 	// ReaperAccountID is the reaper's dedicated service account (§3.7).
 	ReaperAccountID = "fugaro-reaper"
 	// ReaperRoleID is the reaper's custom role: exactly the five
@@ -76,13 +69,18 @@ const (
 	// LinkJobRoleID and LinkInstanceRoleID are the link's two custom roles
 	// (D3102 as amended; BR5): what the credentials service reads to answer
 	// whether the VM that presented an identity token is a VM of the Batch
-	// job a launcher registered. The job's role holds batch.jobs.get under
-	// the launchers' own Fugaro job-name condition, and the instance's holds
+	// job a launcher registered. The job's role holds batch.jobs.get,
+	// and the instance's holds
 	// compute.instances.get, the cross-check on the token's signed claims
 	// (Check 830's result, U1/O1: a field of an instance's own object is
 	// writable by a launcher and so never anchors the link).
 	LinkJobRoleID      = "fugaroBatchLinkJob"
 	LinkInstanceRoleID = "fugaroBatchLinkInstance"
+	// LauncherJobsRoleID is the launchers' role: read, list and delete
+	// Batch jobs. ServiceJobsRoleID is the credentials service's:
+	// create and delete them (docs/design/cloud-batch-launch.md).
+	LauncherJobsRoleID = tf.BatchLauncherRole
+	ServiceJobsRoleID  = tf.BatchServiceRole
 	// PreloadImage is the prefix of the preloaded boot image family in the
 	// installation's project. The module appends the hash of the pinned base
 	// version (PreloadedImage), so one pin is one family; the scheduled build
@@ -155,7 +153,6 @@ var ReaperPermissions = []string{"batch.jobs.list", "batch.jobs.get", "batch.job
 
 // ComputeNames is the module's `names` object.
 type ComputeNames struct {
-	JobPrefix           string `json:"job_prefix"`
 	ReaperAccountID     string `json:"reaper_account_id"`
 	ReaperRoleID        string `json:"reaper_role_id"`
 	PreloadAccountID    string `json:"preload_account_id"`
@@ -164,13 +161,16 @@ type ComputeNames struct {
 	PreloadSchedulerJob string `json:"preload_scheduler_job"`
 	LinkJobRoleID       string `json:"link_job_role_id"`
 	LinkInstanceRoleID  string `json:"link_instance_role_id"`
+	BatchJobAccountID   string `json:"batch_job_account_id"`
+	LauncherJobsRoleID  string `json:"launcher_jobs_role_id"`
+	ServiceJobsRoleID   string `json:"service_jobs_role_id"`
+	CredentialsService  string `json:"credentials_service"`
 }
 
 // ComputeNamesFor is an installation's names object: the constants above, and
 // nothing a caller may vary.
 func ComputeNamesFor() ComputeNames {
 	return ComputeNames{
-		JobPrefix:           JobPrefix,
 		ReaperAccountID:     ReaperAccountID,
 		ReaperRoleID:        ReaperRoleID,
 		PreloadAccountID:    PreloadAccountID,
@@ -179,6 +179,10 @@ func ComputeNamesFor() ComputeNames {
 		PreloadSchedulerJob: PreloadSchedulerJob,
 		LinkJobRoleID:       LinkJobRoleID,
 		LinkInstanceRoleID:  LinkInstanceRoleID,
+		BatchJobAccountID:   identitywire.BatchJobAccountID,
+		LauncherJobsRoleID:  LauncherJobsRoleID,
+		ServiceJobsRoleID:   ServiceJobsRoleID,
+		CredentialsService:  CredentialsServiceName,
 	}
 }
 
@@ -222,47 +226,21 @@ type ComputeSpec struct {
 
 	Launchers []string `json:"launchers"`
 	Operators []string `json:"operators"`
-	// RunAccounts are the accounts a run's VM runs as (§3.2), as IAM
-	// members (serviceAccount:<email>): the module grants them Batch Agent
-	// Reporter, Logs Writer and a reader grant on the registry repository
-	// below, and gives the launchers actAs on them. Nothing else, and never
-	// the default Compute Engine service account: the design forbids it and
-	// the module refuses an empty set.
-	RunAccounts []string `json:"run_accounts"`
 
-	// ProjectJobAccounts are the SHARED project job accounts among
-	// RunAccounts (D3105), as IAM members. They exist so that `fugaro
-	// update` can withdraw Batch from an installation without touching a
-	// per-repository account: with SkipBatchGrants set, these are the
-	// accounts that lose their Batch role and the launchers' actAs on them,
-	// while every per-repository account keeps its own (R16). Empty is the
-	// ordinary state of an installation that deploys no project job. The
-	// module refuses an entry RunAccounts does not carry, and ComputeVars
-	// refuses it here for the same reason.
-	ProjectJobAccounts []string `json:"project_job_accounts"`
-
-	// SkipBatchGrants turns every Batch grant this root makes OFF: the
-	// link's two bindings (the credentials service's reads) and the shared
-	// project job accounts' Batch role and the launchers' actAs on them are
-	// not planned, while the custom roles and everything else the root
-	// provisions stay exactly as they are (R16: a deleted custom role keeps
-	// its id for seven days, so withdrawing one would refuse the next opt-in
-	// inside that week, and a role bound to nobody grants nothing). It is the
-	// input the withdrawal applies this root with, and nothing sets it on the
-	// ordinary path.
+	// SkipBatchGrants leaves out every grant that lets a job start or run: the
+	// batch job account's reporter, log writer, catalog reader and invoker, the
+	// launchers' role, and everything bound to the credentials service. The
+	// account and the custom roles stay (R16: a deleted custom role keeps its id
+	// for seven days). Only the withdrawal
+	// sets it.
 	SkipBatchGrants bool `json:"skip_batch_grants"`
 
 	// CredentialsAccountID is the credentials service's own account id in this
-	// project, or empty where the installation deploys no service: the link's
-	// two reads are bound to that account and to nobody else, and the account
-	// exists only where the installation's credentials_service block is set
-	// (the installation module's own count), while this root is applied on
-	// every update of an opted-in installation. With it empty the two bindings
-	// are not planned — the IAM API refuses a member that does not exist —
-	// and the custom roles stay planned either way, because a role bound to
-	// nobody grants nothing and a deleted one keeps its id for seven days
-	// (R16). The module refuses a value that is not a service account id, and
-	// ComputeVars refuses it here for the same reason.
+	// project, or empty where the installation deploys no service. With it empty
+	// no binding that names the service or its account is planned — the IAM API
+	// refuses a member that does not exist — and the custom roles still are. The
+	// module refuses a value that is not a service account id, and ComputeVars
+	// refuses it here for the same reason.
 	CredentialsAccountID string `json:"credentials_account_id"`
 
 	// RegistryRepository is the Artifact Registry repository the
@@ -270,6 +248,10 @@ type ComputeSpec struct {
 	// the fugaro-base constant (§7.2). It comes from the installation's own
 	// outputs, never written out by hand.
 	RegistryRepository string `json:"registry_repository"`
+	// SharedRegistryRepository is the repository the catalog's images live in
+	// (gcp.SharedRegistryRepoID). A run's image comes from it or from the one
+	// above, so the batch job account reads both.
+	SharedRegistryRepository string `json:"shared_registry_repository"`
 
 	// BaseImage is the image the preload pulls onto the boot image: the
 	// installation's pinned base. The preloaded image's own name carries a
@@ -315,10 +297,8 @@ type ComputeSpec struct {
 
 // ComputeVars is the compute root's terraform.tfvars.json. It refuses what
 // the module refuses and for the same reasons, so a spec that could only
-// produce a failing apply fails here instead: a run account set that is empty
-// (no job could report its state), a project job account that is not one of
-// them, and a network or subnetwork that is not named (Batch refuses
-// noExternalIpAddress without both).
+// produce a failing apply fails here instead: a network or subnetwork that is
+// not named, say (Batch refuses noExternalIpAddress without both).
 func ComputeVars(spec ComputeSpec) ([]byte, error) {
 	switch {
 	case spec.Project == "" || spec.Region == "":
@@ -329,10 +309,10 @@ func ComputeVars(spec ComputeSpec) ([]byte, error) {
 		return nil, fmt.Errorf("the compute root's scheduler region %q is not a region such as us-east4: it is the location the module's Cloud Scheduler jobs are created in, and a value Cloud Scheduler does not serve fails the apply (the module's scheduler_region validation)", spec.SchedulerRegion)
 	case spec.Network == "" || spec.Subnetwork == "":
 		return nil, fmt.Errorf("the compute root needs the network and the subnetwork: Batch refuses noExternalIpAddress unless both are named (design compute-backend §1.7)")
-	case len(spec.RunAccounts) == 0:
-		return nil, fmt.Errorf("the compute root needs at least one run account: the design forbids the default Compute Engine service account, and no job could report its state")
 	case spec.RegistryRepository == "":
 		return nil, fmt.Errorf("the compute root needs the registry repository the installation's pin names (design compute-backend §7.2)")
+	case spec.SharedRegistryRepository == "":
+		return nil, fmt.Errorf("the compute root needs the registry repository the catalog's images live in")
 	case spec.BaseImage == "":
 		return nil, fmt.Errorf("the compute root needs the installation's pinned base image: the preloaded boot image is that image pulled onto a COS boot disk, so an empty one would build an image with nothing in it")
 	case spec.PreloadRefreshDays <= 0 || spec.PreloadRefreshDays >= 60:
@@ -340,20 +320,11 @@ func ComputeVars(spec ComputeSpec) ([]byte, error) {
 	case spec.BuildSubmitterRole == "":
 		return nil, fmt.Errorf("the compute root needs the installation's build-submitter role: the preload build is started with it")
 	case spec.CredentialsAccountID != "" && !computeAccountID.MatchString(spec.CredentialsAccountID):
-		return nil, fmt.Errorf("the compute root's credentials account id %q is not a service account id: it is the account the link's two reads are bound to, so a value that is not one names a member no binding could have (the module's credentials_account_id validation)", spec.CredentialsAccountID)
+		return nil, fmt.Errorf("the compute root's credentials account id %q is not a service account id: it is the account a Batch job is started and read as, so a value that is not one names a member no binding could have (the module's credentials_account_id validation)", spec.CredentialsAccountID)
 	}
 	for _, m := range spec.Operators {
 		if !computeOperator.MatchString(m) {
-			return nil, fmt.Errorf("the compute root's operator %q is not a user:, group: or serviceAccount: member: every operator gets actAs on the preload account, which can act as the run accounts and create instances, so a whole domain or a wildcard is refused (the module's operators validation)", m)
-		}
-	}
-	runAccounts := make(map[string]bool, len(spec.RunAccounts))
-	for _, a := range spec.RunAccounts {
-		runAccounts[a] = true
-	}
-	for _, a := range spec.ProjectJobAccounts {
-		if !runAccounts[a] {
-			return nil, fmt.Errorf("the compute root's project job account %q is not one of its run accounts: the list marks which run accounts are the SHARED project job accounts (D3105), and they are what the withdrawal R16 takes Batch back from, so an entry outside run_accounts names an account this root does not provision (the module's project_job_accounts validation)", a)
+			return nil, fmt.Errorf("the compute root's operator %q is not a user:, group: or serviceAccount: member: every operator gets actAs on the preload account, which can create instances, so a whole domain or a wildcard is refused (the module's operators validation)", m)
 		}
 	}
 	for _, p := range spec.ReaperRefuseProjects {
@@ -366,9 +337,6 @@ func ComputeVars(spec ComputeSpec) ([]byte, error) {
 	// than leaving the value to terraform's null-means-default rule.
 	if spec.ReaperRefuseProjects == nil {
 		spec.ReaperRefuseProjects = []string{}
-	}
-	if spec.ProjectJobAccounts == nil {
-		spec.ProjectJobAccounts = []string{}
 	}
 	return sortedJSON(spec)
 }
@@ -401,19 +369,16 @@ func ComputeServiceAgents(projectNumber string) []string {
 }
 
 // ComputeCover is the grant rules the compute stage holds its root's plan to
-// (tf.Cover.GrantsNotCovered): the compute root's OWN project and region --
-// the region the module renders the launchers' Batch Job Editor condition
-// for, not the local config's -- the launchers and operators as the only
-// people, and the run accounts and the two service agents as accounts beside
-// the fixed and derived Fugaro ones. The root's plan is never covered by the
-// run's one confirmation; this is what checks its grants, and the
-// jobsEditor condition among them.
+// (tf.Cover.GrantsNotCovered): the compute root's OWN project and region, the launchers and operators as the only people, and the two
+// service agents as accounts beside the fixed and derived Fugaro ones. The
+// root's plan is never covered by the run's one confirmation; this is what
+// checks its grants.
 func ComputeCover(spec ComputeSpec) tf.Cover {
 	return tf.Cover{
 		Projects: []string{spec.Project},
 		Region:   spec.Region,
 		Listed:   slices.Concat(spec.Launchers, spec.Operators),
-		Accounts: slices.Concat(spec.RunAccounts, ComputeServiceAgents(spec.ProjectNumber)),
+		Accounts: ComputeServiceAgents(spec.ProjectNumber),
 	}
 }
 
@@ -502,92 +467,35 @@ func DecodeComputeOutputs(raw map[string]json.RawMessage) (ComputeOutputs, error
 	return o, nil
 }
 
-// jobMarkers are the display names a PER-REPOSITORY Fugaro job account
-// carries: the current one and the M4 bootstrap's. A display name is a service
-// account's ownership mark (gcp.JobSADisplayName; discovery compares it exactly
-// and reports any other value as foreign), so a listing can tell the
-// installation's run-class accounts from every other account in the project
-// without reading a state.
-//
-// A shared project job's accounts are NOT among them: their mark is
-// gcp.ProjectSADisplayName's, they are listed by their own function
-// (ProjectJobRunAccounts), and the two are kept apart because the block's
-// single account is picked from the per-repository ones alone
-// (internal/cli's batchBlockAccount).
-var jobMarkers = []string{"Fugaro job ", "Fugaro M4 job "}
-
-// projectJobMarker is the display name a shared project job's account carries
-// (gcp.ProjectSADisplayName's prefix), which no per-repository job account
-// names.
-var projectJobMarker = "Fugaro project job "
-
-// JobRunAccounts lists the project's per-repository Fugaro job accounts, as IAM
-// members (serviceAccount:<email>): the run-class identities a Batch job's VM
-// runs as (§3.2). They are the accounts the repository roots created for the
-// installation's workflows, which is why they are listed rather than derived:
-// the local config records workflow names, not the token variants' accounts,
-// and an account left out here is a run whose VM cannot report its state.
-//
-// An empty answer is not an error here but is refused by ComputeVars: with no
-// run account the provisioning could only produce jobs that never report.
-func JobRunAccounts(ctx context.Context, c *Clients, project string) ([]string, error) {
-	return accountsMarked(ctx, c, project, jobMarkers, "the project's job accounts")
+// computeRetired are the grants a release before the batch job account made, by
+// the address this root's state still holds them at.
+var computeRetired = []string{
+	"google_project_iam_member.launcher_jobs_editor",
+	"google_project_iam_member.run_agent_reporter",
+	"google_project_iam_member.run_log_writer",
+	"google_artifact_registry_repository_iam_member.run_registry_reader",
+	"google_service_account_iam_member.launcher_user",
+	"google_service_account_iam_member.preload_run_account_user",
 }
 
-// ProjectJobRunAccounts lists the project's SHARED project job accounts, as IAM
-// members: the accounts a project job's workflow runs as on Batch
-// (internal/backend/batch's jobAccount, D3103). They are listed rather than
-// derived for JobRunAccounts' reason -- a project job's name is written, never
-// parsed, so no reader can recover the (profile, provider, account) triple it
-// hashes -- and they are listed HERE, apart from the per-repository ones,
-// because what they are for is what the compute root must be fed rather than
-// what the block carries: RunAccounts puts them beside the per-repository
-// accounts (D3105).
-//
-// An empty answer is ordinary: an installation whose policy shares no project
-// job has none.
-func ProjectJobRunAccounts(ctx context.Context, c *Clients, project string) ([]string, error) {
-	return accountsMarked(ctx, c, project, []string{projectJobMarker}, "the project's shared project job accounts")
-}
-
-// RunAccounts is what the compute root is fed as its run_accounts: the
-// per-repository job accounts the repository roots created, and beside them the
-// shared project job accounts a project job's workflow runs as (D3105).
-//
-// The second half is not a nicety. A launcher may create a Batch job naming an
-// account only where the root gave it actAs on that account, and it gives it on
-// every member of var.run_accounts (modules/compute/iam.tf) -- so a root fed the
-// per-repository accounts alone refuses every launch of a project job's
-// workflow, which is the identity its Cloud Run run has (D3103). The accounts
-// are also what a job's VM holds the Batch and logging roles as, and what the
-// network's target accounts name.
-func RunAccounts(perRepository, projectJobs []string) []string {
-	out := slices.Concat(perRepository, projectJobs)
-	slices.Sort(out)
-	return slices.Compact(out)
-}
-
-// accountsMarked lists the project's service accounts whose display name starts
-// with one of markers, as IAM members, sorted.
-func accountsMarked(ctx context.Context, c *Clients, project string, markers []string, what string) ([]string, error) {
-	if c.IAM == nil {
-		return nil, errors.New("no IAM client")
+// ComputeRemovals are the addresses of the grants this root's plan takes back on
+// purpose: the ones an earlier release made, and, on a withdrawal, the
+// launchers' role. The guard refuses the removal of a person's grant that no one
+// recorded, and these are not that: no member leaves a list. A launcher who did
+// leave one is still judged, outside a withdrawal.
+func ComputeRemovals(spec ComputeSpec, plan *tf.Plan) []string {
+	own := computeRetired
+	if spec.SkipBatchGrants {
+		own = append(slices.Clone(own), "google_project_iam_member.launcher_jobs")
 	}
 	var out []string
-	err := c.IAM.Projects.ServiceAccounts.List("projects/"+project).PageSize(100).Pages(ctx, func(r *iam.ListServiceAccountsResponse) error {
-		for _, sa := range r.Accounts {
-			if sa.Email == "" || !slices.ContainsFunc(markers, func(m string) bool { return strings.HasPrefix(sa.DisplayName, m) }) {
-				continue
-			}
-			out = append(out, "serviceAccount:"+sa.Email)
+	for _, rc := range plan.ResourceChanges {
+		base, _, _ := strings.Cut(strings.TrimPrefix(rc.Address, "module.compute."), "[")
+		if slices.Equal(rc.Change.Actions, []string{"delete"}) && slices.Contains(own, base) {
+			out = append(out, rc.Address)
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("listing %s: %w", what, err)
 	}
-	slices.Sort(out)
-	return slices.Compact(out), nil
+	return out
 }
 
 // SchedulerJobName is the full name of one of an installation's Cloud

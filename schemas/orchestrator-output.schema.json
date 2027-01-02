@@ -606,7 +606,7 @@
         "version": { "$ref": "#/$defs/version" },
         "kind": { "const": "breaker_reset" },
         "id": { "$ref": "#/$defs/id" },
-        "dependency": { "enum": ["github", "bitbucket", "cloud-run", "database", "credentials-service"] }
+        "dependency": { "enum": ["github", "bitbucket", "cloud-run", "cloud-batch", "database", "credentials-service"] }
       }
     },
     "compact": {

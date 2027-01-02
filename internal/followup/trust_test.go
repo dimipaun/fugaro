@@ -80,3 +80,50 @@ func TestTrustSelfDropsPRAuthorUnmarked(t *testing.T) {
 		t.Fatalf("got %d comments, omitted %v; want the PR author's comment dropped as self", len(sel.Comments), sel.Omitted)
 	}
 }
+
+func TestReasonOrder(t *testing.T) {
+	all := Trust{
+		IDs:        map[string]bool{"1": true},
+		Roles:      map[string]bool{"1": true, "2": true},
+		Host:       map[string]string{"1": "write_access", "2": "write_access", "3": "default_reviewer", botID: "write_access"},
+		PRAuthorID: botID,
+	}
+	noAuthor := all
+	noAuthor.PRAuthorID = ""
+	for _, c := range []struct {
+		name string
+		t    Trust
+		c    gitprov.Comment
+		want string
+	}{
+		{"the list first", all, gitprov.Comment{AuthorID: "1", Collaborator: true}, "listed"},
+		{"then a role", all, gitprov.Comment{AuthorID: "2", Collaborator: true}, "fugaro_role"},
+		{"then the host", all, gitprov.Comment{AuthorID: "3", Collaborator: true}, "default_reviewer"},
+		{"nobody", all, gitprov.Comment{AuthorID: "4", Collaborator: true}, ""},
+		{"the PR's author", all, gitprov.Comment{AuthorID: botID, Collaborator: true}, ""},
+		{"Fugaro's own", all, gitprov.Comment{AuthorID: "3", Collaborator: true, Self: true}, ""},
+		{"no account ID", all, gitprov.Comment{Collaborator: true}, ""},
+		{"an unknown PR author", noAuthor, gitprov.Comment{AuthorID: "3", Collaborator: true}, ""},
+	} {
+		if got := c.t.Reason(c.c); got != c.want || c.t.Allows(c.c) != (c.want != "") {
+			t.Errorf("%s: Reason = %q, Allows = %v; want %q", c.name, got, c.t.Allows(c.c), c.want)
+		}
+	}
+}
+
+func TestHostNeedsNoAssociation(t *testing.T) {
+	c := gitprov.Comment{AuthorID: "1"}
+	for _, tc := range []struct {
+		name string
+		t    Trust
+		want string
+	}{
+		{"listed", Trust{IDs: map[string]bool{"1": true}, PRAuthorID: botID}, ""},
+		{"role", Trust{Roles: map[string]bool{"1": true}, PRAuthorID: botID}, ""},
+		{"host", Trust{Host: map[string]string{"1": "write_access"}, PRAuthorID: botID}, "write_access"},
+	} {
+		if got := tc.t.Reason(c); got != tc.want {
+			t.Errorf("%s, not a collaborator: Reason = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

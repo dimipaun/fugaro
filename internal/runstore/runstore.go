@@ -2,6 +2,7 @@
 package runstore
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -2505,6 +2506,27 @@ type ChainRaiseLimit struct {
 	To        Amount    `json:"to"`
 }
 
+// MaxTrustNotes bounds FollowUp.TrustNotes.
+const MaxTrustNotes = 3
+
+// The values of FollowUp.AuthorLinks.
+const (
+	LinkLinked    = "linked"
+	LinkNotLinked = "not_linked"
+	LinkUnknown   = "unknown"
+)
+
+// MergeLinks is the link state two accounts with one display name show: not
+// linked if either is not, else unknown if either is. "" is no account yet.
+func MergeLinks(a, b string) string {
+	for _, l := range []string{LinkNotLinked, LinkUnknown} {
+		if a == l || b == l {
+			return l
+		}
+	}
+	return cmp.Or(a, b)
+}
+
 // FollowUp is what a follow-up run acted on (design §4.4).
 type FollowUp struct {
 	PR          int    `json:"pr"`
@@ -2518,6 +2540,17 @@ type FollowUp struct {
 	Comments int `json:"comments"`
 	// Authors maps each author's display name to the comments of theirs used.
 	Authors map[string]int `json:"authors,omitempty"`
+	// AuthorReasons is why each of Authors counted: "listed", "fugaro_role",
+	// "write_access" or "default_reviewer". Accounts sharing a display name
+	// keep each reason.
+	AuthorReasons map[string][]string `json:"author_reasons,omitempty"`
+	// AuthorLinks is whether each of Authors is linked to a person in Fugaro:
+	// LinkLinked, LinkNotLinked or LinkUnknown. It decides nothing, and never
+	// reaches the pull request or the agent's prompt.
+	AuthorLinks map[string]string `json:"author_links,omitempty"`
+	// TrustNotes say who could not be asked about and why, at most
+	// MaxTrustNotes.
+	TrustNotes []string `json:"trust_notes,omitempty"`
 	// UntrustedAuthors are the display names whose comments were dropped
 	// because their authors aren't trusted: sorted, at most 20.
 	UntrustedAuthors []string `json:"untrusted_authors,omitempty"`

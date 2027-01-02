@@ -278,8 +278,9 @@ func (p *Provider) threadComments(ctx context.Context, number int, slug string, 
 					if a.DatabaseID != 0 {
 						cm.AuthorID = strconv.FormatInt(a.DatabaseID, 10)
 					}
+					cm.Bot = a.Typename == "Bot"
 					// GraphQL names the App's bot by its bare slug.
-					cm.Self = known && a.Typename == "Bot" && a.Login == slug
+					cm.Self = known && cm.Bot && a.Login == slug
 				}
 				out = append(out, cm)
 			}
@@ -335,6 +336,7 @@ func restComment(f restFields, slug string, known bool) gitprov.Comment {
 	}
 	return gitprov.Comment{
 		ID: id, Kind: f.kind, Author: f.user.login(), AuthorID: f.user.id(), Collaborator: collaborator(f.association),
+		Bot:  f.user != nil && f.user.Type == "Bot",
 		Self: known && f.user != nil && f.user.Login == slug+botSuffix, SelfKnown: known,
 		Body: f.body, CreatedAt: f.created, URL: f.url,
 	}

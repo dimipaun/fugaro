@@ -180,20 +180,11 @@ var computeBackendSymbols = map[string][]string{
 	},
 	"internal/backend/batch/batch.go": {
 		"func New", "Options", "Docker", "SocketGID", "HostSocketPath",
-		"checkDocker", "checkSecrets", "checkVM", "checkNetwork",
+		"checkDocker", "checkVM", "checkNetwork",
 	},
 	"internal/backend/batch/run.go": {
 		"jobDefinition", "func (b *Backend) Launch",
 	},
-	// BR11 took the mount out of the tree (batch-run-identity, D3104): the
-	// plan's field name no longer exists anywhere, because a Batch job mounts
-	// nothing at all. What this file holds now is the check the plan names,
-	// held against the map an installation's block still carries until its next
-	// `fugaro update` rewrites it (R10), with the two name patterns that check
-	// is written with. The removal itself is held by the secret-reader guard
-	// (deploy/terraform/secret_readers_test.go): its scan finds
-	// `SecretVariables` again the moment a job mounts one.
-	"internal/backend/batch/secrets.go": {"checkSecrets", "envNameRE", "secretNameRE"},
 	"internal/backend/batch/reap.go": {
 		"Reaper", "NewReaper", "func (r *Reaper) Reap", "ReaperOptions",
 		"ActionDeleteJob", "ActionDeleteVM", "Report",
@@ -225,7 +216,6 @@ var computeBackendSymbols = map[string][]string{
 		// fail rather than read as present.
 		"batchProvisionShipped",
 	},
-	"internal/cli/launch_budget.go": {"budgetMintOn"},
 	"internal/cli/root.go":          {"AddCommand"},
 	"internal/localcfg/localcfg.go": {"BackendName", "func (c *Config) Backend"},
 	"internal/localcfg/localcfg_test.go": {
@@ -236,7 +226,7 @@ var computeBackendSymbols = map[string][]string{
 	},
 	"internal/infra/compute.go": {
 		"ComputeNames", "ComputeSpec", "ComputeVars", "ComputeServiceAgents",
-		"ComputeCover", "ComputeWorkdir", "ComputeOutputs", "JobRunAccounts",
+		"ComputeCover", "ComputeWorkdir", "ComputeOutputs", "ComputeRemovals",
 		"RunSchedulerJob", "PreloadedImage", "propagating",
 	},
 	"deploy/terraform/gcp/modules/compute/iam.tf": {
@@ -1800,7 +1790,7 @@ func TestDocsComputeBackendQueueDeadlineKeepsLaunchJSON(t *testing.T) {
 	// The code fact the argument rests on: launch.json is the launcher's write,
 	// made after the create returns, so it is not the job's record.
 	run := readDoc(t, "internal/cli/run.go")
-	launch := strings.Index(run, "env.be.Launch(lctx, lspec)")
+	launch := strings.Index(run, "env.launchViaRoute(rctx,")
 	write := strings.Index(run, "s.WriteLaunch(hctx, l)")
 	if launch < 0 || write < 0 || write < launch {
 		t.Fatalf("internal/cli/run.go no longer launches and then writes launch.json (%d, %d): the design's argument that a QUEUED job's run survives the reaper's delete rests on that order", launch, write)
@@ -1849,13 +1839,14 @@ func TestDocsComputeBackendQueueDeadlineKeepsLaunchJSON(t *testing.T) {
 // TestDocsComputeBackendTask10CarriesTheAccountRequirement: the security review
 // of Task 8's first half, and the follow-up to it, left three things to the
 // enable rather than settling them in that task's code, and all three are
-// requirements on Task 10's text. The first is an escalation the code alone does
-// not close — a published `batch.service_account` is held to the anchor's project
-// and to nothing more, so the gate must refuse one outside the installation's own
+// requirements on Task 10's text, and the record of it since the block's account,
+// image and secrets were retired (localcfg.RetiredBatchFacts). The first is an
+// escalation — a published `batch.service_account` was held to the anchor's
+// project and to nothing more, so the gate must refuse one outside the installation's own
 // run accounts, or the account must come from the local config only — the second
 // is the inventory of code outside the seam that still assumes Cloud Run, which
 // the enable has to reach, and the third is the shared-config reader's own
-// residue of the same kind as the account: a published `batch.image` is refused
+// residue of the same kind as the account: a published `batch.image` was refused
 // only in the `fugaro-ghcr` pull-through repository, so an image in a second
 // pull-through repository of the project passes a reader that has no repository
 // list to check against, and the enable's gate is where that is settled. None of
@@ -2032,17 +2023,10 @@ func TestDocsComputeBackendNamesTheDefaultMachineType(t *testing.T) {
 	}
 }
 
-// TestDocsSharedConfigStatesTheImageChecksExactly: the design's §5 bullet is
-// what a later reader checks the reader's own batch.image checks against, so it
-// has to claim exactly what they enforce. Two halves are pinned here, and the
-// second is what the follow-up to Task 8's first half corrected: the bullet had
-// said the check leaves an image in one of the installation's own repositories,
-// which is more than it leaves — it refuses the one repository ID fugaro-ghcr
-// and passes every other repository of the project, a second pull-through
-// repository among them. A trim that dropped either half would leave the design
-// promising a refusal the code does not make (the plan's Task 10 step 5 owns the
-// remainder, and its own pin above).
-func TestDocsSharedConfigStatesTheImageChecksExactly(t *testing.T) {
+// TestDocsSharedConfigStatesTheBatchBlockChecks: the design's §5 bullet is where
+// a later reader checks what ParseShared holds of a published batch block, so it
+// names the three values that are checked and the keys that are dropped instead.
+func TestDocsSharedConfigStatesTheBatchBlockChecks(t *testing.T) {
 	const doc = "docs/shared-config/spec.md"
 	bullet := ""
 	for _, line := range strings.Split(readDoc(t, doc), "\n") {
@@ -2052,30 +2036,17 @@ func TestDocsSharedConfigStatesTheImageChecksExactly(t *testing.T) {
 		}
 	}
 	if bullet == "" {
-		t.Fatalf("%s no longer carries §5's bullet on the published batch block, which is where the image's checks are read off", doc)
+		t.Fatalf("%s no longer carries §5's bullet on the published batch block", doc)
 	}
 	for _, want := range []string{
-		// What the reader enforces of the path, stated beside the reference
-		// the refusals name.
-		"every path segment a lowercase name component in the Docker reference grammar",
-		"`batchImageRE`",
-		// The refusal, and its residue, which the reader cannot see past: the
-		// anchor carries no repository list.
-		"not one served through the `fugaro-ghcr` remote repository",
-		"What the check refuses is exactly that one repository ID",
-		"an operator created under another ID",
-		"the check cannot see which of them they are",
-		"Task 10 step 5",
+		"the boot image is `projects/<gcp_project>/global/images/family/<name>`",
+		"the network and subnetwork are `projects/<gcp_project>/…`",
+		"`image`, `service_account` or `secrets` loads with them dropped",
+		"`RetiredBatchFacts`",
 	} {
 		if !strings.Contains(bullet, want) {
-			t.Errorf("%s §5 no longer says %q of the published batch.image: the bullet is where the reader's checks are read off, so it has to state what they enforce and what they leave", doc, want)
+			t.Errorf("%s §5 no longer says %q of the published batch block", doc, want)
 		}
-	}
-	// The claim the follow-up removed: "one of this installation's own
-	// repositories" is a promise the reader does not keep, so a later edit that
-	// restores the phrasing restores the overclaim with it.
-	if strings.Contains(readDoc(t, doc), "What the check leaves is an image in one of this installation's own repositories") {
-		t.Errorf("%s §5 claims the fugaro-ghcr refusal leaves an image in one of this installation's own repositories, which the reader does not enforce: it refuses one repository ID and passes the project's others", doc)
 	}
 }
 

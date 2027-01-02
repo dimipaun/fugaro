@@ -302,8 +302,8 @@ resource "google_service_account_iam_member" "reaper_scheduler_agent" {
 # the reaper account itself holds -- iam.tf's fugaroReaper role, the five
 # permissions that delete Batch jobs and Compute instances and do nothing else.
 # It is not the wider grant iam.tf's preload_operator note describes (actAs on
-# an account that can act as every run account and create instances): the
-# reaper account can act as nothing and create nothing.
+# an account that can create instances): the reaper account can act as nothing
+# and create nothing.
 resource "google_service_account_iam_member" "reaper_operator" {
   for_each = var.operators
 

@@ -12,13 +12,17 @@ const SnapshotVersion = 1
 // Snapshot is comments.json: the selection a follow-up's agent got,
 // redacted and clipped, with what was left out and why.
 type Snapshot struct {
-	Version          int               `json:"version"`
-	PR               int               `json:"pr"`
-	Since            time.Time         `json:"since"`
-	Fetched          time.Time         `json:"fetched_at"`
-	Comments         []SnapshotComment `json:"comments"`
-	Authors          map[string]int    `json:"authors"`
-	UntrustedAuthors []string          `json:"untrusted_authors,omitempty"`
+	Version  int               `json:"version"`
+	PR       int               `json:"pr"`
+	Since    time.Time         `json:"since"`
+	Fetched  time.Time         `json:"fetched_at"`
+	Comments []SnapshotComment `json:"comments"`
+	Authors  map[string]int    `json:"authors"`
+	// AuthorReasons is why each author of Authors counts.
+	AuthorReasons map[string][]string `json:"author_reasons,omitempty"`
+	// TrustNotes say who could not be asked about and why, already redacted.
+	TrustNotes       []string `json:"trust_notes,omitempty"`
+	UntrustedAuthors []string `json:"untrusted_authors,omitempty"`
 	// UntrustedAuthorCount counts every distinct untrusted author, named or not.
 	UntrustedAuthorCount int            `json:"untrusted_author_count,omitempty"`
 	Omitted              map[string]int `json:"omitted"`
@@ -49,6 +53,7 @@ func NewSnapshot(pr int, sel Selection, fetched time.Time) Snapshot {
 		Fetched:              fetched,
 		Comments:             make([]SnapshotComment, 0, len(sel.Comments)),
 		Authors:              map[string]int{},
+		AuthorReasons:        maps.Clone(sel.AuthorReasons),
 		UntrustedAuthors:     slices.Clone(sel.UntrustedAuthors),
 		UntrustedAuthorCount: sel.UntrustedAuthorCount,
 		Omitted:              map[string]int{},

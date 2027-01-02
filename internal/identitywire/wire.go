@@ -66,9 +66,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/token"
 )
 
-// The five routes of R2, one per ask, and the registration this plan adds to
-// them (JobPath, declared beside its bodies in batchclaim.go) — six paths in
-// one table, read by RouteFor and mounted by the service one by one. Their
+// The five routes of R2, one per ask, and the session's: one table, read by
+// RouteFor and mounted by the service one by one. Their
 // caller holds no run identity — the ticket is asked for before the run exists
 // and the claim is the run's first call — which is why every one of them is
 // answered ahead of the shared request parse (internal/credsvc's
@@ -171,14 +170,6 @@ var routes = []Route{
 	{Path: DevicePath, Admits: []CallerClass{ClassPerson}},
 	{Path: ProbePath, Admits: []CallerClass{ClassPerson}, OperatorsOnly: true},
 	{Path: SessionPath, Admits: []CallerClass{ClassPublicService}},
-	// The registration (BR17, R19). Its classes are the ticket ask's, because
-	// the registration is the ticket ask's second half: the caller that may be
-	// issued a run is the caller that may name the job it launched — and R19
-	// holds it to its own record, since only the identity that asked for the
-	// ticket may write that record's id. A roster service account is a launcher
-	// (D3123, R20) and the resident orchestrator launches attempts it re-issues
-	// under its own class (D3136), so both are here beside the person.
-	{Path: JobPath, Admits: []CallerClass{ClassPerson, ClassServiceAccount, ClassOrchestrator}},
 	// The launch (D4605): the launcher classes only, and a job, build, review or
 	// verifier caller is refused.
 	{Path: LaunchPath, Admits: []CallerClass{ClassPerson, ClassServiceAccount, ClassOrchestrator}},
@@ -189,11 +180,8 @@ var routes = []Route{
 // the contract's table.
 //
 // A route's presence here is the CONTRACT's word and not the mount's: the
-// service mounts these paths one by one (internal/credsvc's servedRoute), and
-// the registration is mounted by BR17 — until then a caller that reaches the
-// path gets the unknown-path answer at the door and no refusal of this
-// contract's. That holds only because servedRoute lists the mounted paths: a
-// path in this table but not in servedRoute is unmounted.
+// service mounts these paths one by one (internal/credsvc's servedRoute), so
+// a path in this table but not in servedRoute is unmounted.
 func Routes() []Route {
 	out := make([]Route, len(routes))
 	for i, rt := range routes {
@@ -314,16 +302,9 @@ type TicketRequest struct {
 	// the orchestrator's own record or continues a pause the service wrote
 	// (D3136, D3189).
 	Resumes string `json:"resumes,omitempty"`
-	// Job is the full resource name of the Cloud Batch job this launch is about
-	// to create (R1, R19), and it is empty for a Cloud Run launch, which is the
-	// launch this plan leaves exactly as it was (R18).
-	//
-	// It is the launcher's own word, and the ticket does not depend on it: what
-	// it does is land on the record (Record.Job), where it decides how the run
-	// may claim — a record that names a job is a Batch launch, and a Batch
-	// launch is served only to a VM of that job, with the VM's own attestation
-	// (D3114). A run whose record names no job claims as every run of the
-	// release behind claims.
+	// Job is the full resource name of a Cloud Batch job. The ticket route
+	// refuses an ask that names one: the launch route alone starts a Batch job
+	// (docs/design/cloud-batch-launch.md).
 	Job JobName `json:"job,omitempty"`
 	// Workflow is the workflow the run implements (the `fw` claim, RS7): it
 	// decides which of the repository's declared workflow secrets the run may
@@ -631,8 +612,8 @@ type Record struct {
 	// every other class. It is kept so that the record says which attempt the
 	// run id belongs to, which is what the issuer's own check reads (LM24).
 	Attempt AttemptID `json:"attempt,omitempty"`
-	// Job is the Cloud Batch job this run's launch is, as the launcher named it
-	// in its ticket ask (R1, R19). It is empty on a Cloud Run run's record, and
+	// Job is the Cloud Batch job this run's launch is, as the launch route named
+	// it before the create (R1, R19). It is empty on a Cloud Run run's record, and
 	// it is the field that decides how the run may claim: a record that names a
 	// job is served only to a VM of that job, with the VM's own attestation
 	// (D3114), and a record that names none is claimed as every run of the
@@ -647,9 +628,9 @@ type Record struct {
 	// it keeps, and a second job under the same name is a different launch with
 	// a different run id.
 	Job JobName `json:"job,omitempty"`
-	// JobID is the platform's id for that job, as the registration wrote it
-	// (R19). It is empty on a record that names no job and on one whose job is
-	// not yet registered — the launcher's second call is what writes it — and a
+	// JobID is the platform's id for that job, which the service writes after the
+	// create (R19). It is empty on a record that names no job and on one whose
+	// job's id is not recorded yet, and a
 	// Batch run whose record still carries none is refused at its claim: the
 	// claim route has no id to hold the VM's job to, and the safe side of that
 	// is the run stopping.

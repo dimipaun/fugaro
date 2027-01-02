@@ -6,6 +6,7 @@ package followup
 
 import (
 	"regexp"
+	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -45,13 +46,32 @@ func ForProvider(ids []string, provider string) []string {
 	return out
 }
 
-// Trust is who may steer a follow-up: an author listed in the base
-// branch's followup.trusted who is also a collaborator (GitHub's
-// author_association; always true on Bitbucket), and never the pull
-// request's author, which on a pull request Fugaro opened is Fugaro's own
-// identity.
+// Why an author counts, as comments.json and the run record write it. The
+// host's own reasons come from Trust.Host.
+const (
+	ReasonListed     = "listed"
+	ReasonFugaroRole = "fugaro_role"
+)
+
+// ReasonText is a reason as a person reads it.
+func ReasonText(reason string) string {
+	if reason == ReasonFugaroRole {
+		return "Fugaro role"
+	}
+	return strings.ReplaceAll(reason, "_", " ")
+}
+
+// Trust is who may steer a follow-up, by account ID: an author listed in the
+// base branch's followup.trusted or holding a Fugaro role, who is also a
+// collaborator (GitHub's author_association; always true on Bitbucket), or one
+// the host itself vouches for. Never the pull request's author, which on a
+// pull request Fugaro opened is Fugaro's own identity.
 type Trust struct {
-	IDs        map[string]bool
+	IDs   map[string]bool
+	Roles map[string]bool
+	// Host maps an account to the host's reason. It needs no association:
+	// GitHub's can miss a private member.
+	Host       map[string]string
 	PRAuthorID string // Fugaro's own identity on a PR it opened: always dropped as self
 }
 
@@ -67,14 +87,22 @@ func NewTrust(f config.Followup, pr gitprov.PRInfo) Trust {
 	return Trust{IDs: ids, PRAuthorID: pr.AuthorID}
 }
 
-// Allows reports whether c's author may steer the follow-up. When the
-// pull request's author is unknown, nobody may: Fugaro's own identity
-// can't then be told apart from a listed ID.
-func (t Trust) Allows(c gitprov.Comment) bool {
-	if t.PRAuthorID == "" || c.AuthorID == "" || t.isSelf(c) {
-		return false
+// Allows reports whether c's author may steer the follow-up.
+func (t Trust) Allows(c gitprov.Comment) bool { return t.Reason(c) != "" }
+
+// Reason is why c's author may steer the follow-up, "" when they may not.
+// When the pull request's author is unknown, nobody may: Fugaro's own
+// identity can't then be told apart from a trusted ID.
+func (t Trust) Reason(c gitprov.Comment) string {
+	switch {
+	case t.PRAuthorID == "" || c.AuthorID == "" || t.isSelf(c):
+		return ""
+	case t.IDs[c.AuthorID] && c.Collaborator:
+		return ReasonListed
+	case t.Roles[c.AuthorID] && c.Collaborator:
+		return ReasonFugaroRole
 	}
-	return t.IDs[c.AuthorID] && c.Collaborator
+	return t.Host[c.AuthorID]
 }
 
 // isSelf reports whether c was posted by Fugaro's identity: the adapter

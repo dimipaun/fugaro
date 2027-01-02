@@ -266,7 +266,7 @@ func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *l
 				return now
 			}
 			return time.Now()
-		}, Store: orchestrator.NewDaemonHealth(db, id, lease, db.ServerNow), Forge: func(repo string) orchestrator.Dependency {
+		}, Store: orchestrator.NewDaemonHealth(db, id, lease, db.ServerNow), Compute: env.computeDep(), Forge: func(repo string) orchestrator.Dependency {
 			if env.repoProvider(repo, nil) == gitprov.KindBitbucket {
 				return orchestrator.DepBitbucket
 			}
@@ -2477,7 +2477,7 @@ func (v *orchestratorRunView) executionOver(ctx context.Context, slug, runID str
 	err := v.breakers.Call(func() (err error) {
 		x, err = v.env.checkExecution(ctx, nil, l.Execution, slug, runID)
 		return err
-	}, orchestrator.DepCloudRun)
+	}, v.env.computeDep())
 	if err != nil {
 		// The ending, not the whole ID: this line is one a person reads in the
 		// daemon's output, and every surface names a run the way a lookup takes

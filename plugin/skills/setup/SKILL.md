@@ -98,7 +98,7 @@ Ask, with your evidence and a recommendation for each, **one topic at a time**: 
 3. `agent.models`: coder, reviewer and background model IDs — the project's, not `fugaro.yaml`'s (D3237), set with `fugaro models use <role> <id> --layer project` in the user's own terminal. Ask open-ended first which model each role should run; recommend only after the user answers or asks, and never the biggest by default.
 4. Caps and `budget`: numbers only from the user.
 5. `git.pr.reviewers` and `labels`.
-6. `followup.trusted`, and `followup.allow_public` on a public repository. Security-sensitive: explain the risk (a follow-up run acts on PR comments with the workflow's secrets in hand, and on a public repository anyone can comment) and never set `allow_public` without an explicit decision from the user.
+6. `followup.trusted`, for extra people, and `followup.allow_public` on a public repository. Security-sensitive: explain the risk (a follow-up run acts on PR comments with the workflow's secrets in hand, and on a public repository anyone can comment) and never set `allow_public` without an explicit decision from the user.
 7. `agent.review_rounds`: its own question, from how risky or critical the repository is.
 8. `agent.recipe`: its own question, after review rounds. Open with the 0.5.0 requirement: every CLI, CI pin and job image older than 0.5.0 refuses the key: tell the user before it goes into the file. Then recommend `default` (no key). Offer `standard` or `solo` only if asked; never write `agent.recipe` without their explicit decision, and never guess a recipe from the repository's domain or language.
 9. Workflow names, when there are several, and anything the user wants kept off Fugaro.

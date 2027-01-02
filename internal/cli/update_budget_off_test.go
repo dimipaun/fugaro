@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -196,17 +195,15 @@ func TestTheUpdateNamesWhatWillStopFirst(t *testing.T) {
 			localOff: true,
 			dbMode:   budget.ModeEnforce,
 			dbCaps:   "daily $150.00, per run $20.00, repository daily $60.00",
-			batch:    true,
 		}
 		got := budgetStops(f)
-		if len(got) != 4 {
-			t.Fatalf("the listing holds %d lines, want 4 (the repository's two and the installation's two):\n%v", len(got), got)
+		if len(got) != 3 {
+			t.Fatalf("the listing holds %d lines, want 3 (the repository's two and the installation's one):\n%v", len(got), got)
 		}
 		want := []string{
 			"this repository's runs are refused: agent.models.coder acme-1 has no price",
 			f.repoPath + " says budget.mode: off, which is not a mode any more: delete the line",
 			"this machine's local config says budget.mode: off, which is removed: the update rewrites it to observe, and this machine's runs come under the database's mode " + budget.ModeEnforce,
-			"this installation launches runs on " + backend.CloudBatch,
 		}
 		for i, w := range want {
 			if !strings.Contains(got[i].line, w) {

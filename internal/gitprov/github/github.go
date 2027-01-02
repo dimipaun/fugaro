@@ -470,6 +470,7 @@ func (p *Provider) Repository(ctx context.Context) (gitprov.RepoInfo, error) {
 type restUser struct {
 	Login string `json:"login"`
 	ID    int64  `json:"id"`
+	Type  string `json:"type"` // User, Bot or another kind of account
 }
 
 func (u *restUser) id() string {

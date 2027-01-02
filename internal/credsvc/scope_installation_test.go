@@ -85,7 +85,7 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	// with the front door: a route answered before the shared parse is resolved
 	// with no identity read at all.
 	routes := []string{MessagesPath, CountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, SignPath, VerifyPath,
-		GitHubReadPath, MergeMintPath, BitbucketMergePath, BitbucketDraftPath, LabelPath, LadderCommentPath, IssuePath, PersonActPath, PersonCheckPath, PersonProjectsPath, SettleMintPath, SlipPath, SlipClaimPath,
+		GitHubReadPath, MergeMintPath, BitbucketMergePath, BitbucketDraftPath, LabelPath, LadderCommentPath, IssuePath, PersonActPath, PersonCheckPath, FollowUpTrustPath, PersonProjectsPath, SettleMintPath, SlipPath, SlipClaimPath,
 		PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath,
 		WorkflowSecretsPath, BuildTokenPath, WorkspaceKeepWarmPath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath,

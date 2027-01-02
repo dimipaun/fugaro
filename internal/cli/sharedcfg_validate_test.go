@@ -3,6 +3,7 @@ package cli
 //fugaro:labels sharedcfg
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -30,14 +31,10 @@ build:
 # them a resource of the anchor's own GCP project — so the valid file carries
 # one and every foreign value below is a mutation of it.
 batch:
-    image: us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1
     machine_type: e2-standard-4
     boot_image: projects/fugaro-belong/global/images/family/fugaro-base-1
     network: projects/fugaro-belong/global/networks/fugaro-runs
     subnetwork: projects/fugaro-belong/regions/us-east5/subnetworks/fugaro-runs
-    service_account: fugaro-batch@fugaro-belong.iam.gserviceaccount.com
-    secrets:
-        GITHUB_TOKEN: projects/fugaro-belong/secrets/github-token
     socket_gid: 412
 log_view: projects/fugaro-belong/locations/us-east5/buckets/fugaro-runs/views/fugaro-runs
 budget:
@@ -169,59 +166,8 @@ func TestParseSharedRefusals(t *testing.T) {
 		// The batch block: the published block is the installation's own
 		// facts, so every value in it that names a cloud resource is held to
 		// the anchor's project. A writer with objectAdmin on the runs bucket
-		// must not be able to run another machine's jobs from an image they
-		// built (which would run as the run's service account), place its VMs
-		// on their network, run them as their account, or feed them secrets
-		// out of their project.
-		{"batch image of another project", func(s string) string {
-			return strings.Replace(s, "us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1", "us-east5-docker.pkg.dev/evil-proj/fugaro/edgeweb:1", 1)
-		}, "batch.image"},
-		{"batch image of a look-alike project", func(s string) string {
-			return strings.Replace(s, "us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1", "us-east5-docker.pkg.dev/fugaro-belong-evil/fugaro/edgeweb:1", 1)
-		}, "batch.image"},
-		{"batch image from another registry", func(s string) string {
-			return strings.Replace(s, "us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1", "evil.example/fugaro/edgeweb:1", 1)
-		}, "batch.image"},
-		// The project in this path is the anchor's own, so the check above
-		// passes it: what makes it foreign is the repository. fugaro-ghcr is
-		// a pull-through repository to ghcr.io, so its contents are whatever
-		// the upstream package's owner published -- anyone with a GitHub
-		// account -- and the image would run as the installation's run
-		// account. (The probe is the shape the review named.)
-		{"batch image through the ghcr remote repository", func(s string) string {
-			return strings.Replace(s, "us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1", "us-east5-docker.pkg.dev/fugaro-belong/fugaro-ghcr/attacker/evil:1", 1)
-		}, "batch.image"},
-		{"batch image through the ghcr remote repository, one path component", func(s string) string {
-			return strings.Replace(s, "us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1", "us-central1-docker.pkg.dev/fugaro-belong/fugaro-ghcr/evil:1", 1)
-		}, "batch.image"},
-		// Pinning a digest does not make it this installation's either: the
-		// digest is of whatever the upstream owner published, and a
-		// base_images pin -- the one thing of the installation's the remote
-		// repository holds -- carries a release tag and a digest together,
-		// which localcfg's batch.image grammar refuses, so nothing legitimate
-		// is refused with this.
-		{"batch image through the ghcr remote repository, digest-pinned", func(s string) string {
-			return strings.Replace(s, "us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1", "us-east5-docker.pkg.dev/fugaro-belong/fugaro-ghcr/dimipaun/fugaro-base@sha256:"+strings.Repeat("a", 64), 1)
-		}, "batch.image"},
-		// The path's segments, which the repository check above cannot see
-		// because it reads one segment and not what Docker resolves around
-		// it: every one of these carries the anchor's own host and project,
-		// so the project check passes it, and the repository check reads a
-		// segment that is not the repository the image ends up in. Docker
-		// rejects all three references, and fugaro's own reader must not be
-		// the looser of the two: an empty, "." or ".." segment is how a
-		// writer reaches a repository the check never read — the
-		// pull-through above among them — so the shape is refused before
-		// the repository is. (These three are the probes the review named.)
-		{"batch image with an empty path segment", func(s string) string {
-			return strings.Replace(s, "fugaro-belong/fugaro/edgeweb:1", "fugaro-belong//fugaro-ghcr/attacker/evil:1", 1)
-		}, "batch.image"},
-		{"batch image with a dot path segment", func(s string) string {
-			return strings.Replace(s, "fugaro-belong/fugaro/edgeweb:1", "fugaro-belong/./fugaro-ghcr/attacker/evil:1", 1)
-		}, "batch.image"},
-		{"batch image with a dot-dot path segment", func(s string) string {
-			return strings.Replace(s, "fugaro-belong/fugaro/edgeweb:1", "fugaro-belong/fugaro/../fugaro-ghcr/attacker/evil:1", 1)
-		}, "batch.image"},
+		// must not be able to boot another machine's VMs from their image or
+		// place them on their network.
 		{"batch boot image of another project", func(s string) string {
 			return strings.Replace(s, "projects/fugaro-belong/global/images/family/fugaro-base-1", "projects/evil-proj/global/images/family/fugaro-base-1", 1)
 		}, "batch.boot_image"},
@@ -231,15 +177,6 @@ func TestParseSharedRefusals(t *testing.T) {
 		{"batch subnetwork of another project", func(s string) string {
 			return strings.Replace(s, "projects/fugaro-belong/regions/us-east5/subnetworks/fugaro-runs", "projects/evil-proj/regions/us-east5/subnetworks/fugaro-runs", 1)
 		}, "batch.subnetwork"},
-		{"batch service account of another project", func(s string) string {
-			return strings.Replace(s, "fugaro-batch@fugaro-belong.iam.gserviceaccount.com", "fugaro-batch@evil-proj.iam.gserviceaccount.com", 1)
-		}, "batch.service_account"},
-		{"batch service account of a look-alike project", func(s string) string {
-			return strings.Replace(s, "fugaro-batch@fugaro-belong.iam.gserviceaccount.com", "fugaro-batch@fugaro-belong-evil.iam.gserviceaccount.com", 1)
-		}, "batch.service_account"},
-		{"batch secret of another project", func(s string) string {
-			return strings.Replace(s, "projects/fugaro-belong/secrets/github-token", "projects/evil-proj/secrets/github-token", 1)
-		}, "batch.secrets"},
 		{"repo base_branch", func(s string) string {
 			return strings.Replace(s, "provider: bitbucket", "provider: bitbucket\n        base_branch: attacker-branch", 1)
 		}, "base_branch"},
@@ -592,101 +529,38 @@ func TestParseSharedAcceptsTheValidFileAndTheSizeCap(t *testing.T) {
 	}
 }
 
-// TestParseSharedAcceptsThePositivesTheBatchRefusalsLeaveOpen pins the
-// positives the batch refusals above leave open, so a later tightening of
-// them is a decision rather than an accident:
-//
-//   - an image in another region of the anchor's own Artifact Registry is
-//     accepted. registry_host names one region, and it is the region the base
-//     images are pinned to; a run's job image is built where the build runs,
-//     and what the check is for is whose project it is, not which region.
-//   - an empty network, subnetwork or service account is accepted, and refused
-//     by the backend instead (internal/backend/batch's checkNetwork and
-//     checkServiceAccount refuse a launch without them). There is no resource
-//     named for a writer to move, and refusing the block here would lock a
-//     teammate out of a shared config over a field their own launch refuses
-//     anyway.
-//   - an image in this project's fugaro-base repository is accepted, which is
-//     the other half of refusing fugaro-ghcr above: fugaro-base is a
-//     repository only operators push (deploy/terraform/gcp/modules/installation/
-//     registry.tf), holding this installation's own copy of the base image a
-//     run's image derives FROM, so a writer with objectAdmin on the runs bucket
-//     cannot put code of their own in it. A later decision to refuse it is a
-//     decision, not a hole this test happened to leave open.
-//   - a key fact whose version names the ANCHOR'S OWN project is accepted, the
-//     other half of refusing a foreign one above: the check is about
-//     whose project the version names, and the version `fugaro update` writes
-//     from the compute root's own outputs is the anchor's (R13, D3101). The
-//     public key beside it is held to its shape by localcfg and to nothing more
-//     here — that the version exists and that the key is that version's are
-//     cloud facts, read by doctor on the machine whose block it is (BR7).
-func TestParseSharedAcceptsThePositivesTheBatchRefusalsLeaveOpen(t *testing.T) {
-	otherRegion := strings.Replace(validShared(), "us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1", "us-central1-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1", 1)
-	baseRepo := strings.Replace(validShared(), "us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1", "us-east5-docker.pkg.dev/fugaro-belong/fugaro-base/fugaro-base:0.3.1", 1)
+// TestParseSharedAcceptsABatchBlockWithNoNetwork: no resource is named for a
+// writer to move, and the backend refuses the launch itself (checkNetwork).
+func TestParseSharedAcceptsABatchBlockWithNoNetwork(t *testing.T) {
 	noNetwork := strings.Replace(validShared(),
-		"    network: projects/fugaro-belong/global/networks/fugaro-runs\n    subnetwork: projects/fugaro-belong/regions/us-east5/subnetworks/fugaro-runs\n    service_account: fugaro-batch@fugaro-belong.iam.gserviceaccount.com\n", "", 1)
+		"    network: projects/fugaro-belong/global/networks/fugaro-runs\n    subnetwork: projects/fugaro-belong/regions/us-east5/subnetworks/fugaro-runs\n", "", 1)
 	if noNetwork == validShared() {
 		t.Fatal("fixture: the batch block's network lines are gone from validShared")
 	}
-	image := func(ref string) string {
-		return strings.Replace(validShared(), "us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1", ref, 1)
+	if c, err := ParseShared([]byte(noNetwork), sharedAnchor); err != nil || c.Batch == nil {
+		t.Errorf("refused, or parsed with no batch block: %+v, %v", c, err)
 	}
-	for name, data := range map[string]string{
-		"image in another region of this project": otherRegion,
-		"image in this project's base repository": baseRepo,
-		"no network, subnetwork or account":       noNetwork,
-		// The strict path grammar (batchImageRE) is a refusal of empty, "."
-		// and ".." segments, and of nothing else: the shapes the converge
-		// writes stay accepted, so a later tightening of it that refuses
-		// one of these is a refusal of this installation's own build.
-		"image pinned by digest":                          image("us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb@sha256:" + strings.Repeat("a", 64)),
-		"image in a nested path":                          image("us-east5-docker.pkg.dev/fugaro-belong/fugaro/team/edgeweb:1"),
-		"image in a repository whose name has separators": image("us-east5-docker.pkg.dev/fugaro-belong/fugaro_base-x.v2/edgeweb:1"),
-		// The residue itself, which is not a positive anyone wants and is
-		// here so it cannot be lost: see
-		// TestParseSharedLeavesAnotherPullThroughRepository.
-		"image in a second pull-through repository": image("us-east5-docker.pkg.dev/fugaro-belong/docker-hub/attacker/evil:1"),
-	} {
-		c, err := ParseShared([]byte(data), sharedAnchor)
-		if err != nil {
-			t.Errorf("%s: refused: %v", name, err)
-			continue
-		}
-		if c.Batch == nil {
-			t.Errorf("%s: parsed with no batch block", name)
-		}
-	}
-
 }
 
-// TestParseSharedLeavesAnotherPullThroughRepository pins the residue the design
-// now states instead of smoothing over (docs/shared-config/spec.md §5, the
-// follow-up to Task 8's first half): the fugaro-ghcr refusal is by that one
-// repository ID, so a SECOND pull-through repository of the anchor's project —
-// one an operator created under another ID, whose contents are its upstream's
-// rather than this installation's — passes the reader with an attacker's path
-// inside it. The reader cannot close this: it has a name, a GCP project and a
-// bucket, and no repository list to tell the project's remote repositories from
-// the ones this installation's builds push to.
-// plan 2026-10-19-compute-backend.md Task 10 step 5 is where it is closed, and
-// the shape that task took leaves this reader alone: the closure is `fugaro
-// doctor`'s, which refuses an installation whose job image is served from a
-// repository that is not a STANDARD_REPOSITORY, so the project's remote
-// repositories are refused as a class and the reader keeps the one check it can
-// make from a name, a project and a bucket
-// (TestDoctorBatchRefusesAnImageFromAPullThroughRepository). A reader that
-// refused it too would be the other shape the plan allows, and this test is
-// what fails then: an image refused here means the reader changed, and §5's
-// sentence, the plan's step and this test move together with it.
-func TestParseSharedLeavesAnotherPullThroughRepository(t *testing.T) {
-	const ref = "us-east5-docker.pkg.dev/fugaro-belong/docker-hub/attacker/evil:1"
-	published := strings.Replace(validShared(), "us-east5-docker.pkg.dev/fugaro-belong/fugaro/edgeweb:1", ref, 1)
-	c, err := ParseShared([]byte(published), sharedAnchor)
+// TestParseSharedDropsRetiredBatchFacts: a block an earlier release published
+// still loads, and a retired key names nothing for a run, so its value is not
+// judged: even another project's image is ignored.
+func TestParseSharedDropsRetiredBatchFacts(t *testing.T) {
+	old := strings.Replace(validShared(), "batch:\n", "batch:\n"+
+		"    image: us-east5-docker.pkg.dev/evil-proj/fugaro/edgeweb:1\n"+
+		"    service_account: fugaro-batch@fugaro-belong.iam.gserviceaccount.com\n"+
+		"    secrets:\n        GITHUB_TOKEN: projects/fugaro-belong/secrets/github-token\n"+
+		"    seal_key: { version: v, public_key: k }\n", 1)
+	c, err := ParseShared([]byte(old), sharedAnchor)
 	if err != nil {
-		t.Fatalf("ParseShared refused %q: %v — the refusal is by the one repository ID fugaro-ghcr and the reader has no repository list, so a refusal here is the change Task 10 step 5 makes, and docs/shared-config/spec.md §5 and this test's comment have to move with it", ref, err)
+		t.Fatalf("a published block with retired keys was refused: %v", err)
 	}
-	if c.Batch == nil || c.Batch.Image != ref {
-		t.Fatalf("batch.image = %+v, want %q: the reader passed the reference but not as the batch image", c.Batch, ref)
+	want, err := ParseShared([]byte(validShared()), sharedAnchor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(c.Batch, want.Batch) {
+		t.Errorf("batch = %+v, want the block without the retired keys %+v", c.Batch, want.Batch)
 	}
 }
 

@@ -630,6 +630,32 @@ func TestRulesRESTAllowList(t *testing.T) {
 			allow: true, call: CallPRRead, pr: 16, reason: string(CallPRRead),
 		},
 		{
+			name: "the default reviewers, second page", method: "GET",
+			path:  "/repositories/acme/sandbox/effective-default-reviewers?pagelen=100&page=2",
+			allow: true, call: CallDefaultReviewers, reason: string(CallDefaultReviewers),
+			queryKeeps: []string{"pagelen", "page"},
+		},
+		{
+			name: "the default reviewers with another parameter", method: "GET",
+			path:   "/repositories/acme/sandbox/effective-default-reviewers?fields=values",
+			reason: ReasonCallNotAllowed,
+		},
+		{
+			name: "the default reviewers, written", method: "PUT",
+			path:   "/repositories/acme/sandbox/effective-default-reviewers",
+			reason: ReasonCallNotAllowed,
+		},
+		{
+			name: "one default reviewer", method: "GET",
+			path:   "/repositories/acme/sandbox/effective-default-reviewers/alice",
+			reason: ReasonCallNotAllowed,
+		},
+		{
+			name: "the repository's own default reviewers, which can be written", method: "GET",
+			path:   "/repositories/acme/sandbox/default-reviewers",
+			reason: ReasonCallNotAllowed,
+		},
+		{
 			name: "the workspaces route", method: "GET", path: "/workspaces",
 			reason: ReasonCallNotAllowed,
 		},
@@ -1315,6 +1341,36 @@ func TestClassifyListingKeepsTheRealRefusal(t *testing.T) {
 	} {
 		if got := refusedClass(t, http.MethodGet, u); got != ReasonPathMalformed {
 			t.Errorf("%s refused as %q, want %q", u, got, ReasonPathMalformed)
+		}
+	}
+}
+
+func TestReviewersOfAnotherRepositoryAreRefused(t *testing.T) {
+	req := classify(t, "GET", "https://api.bitbucket.org/2.0/repositories/acme/other/effective-default-reviewers?pagelen=100")
+	if req.Call != CallDefaultReviewers || req.Repo != otherRepo {
+		t.Fatalf("classified %+v, want %q in %s", req, CallDefaultReviewers, otherRepo)
+	}
+	wantRefused(t, Decide(req, runIdentity(), jobRepo, admittedBlock()), ReasonOtherRepository)
+	id := runIdentity()
+	id.ContextRepos = []string{otherRepo}
+	wantRefused(t, Decide(req, id, jobRepo, admittedBlock()), ReasonCallNotAllowed)
+}
+
+func TestOnlyAWritingRunReadsReviewers(t *testing.T) {
+	req := classify(t, "GET", "https://api.bitbucket.org/2.0/repositories/acme/sandbox/effective-default-reviewers?pagelen=100")
+	if got := Decide(req, runIdentity(), jobRepo, admittedBlock()); !got.Allow {
+		t.Errorf("a run with a branch = %+v, want an allow", got)
+	}
+	for name, id := range map[string]Identity{
+		"a person":                      {Person: true, ReadOnly: true},
+		"the orchestrator":              {Person: true, ReadOnly: true, Orchestrator: true},
+		"an operator's clone":           {Person: true, ReadOnly: true, Clone: true},
+		"a build or the review job":     {ReadOnly: true},
+		"a read-only run with a branch": {Run: "run-r", Branch: runBranch, ReadOnly: true},
+		"a review run with no branch":   {Run: "run-r", PRs: []int{9}},
+	} {
+		if got := Decide(req, id, jobRepo, admittedBlock()); got.Allow || got.Reason != ReasonCallNotAllowed {
+			t.Errorf("%s = %+v, want %q", name, got, ReasonCallNotAllowed)
 		}
 	}
 }

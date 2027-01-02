@@ -1995,7 +1995,7 @@ var (
 	// internal/infra's TestTheComputeModulesCredentialsAccount pins, value and
 	// count together, since a name-based entry is only as narrow as the local
 	// it names.
-	allowedMemberExprs = regexp.MustCompile(`^(var\.launch_member|each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(build|history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile|person_operator)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
+	allowedMemberExprs = regexp.MustCompile(`^(var\.(launch|read)_member|each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(build|history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile|person_operator)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|local\.batch_job_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
 
 	// workspaceRolePath and workspaceRoleType name the ONE custom role in this
 	// tree no module creates: the workspace root's own (W3 of the workspaces
@@ -2842,8 +2842,7 @@ func TestCustomRolesNeverReachTheBackend(t *testing.T) {
 			// ends Batch jobs and VMs and creates nothing, and the builder
 			// boots, reads, stops, images and deletes one VM), and, since BR5
 			// (D3102 as amended), the link's two: link_job holds batch.jobs.get
-			// alone, the read of the job a launch registered under the Fugaro
-			// job-name condition, and link_instance holds compute.instances.get
+			// alone, the read of the job a launch registered, and link_instance holds compute.instances.get
 			// alone, the cross-check on the VM the token names (Check 830, O1).
 			// The link's two are one permission each and are pinned by
 			// internal/infra/tf's RolePermissions, which TestRolePinsAreTheModules
@@ -2851,7 +2850,8 @@ func TestCustomRolesNeverReachTheBackend(t *testing.T) {
 			// budget backend, identities or IAM in any other way.
 			switch blk.name {
 			case "google_project_iam_custom_role.reaper", "google_project_iam_custom_role.preload_builder",
-				"google_project_iam_custom_role.link_job", "google_project_iam_custom_role.link_instance":
+				"google_project_iam_custom_role.link_job", "google_project_iam_custom_role.link_instance",
+				"google_project_iam_custom_role.launcher_jobs", "google_project_iam_custom_role.service_jobs":
 				if !strings.HasPrefix(path, "gcp/modules/compute/") {
 					t.Errorf("%s: %s is not in the compute module", path, blk.name)
 				}
@@ -3494,13 +3494,11 @@ func shellCommand(t *testing.T, script, start string) string {
 	return strings.Join(cmd, " ")
 }
 
-// The built-in roles the design forbids are granted nowhere, and the one
-// batch.jobsEditor binding is narrowed by the Condition 57a-9 read back as
-// written (2026-10-15): a resource-name prefix, never the bare project-wide
-// grant. An unconditioned jobsEditor is the launcher-shaped power to run any
-// container in the project with any image (design §3.7).
-func TestComputeLauncherJobsEditorIsConditioned(t *testing.T) {
-	for _, bad := range []string{"roles/batch.jobsEditor.limited", "roles/compute.instanceAdmin.v1", "roles/compute.admin", "roles/editor", "roles/owner"} {
+// The built-in roles the design forbids are granted nowhere, and each custom Batch
+// role is bound once, with no condition: IAM cannot read a Batch job's name, so one
+// on it never grants.
+func TestComputeBatchRolesAreBoundOnce(t *testing.T) {
+	for _, bad := range []string{"roles/batch.jobsEditor", "roles/batch.jobsEditor.limited", "roles/compute.instanceAdmin.v1", "roles/compute.admin", "roles/editor", "roles/owner"} {
 		walk(t, func(path string, b []byte) {
 			for _, blk := range allResourceBlocks(t, path, b) {
 				if anyIAMRE.MatchString(blk.typ) && strings.Contains(blk.body, `"`+bad+`"`) {
@@ -3509,124 +3507,80 @@ func TestComputeLauncherJobsEditorIsConditioned(t *testing.T) {
 			}
 		})
 	}
-	launchers, conditioned := 0, 0
+	want := map[string]string{
+		tf.BatchLauncherRole: "google_project_iam_member.launcher_jobs each.value",
+		tf.BatchServiceRole:  "google_project_iam_member.service_jobs local.credentials_account",
+		tf.BatchLinkJobRole:  "google_project_iam_member.link_job local.credentials_account",
+	}
+	got := map[string]string{}
 	walk(t, func(path string, b []byte) {
 		for _, blk := range resourceBlocks(t, path, b, "google_project_iam_member") {
-			if !hasAttr(blk.body, "role", `"roles/batch.jobsEditor"`) {
+			id := customRoleID(firstAttr(blk.body, "role"))
+			if want[id] == "" {
 				continue
 			}
-			launchers++
-			if path != "gcp/modules/compute/iam.tf" || blk.name != "google_project_iam_member.launcher_jobs_editor" {
-				t.Errorf("%s: %s grants Batch Job Editor and is not the compute module's launcher binding", path, blk.name)
-				continue
+			if got[id] != "" {
+				t.Errorf("%s: %s is a second binding of %s", path, blk.name, id)
 			}
-			if !strings.Contains(blk.body, "condition {") || !strings.Contains(blk.body, "${local.job_name_prefix}") {
-				t.Errorf("%s: %s grants Batch Job Editor with no Condition on the job-name prefix", path, blk.name)
-				continue
+			got[id] = blk.name + " " + firstAttr(blk.body, "member")
+			if strings.Contains(blk.body, "condition {") {
+				t.Errorf("%s: %s grants %s under a condition", path, blk.name, id)
 			}
-			conditioned++
 		}
 	})
-	if launchers != 1 || conditioned != 1 {
-		t.Errorf("found %d batch.jobsEditor bindings, %d of them conditioned, want 1 and 1", launchers, conditioned)
+	if !maps.Equal(got, want) {
+		t.Errorf("the Batch roles are bound as %v, want %v", got, want)
 	}
 }
 
-// The run-class accounts hold the two roles Batch requires of a job's service
-// account (agentReporter, logWriter) plus the reader grant on the repository
-// the PIN names -- and the pin's repository is a variable, never a constant:
-// on 2026-10-15 it was the remote fugaro-ghcr, not fugaro-base (§7.2).
-func TestComputeRunAccountsHoldTheRunRoles(t *testing.T) {
-	// each is the list the binding is made for. The reporter's is
-	// local.batch_grant_accounts and not var.run_accounts since BR5: its role is
-	// the Batch role R16's withdrawal takes back from the SHARED project job
-	// accounts, and only from them (the local's own line is pinned below).
-	want := map[string]struct{ role, each string }{
-		"google_project_iam_member.run_agent_reporter": {"roles/batch.agentReporter", "local.batch_grant_accounts"},
-		"google_project_iam_member.run_log_writer":     {"roles/logging.logWriter", "var.run_accounts"},
+// The batch job account holds the two roles Batch requires of a job's service
+// account, a reader on the two repositories a run's image comes from, and the
+// credentials service's invoker. Each one goes with the withdrawal.
+func TestComputeTheBatchJobAccountHoldsTheRunRoles(t *testing.T) {
+	want := map[string][3]string{ // the role, what it is on, and the count
+		"google_project_iam_member.batch_job_agent_reporter":                     {`"roles/batch.agentReporter"`, "", "local.batch_grants"},
+		"google_project_iam_member.batch_job_log_writer":                         {`"roles/logging.logWriter"`, "", "local.batch_grants"},
+		"google_artifact_registry_repository_iam_member.batch_job_base_reader":   {`"roles/artifactregistry.reader"`, "var.registry_repository", "local.batch_grants"},
+		"google_artifact_registry_repository_iam_member.batch_job_shared_reader": {`"roles/artifactregistry.reader"`, "var.shared_registry_repository", "local.batch_grants"},
+		"google_cloud_run_v2_service_iam_member.batch_job_invoker":               {`"roles/run.invoker"`, "var.names.credentials_service", "local.service_grants"},
 	}
-	seen := map[string]bool{}
+	got := map[string][3]string{}
 	walk(t, func(path string, b []byte) {
-		for _, blk := range resourceBlocks(t, path, b, "google_project_iam_member") {
-			w, ok := want[blk.name]
-			if !ok {
-				continue
-			}
-			seen[blk.name] = true
-			if !hasAttr(blk.body, "role", `"`+w.role+`"`) {
-				t.Errorf("%s: %s must grant %s", path, blk.name, w.role)
-			}
-			if !hasAttr(blk.body, "for_each", w.each) || !hasAttr(blk.body, "member", "each.value") {
-				t.Errorf("%s: %s must grant the role to each account of %s", path, blk.name, w.each)
-			}
-		}
-		for _, blk := range resourceBlocks(t, path, b, "google_artifact_registry_repository_iam_member") {
-			if !strings.Contains(blk.name, "registry_reader") {
-				continue
-			}
-			if !hasAttr(blk.body, "repository", "var.registry_repository") {
-				t.Errorf("%s: %s must name the repository the pin names, never a constant (§7.2)", path, blk.name)
-			}
-			if strings.Contains(blk.body, `"fugaro-base"`) || strings.Contains(blk.body, `"fugaro-ghcr"`) {
-				t.Errorf("%s: %s writes the repository out by hand", path, blk.name)
+		for _, blk := range allResourceBlocks(t, path, b) {
+			if anyIAMRE.MatchString(blk.typ) && (firstAttr(blk.body, "member") == "local.batch_job_account" || strings.Contains(blk.body, tf.BatchJobAccountID)) {
+				got[blk.name] = [3]string{firstAttr(blk.body, "role"), firstAttr(blk.body, "repository") + firstAttr(blk.body, "name"), firstAttr(blk.body, "count")}
 			}
 		}
 	})
-	for name := range want {
-		if !seen[name] {
-			t.Errorf("no %s grant found", name)
-		}
-	}
-
-	// The list itself, and its meaning (R16): every run-class account, or — with
-	// the withdrawal's switch on — the per-repository ones alone. The set is
-	// subtracted from the accounts the root was fed rather than built from the
-	// per-repository ones, so an account travelled into run_accounts without
-	// being marked shares the Batch grants with the rest.
-	b, err := fs.ReadFile(FS, "gcp/modules/compute/iam.tf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const local = "batch_grant_accounts = var.skip_batch_grants ? setsubtract(var.run_accounts, var.project_job_accounts) : var.run_accounts"
-	if !strings.Contains(stripComments(string(b)), local) {
-		t.Errorf("iam.tf no longer derives the Batch grants' accounts as %s: the withdrawal R16 takes the Batch role back from the shared project job accounts, and only from them", local)
+	if !maps.Equal(got, want) {
+		t.Errorf("the batch job account holds %v, want %v", got, want)
 	}
 }
 
-// Creating the builder VM names a run-class account, and the caller is the
-// build STEP -- which runs as the preload account. So the preload account
-// holds actAs on each run account, and nothing holds it on a run account
-// directly: no grant here names Cloud Build's own agent.
-//
-// That is the shorter path this binding closes, not a claim that a build
-// cannot reach a run account: naming the preload account as a build's
-// serviceAccount takes actAs on that account (which the operators hold, and
-// the account holds on itself for the scheduled call), and such a build boots
-// a builder VM as a run account. The chain is operator -> build -> run
-// account, one reviewed step at a time, and the agent -- which any principal
-// who can submit a build in this project drives -- holds no run account.
-func TestComputeThePreloadBuildActsAsTheRunAccountsOnly(t *testing.T) {
-	users := 0
+// Whoever may act as the batch job account can boot a VM as it and forge a Batch
+// job's label on it, so the credentials service is the one principal of this tree
+// that may, and no principal holds actAs on every account of the project.
+func TestOnlyTheCredentialsServiceActsAsTheBatchJobAccount(t *testing.T) {
+	if tf.BatchJobAccountID != identitywire.BatchJobAccountID {
+		t.Errorf("internal/infra/tf spells the batch job account %q and internal/identitywire %q", tf.BatchJobAccountID, identitywire.BatchJobAccountID)
+	}
+	var on []string
 	walk(t, func(path string, b []byte) {
-		for _, blk := range resourceBlocks(t, path, b, "google_service_account_iam_member") {
-			if !strings.Contains(blk.name, "run_account") {
+		for _, blk := range allResourceBlocks(t, path, b) {
+			if !anyIAMRE.MatchString(blk.typ) {
 				continue
 			}
-			users++
-			if path != "gcp/modules/compute/iam.tf" || blk.name != "google_service_account_iam_member.preload_run_account_user" {
-				t.Errorf("%s: %s grants actAs on a run account", path, blk.name)
-				continue
+			if id := firstAttr(blk.body, "service_account_id"); strings.Contains(id, "batch_job") || strings.Contains(id, tf.BatchJobAccountID) {
+				on = append(on, path+" "+blk.name+" "+firstAttr(blk.body, "role")+" "+firstAttr(blk.body, "member"))
 			}
-			if !hasAttr(blk.body, "for_each", "var.run_accounts") || !hasAttr(blk.body, "member", "google_service_account.preload.member") {
-				t.Errorf("%s: %s must grant the run accounts' actAs to the preload account", path, blk.name)
-			}
-			if strings.Contains(blk.body, "cloud_build_agent") {
-				t.Errorf("%s: %s grants Cloud Build's agent actAs on a run account", path, blk.name)
+			if !strings.Contains(blk.typ, "service_account") && (strings.Contains(blk.body, `"roles/iam.serviceAccountUser"`) || strings.Contains(blk.body, `"roles/iam.serviceAccountTokenCreator"`)) {
+				t.Errorf("%s: %s lets its member act as every account of the project", path, blk.name)
 			}
 		}
 	})
-	if users != 1 {
-		t.Errorf("found %d actAs grants on the run accounts, want 1", users)
+	want := []string{`gcp/modules/compute/iam.tf google_service_account_iam_member.service_batch_job_user "roles/iam.serviceAccountUser" local.credentials_account`}
+	if !slices.Equal(on, want) {
+		t.Errorf("the grants on the batch job account are %q, want %q", on, want)
 	}
 }
 
@@ -3861,35 +3815,19 @@ func TestComputePreloadRebuildsAStaleImage(t *testing.T) {
 	}
 }
 
-// The run accounts are the only holders of a reader grant on the installation's
-// registry, and the preload's own pull is one of them: the builder VM boots as
-// a run-class account (preload.sh's --service-account) and the docker pull runs
-// in its startup script, so the preload ACCOUNT reads nothing from that
-// repository -- the build step's own image is Google's, from gcr.io. A grant to
-// it would be a binding with no reader: the project hands out a role whose
-// permissions nothing in the installation ever exercises.
-func TestComputeTheRegistryReaderHasOneHolder(t *testing.T) {
-	grants := 0
+// The builder VM pulls the base image as the preload account, so that account
+// reads the pin's repository and no other registry grant names it.
+func TestComputeThePreloadReadsThePinsRepositoryAlone(t *testing.T) {
+	var got []string
 	walk(t, func(path string, b []byte) {
-		if !strings.HasPrefix(path, "gcp/modules/compute/") {
-			return
-		}
 		for _, blk := range resourceBlocks(t, path, b, "google_artifact_registry_repository_iam_member") {
-			grants++
-			if blk.name != "google_artifact_registry_repository_iam_member.run_registry_reader" {
-				t.Errorf("%s: %s grants a registry role in the compute module, and every reader grant there is the run accounts'", path, blk.name)
-				continue
-			}
-			if !hasAttr(blk.body, "for_each", "var.run_accounts") || !hasAttr(blk.body, "member", "each.value") {
-				t.Errorf("%s: %s must grant the reader role to each run account", path, blk.name)
-			}
-			if strings.Contains(blk.body, "google_service_account.preload") {
-				t.Errorf("%s: %s grants the reader role to the preload account, which pulls nothing from this repository", path, blk.name)
+			if strings.HasPrefix(path, "gcp/modules/compute/") && strings.Contains(firstAttr(blk.body, "member"), "preload") {
+				got = append(got, firstAttr(blk.body, "role")+" "+firstAttr(blk.body, "repository"))
 			}
 		}
 	})
-	if grants != 1 {
-		t.Errorf("found %d registry grants in the compute module, want 1 (the run accounts' reader)", grants)
+	if want := []string{`"roles/artifactregistry.reader" var.registry_repository`}; !slices.Equal(got, want) {
+		t.Errorf("the preload account's registry grants are %q, want %q", got, want)
 	}
 }
 
@@ -4058,7 +3996,7 @@ func TestComputeThePreloadAccountActsAsItself(t *testing.T) {
 // installation's network is therefore not a boundary, and a default network
 // arrives with default-allow-internal (priority 65534, 10.128.0.0/9, all
 // protocols): without this rule any VM in the project could open every port on
-// a run's VM. The rule matches first, and it is targeted by the run accounts
+// a run's VM. The rule matches first, and it is targeted by the VMs' accounts
 // themselves -- a network tag would have to be written by the launcher
 // (Task 7), and a rule that silently matches nothing is worse than no rule.
 func TestComputeRunVMsTakeNoIngress(t *testing.T) {
@@ -4072,8 +4010,8 @@ func TestComputeRunVMsTakeNoIngress(t *testing.T) {
 			if !hasAttr(blk.body, "direction", `"INGRESS"`) || !hasAttr(blk.body, "network", "var.network") {
 				t.Errorf("%s: %s must be an ingress rule on the network the runs are placed on", path, blk.name)
 			}
-			if !hasAttr(blk.body, "target_service_accounts", `[for a in var.run_accounts : trimprefix(a, "serviceAccount:")]`) {
-				t.Errorf("%s: %s must target the run accounts themselves", path, blk.name)
+			if !hasAttr(blk.body, "target_service_accounts", "[local.batch_job_email, local.preload_email]") {
+				t.Errorf("%s: %s must target the accounts the VMs run as", path, blk.name)
 			}
 			if !strings.Contains(blk.body, "deny {") || !strings.Contains(blk.body, `protocol = "all"`) {
 				t.Errorf("%s: %s must deny every protocol, not just ssh", path, blk.name)
@@ -5025,7 +4963,7 @@ func TestLauncherConditionPreconditionMatchesGo(t *testing.T) {
 	}
 }
 
-// TestTheProfileJobHoldsOnlyTheLaunchGrant pins the module the job
+// TestTheProfileJobHoldsOnlyTheServicesGrants pins the module the job
 // model's jobs are made of (J2b, spec items 2, 5 and 6) to the promises the
 // plan states: one Cloud Run job per (profile, catalog entry), on the one
 // account the installation root creates, holding nothing at all and protected
@@ -5034,9 +4972,9 @@ func TestLauncherConditionPreconditionMatchesGo(t *testing.T) {
 // Holding no secret is the whole of what a job-shape job is (F18): a run claims
 // its identity before it reads anything, so there is no secret mount, no forge
 // credential and no environment beyond the installation's own, and no account
-// of the module's own. The one grant it carries is the right to start it,
-// given to the credentials service alone (the launch route), which is why the
-// module declares exactly two resources. Deletion protection is what keeps the two paths to a
+// of the module's own. The grants it carries are the right to start it and, with
+// the Batch opt-in, to read it, given to the credentials service alone, which is
+// why the module declares exactly three resources. Deletion protection is what keeps the two paths to a
 // dropped (profile, entry) from disagreeing: the retirement reads it out of
 // the job's state row and state-removes only a protected job
 // (internal/infra/retire.go's Removals), so a module writing `false` would
@@ -5047,7 +4985,7 @@ func TestLauncherConditionPreconditionMatchesGo(t *testing.T) {
 // Mutation (run, restore): set deletion_protection = false, or add a
 // secret_key_ref mount — caught here, and the golden plan of this module, which
 // describes the same job from the deployed side, is J2c's to regenerate.
-func TestTheProfileJobHoldsOnlyTheLaunchGrant(t *testing.T) {
+func TestTheProfileJobHoldsOnlyTheServicesGrants(t *testing.T) {
 	files, err := fs.Glob(FS, "gcp/modules/profilejob/*.tf")
 	if err != nil {
 		t.Fatal(err)
@@ -5060,22 +4998,24 @@ func TestTheProfileJobHoldsOnlyTheLaunchGrant(t *testing.T) {
 		}
 		all = append(all, allResourceBlocks(t, f, b)...)
 	}
-	if len(all) != 2 || all[0].typ != "google_cloud_run_v2_job" || all[1].typ != "google_cloud_run_v2_job_iam_member" {
-		t.Fatalf("the module declares %d resources (%v), want the job and its one launch grant: the account every job-shape job runs as is the installation root's (J2a)", len(all), blockNames(all))
+	if len(all) != 3 || all[0].typ != "google_cloud_run_v2_job" || all[1].typ != "google_cloud_run_v2_job_iam_member" || all[2].typ != "google_cloud_run_v2_job_iam_member" {
+		t.Fatalf("the module declares %d resources (%v), want the job, its launch grant and its read grant: the account every job-shape job runs as is the installation root's (J2a)", len(all), blockNames(all))
 	}
-	grant := all[1]
-	for attr, val := range map[string]string{
-		"role":   `"projects/${var.project}/roles/fugaroJobRunner"`,
-		"member": "var.launch_member",
-		"name":   "google_cloud_run_v2_job.this.name",
-		"count":  `var.launch_member == "" ? 0 : 1`,
-	} {
-		if !hasAttr(grant.body, attr, val) {
-			t.Errorf("%s sets %s = %q, want %q", grant.name, attr, firstAttr(grant.body, attr), val)
+	for i, grant := range all[1:] {
+		v, role := []string{"launch_member", "read_member"}[i], []string{"fugaroJobRunner", tf.JobReaderRole}[i]
+		for attr, val := range map[string]string{
+			"role":   `"projects/${var.project}/roles/` + role + `"`,
+			"member": "var." + v,
+			"name":   "google_cloud_run_v2_job.this.name",
+			"count":  `var.` + v + ` == "" ? 0 : 1`,
+		} {
+			if !hasAttr(grant.body, attr, val) {
+				t.Errorf("%s sets %s = %q, want %q", grant.name, attr, firstAttr(grant.body, attr), val)
+			}
 		}
-	}
-	if strings.Contains(grant.body, "condition") {
-		t.Errorf("%s carries a condition: the launch grant is the whole of what the service holds on the job", grant.name)
+		if strings.Contains(grant.body, "condition") {
+			t.Errorf("%s carries a condition: it is one job's grant already", grant.name)
+		}
 	}
 
 	// The root's wiring: the member is the credentials service's own account
@@ -7533,7 +7473,7 @@ func findGrant(t *testing.T, grants []moduleGrant, name string) moduleGrant {
 
 // namesRoleIDs resolves a project role literal whose id comes from a root's own
 // names object (var.names.<attr>) to the constant the engine writes it from: the
-// compute root's two link roles (BR5), which the module names through var.names
+// compute root's Batch roles, which the module names through var.names
 // exactly as it takes the job prefix and its account ids there. The value is the
 // tf/cover.go constant and not a second string, so the pinned role tables and the
 // plan's literal name one role. An attribute this map does not hold resolves to
@@ -7541,6 +7481,8 @@ func findGrant(t *testing.T, grants []moduleGrant, name string) moduleGrant {
 var namesRoleIDs = map[string]string{
 	"link_job_role_id":      tf.BatchLinkJobRole,
 	"link_instance_role_id": tf.BatchLinkInstanceRole,
+	"launcher_jobs_role_id": tf.BatchLauncherRole,
+	"service_jobs_role_id":  tf.BatchServiceRole,
 }
 
 // roleLiteralID is the role id a projectRoleLiteralRE match names: the literal
@@ -8178,5 +8120,31 @@ func TestNoRootCallsTheDeletedProjectModule(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestRootDeclaresTheModulesCredentialsServiceType: Terraform drops, in silence, a
+// member of credentials_service that only the module declares, and the module's own
+// tests never pass through the root.
+func TestRootDeclaresTheModulesCredentialsServiceType(t *testing.T) {
+	members := func(path string) []string {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, rest, ok := strings.Cut(stripComments(string(src)), `variable "credentials_service" {`)
+		typ := terraformAttrExpr(rest, "type")
+		if !ok || typ == "" {
+			t.Fatalf("%s declares no credentials_service type", path)
+		}
+		var lines []string
+		for l := range strings.Lines(typ) {
+			lines = append(lines, squash(l))
+		}
+		return sortedStrings(lines)
+	}
+	root, module := members("gcp/roots/installation/variables.tf"), members("gcp/modules/installation/variables.tf")
+	if !slices.Equal(root, module) {
+		t.Errorf("the root and the module declare credentials_service differently:\nroot   %q\nmodule %q", root, module)
 	}
 }

@@ -61,6 +61,24 @@ func TestBreakerHoldsOnlyItsDependency(t *testing.T) {
 	}
 }
 
+// A daemon on Cloud Batch is held by Batch's breaker and not by Cloud Run's.
+func TestBreakerOfTheDaemonsPlatformHoldsItsLaunches(t *testing.T) {
+	for dep, started := range map[orchestrator.Dependency]int{orchestrator.DepCloudRun: 1, orchestrator.DepCloudBatch: 0} {
+		now := o6Now()
+		w := unreadableRepoItem("wi-1", "owner/repo", now.Add(-time.Minute))
+		h := newHarness(t, o6Node(t, now, w), now, "20261107-120000-aaaa")
+		h.tick.Breakers = &orchestrator.Breakers{Compute: orchestrator.DepCloudBatch}
+		_ = h.tick.Breakers.Call(func() error { return orchestrator.TagDep(dep, context.DeadlineExceeded) }, dep)
+		if _, open := h.tick.Breakers.Snapshot()[string(dep)]; !open {
+			t.Fatalf("the %s breaker did not open", dep)
+		}
+		h.step()
+		if got := len(h.launcher.started); got != started {
+			t.Errorf("with the %s breaker open %d runs started, want %d", dep, got, started)
+		}
+	}
+}
+
 func TestBreakerHoldsOnlyItsDependencyQueued(t *testing.T) {
 	now := o6Now()
 	w := unreadableRepoItem("wi-1", "owner/repo", now.Add(-time.Minute))
@@ -290,6 +308,26 @@ func TestBreakerRestoreAndSave(t *testing.T) {
 	b.Save(context.Background())
 	if store.data != nil {
 		t.Errorf("a saved set was written again: %s", store.data)
+	}
+}
+
+// TestBreakerOfThePlatformLeftIsDropped: a daemon that changed platform drops
+// the old one's open breaker, from the store as well.
+func TestBreakerOfThePlatformLeftIsDropped(t *testing.T) {
+	ctx := context.Background()
+	for now, left := range map[orchestrator.Dependency]orchestrator.Dependency{"": orchestrator.DepCloudBatch, orchestrator.DepCloudBatch: orchestrator.DepCloudRun} {
+		own := now
+		if own == "" {
+			own = orchestrator.DepCloudRun
+		}
+		store := &memBreakers{}
+		_ = store.SaveBreakers(ctx, orchestrator.BreakerSet{string(left): {State: "open"}, string(own): {State: "open"}})
+		b := &orchestrator.Breakers{Store: store, Compute: now}
+		b.Restore(ctx)
+		b.Save(ctx)
+		if set, err := store.LoadBreakers(ctx); err != nil || len(set) != 1 || set[string(own)].State != "open" {
+			t.Errorf("on %s: stored %v (%v), want its own breaker alone", own, set, err)
+		}
 	}
 }
 

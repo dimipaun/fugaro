@@ -1858,6 +1858,8 @@ func upstreamURL(req gitproxy.Request) (string, error) {
 		return base + "/pullrequests/" + itoa(req.PR) + "/comments", nil
 	case gitproxy.CallCommentList:
 		return queryURL(base+"/pullrequests/"+itoa(req.PR)+"/comments", req.Query), nil
+	case gitproxy.CallDefaultReviewers:
+		return queryURL(base+"/effective-default-reviewers", req.Query), nil
 	case gitproxy.CallSrcRead:
 		path := base + "/src/" + escapeSeg(req.Rev)
 		if req.Path != "" {

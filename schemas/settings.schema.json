@@ -501,9 +501,6 @@
         "batch.boot_image": {
           "default": "unset = the batch design's own boot image"
         },
-        "batch.image": {
-          "default": "unset = Fugaro's own batch image"
-        },
         "batch.machine_type": {
           "default": "unset = the batch design's own machine"
         },
@@ -512,12 +509,6 @@
         },
         "batch.opt_in": {
           "default": "unset = the installation has not opted in, so no compute root is applied"
-        },
-        "batch.secrets": {
-          "default": "unset = none"
-        },
-        "batch.service_account": {
-          "default": "unset = the project's default service account"
         },
         "batch.socket_gid": {
           "default": "unset = the image's own docker group"
@@ -911,7 +902,7 @@
           "default": "unset = false"
         },
         "followup.trusted": {
-          "default": "unset = nobody"
+          "default": "unset = nobody extra"
         },
         "gcp_project": {
           "default": "unset = the installation's GCP project"

@@ -30,13 +30,14 @@ var ErrHeld = errors.New("the call is held while its dependency is failing")
 // Breakers is one project's breakers. A nil one holds nothing and records
 // nothing.
 type Breakers struct {
-	// Now, Store, Forge and Log are set before the first use. A nil Now is
-	// time.Now, a nil Store keeps the set in memory, and a nil Forge reads
-	// every repository as GitHub's.
-	Now   func() time.Time
-	Store BreakerStore
-	Forge func(repo string) Dependency
-	Log   func(line string)
+	// Now, Store, Forge, Compute and Log are set before the first use. A nil Now
+	// is time.Now, a nil Store keeps the set in memory, a nil Forge reads every
+	// repository as GitHub's, and an empty Compute is Cloud Run.
+	Now     func() time.Time
+	Store   BreakerStore
+	Forge   func(repo string) Dependency
+	Compute Dependency
+	Log     func(line string)
 
 	mu       sync.Mutex
 	deps     map[Dependency]*depEntry
@@ -244,6 +245,12 @@ func (b *Breakers) Restore(ctx context.Context) {
 		if state != DepOpen && state != DepHalfOpen || !slices.Contains(dependencies, Dependency(name)) {
 			continue
 		}
+		// The platform this daemon left gets no more calls, so nothing would
+		// close its breaker.
+		if d := Dependency(name); (d == DepCloudRun || d == DepCloudBatch) && d != b.compute() {
+			b.dirty = true
+			continue
+		}
 		e := b.entry(Dependency(name))
 		if e.State != DepClosed {
 			continue
@@ -308,13 +315,21 @@ func (b *Breakers) forge(repo string) Dependency {
 	return DepGitHub
 }
 
+// compute is the platform the daemon's runs start on.
+func (b *Breakers) compute() Dependency {
+	if b == nil || b.Compute == "" {
+		return DepCloudRun
+	}
+	return b.Compute
+}
+
 // launchDeps are the dependencies one launch touches beside the database, which
 // the cycle itself was admitted for.
 func (b *Breakers) launchDeps(repo string) []Dependency {
 	if b == nil {
 		return nil
 	}
-	return []Dependency{DepCloudRun, DepCredentialsService, b.forge(repo)}
+	return []Dependency{b.compute(), DepCredentialsService, b.forge(repo)}
 }
 
 // MergeReader is r behind the breakers of the hosts it reads through.
@@ -483,10 +498,10 @@ func (g gatedResume) Resume(ctx context.Context, r ResumeRequest) (run string, e
 	err = g.b.Call(func() (err error) {
 		run, err = g.l.Resume(ctx, r)
 		return err
-	}, DepCloudRun, DepCredentialsService)
+	}, g.b.compute(), DepCredentialsService)
 	return run, err
 }
 
 func (g gatedResume) Close(ctx context.Context, r ResumeRequest, reason string) error {
-	return g.b.Call(func() error { return g.l.Close(ctx, r, reason) }, DepCloudRun, DepCredentialsService)
+	return g.b.Call(func() error { return g.l.Close(ctx, r, reason) }, g.b.compute(), DepCredentialsService)
 }

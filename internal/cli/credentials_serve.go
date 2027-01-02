@@ -21,16 +21,20 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
+	batch "google.golang.org/api/batch/v1"
+	compute "google.golang.org/api/compute/v1"
 	secretmanager "google.golang.org/api/secretmanager/v1"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
+	batchpkg "github.com/dimipaun/fugaro/internal/backend/batch"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -341,8 +345,8 @@ const (
 	// envBatchEnabled is the installation's own opt-in fact for Cloud Batch as
 	// this process reads it (R17, D3112, BR22): credsvc's BatchEnabledEnv, on
 	// for the one value credsvc.BatchOnValue names and off for anything else or
-	// nothing, so a service whose deploy forgot the input refuses an ask that
-	// names a job and a registration rather than admitting them. The module
+	// nothing, so a service whose deploy forgot the input starts no Batch run and
+	// admits none. The module
 	// renders it from the block's own `batch_on`, which the update writes out
 	// of the published fact, and it is read as an OPTIONAL value by the rule of
 	// every class-specific entry here: the entry's absence is the fail-closed
@@ -486,6 +490,54 @@ func openLaunchBackend(ctx context.Context, project, region string, errw io.Writ
 		return nil
 	}
 	return be
+}
+
+// openBatchBackendFn is a seam: the default is Cloud Batch on the service's own
+// account, which a hermetic test has none of.
+var openBatchBackendFn = batchpkg.New
+
+// openBatchLaunch opens Cloud Batch for one launch, always in this deployment's
+// own project and region.
+func openBatchLaunch(project, region string) func(context.Context, batchpkg.Options) (*batchpkg.Backend, error) {
+	return func(ctx context.Context, o batchpkg.Options) (*batchpkg.Backend, error) {
+		o.GCPProject, o.Region = project, region
+		return openBatchBackendFn(ctx, o)
+	}
+}
+
+// openVMLinkClients is a seam: the default reads Batch and Compute Engine as the
+// service's own account, which a hermetic test has none of.
+var openVMLinkClients = func(ctx context.Context) (*batch.Service, *compute.Service, error) {
+	opts, err := gcp.RetryReads(ctx, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	bs, err := batch.NewService(ctx, opts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	cs, err := compute.NewService(ctx, opts...)
+	return bs, cs, err
+}
+
+// openVMLink is nil when it cannot be built, and a claim that names a Batch job
+// is then answered not_served rather than the service failing to start.
+func openVMLink(ctx context.Context, project, region string, errw io.Writer) identitywire.VMIdentity {
+	if project == "" || region == "" {
+		fmt.Fprintf(errw, "batch: no Batch run is served: %s and %s are both required\n", envGCPProject, envRegion)
+		return nil
+	}
+	bs, cs, err := openVMLinkClients(ctx)
+	if err != nil {
+		fmt.Fprintln(errw, "batch: no Batch run is served, the Batch and Compute clients did not open:", err)
+		return nil
+	}
+	return &credsvc.VMJobLink{
+		Project: project, Region: region,
+		Keys:      credsvc.NewGoogleKeys(credsvc.WithKeysEndpoint(credsvc.GoogleOAuthCertsURL)),
+		Jobs:      credsvc.BatchJobs{Service: bs},
+		Instances: credsvc.ComputeInstances{Service: cs},
+	}
 }
 
 // credentialsServiceConfig builds the service's configuration out of the
@@ -732,6 +784,12 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		return credsvc.Config{}, remote(fmt.Errorf("no Secret Manager client for the bundle container: %w", err))
 	}
 
+	var vmIdentity identitywire.VMIdentity
+	var openBatch func(context.Context, batchpkg.Options) (*batchpkg.Backend, error)
+	if workspace == "" && batchEnabled {
+		openBatch = openBatchLaunch(env[envGCPProject], env[envRegion])
+		vmIdentity = openVMLink(ctx, env[envGCPProject], env[envRegion], errw)
+	}
 	log := runner.NewLogger(errw)
 	loader := &credsvc.BundleLoader{Source: credsvc.SecretManagerSource{
 		Project: env[envGCPProject],
@@ -776,6 +834,7 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// derived from it, so a converged installation whose job tables the
 		// switch retired (J5c) still serves the class that runs its runs.
 		GCPProject:     env[envGCPProject],
+		BatchOn:        workspace == "" && batchEnabled,
 		Audience:       env[envCredentialsServiceURL],
 		MemberAccounts: emails,
 		// The verify route's own class (C3.9f, D1068): the accounts that may
@@ -882,6 +941,9 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// workflow-secrets call is admitted by, read over the same client and
 		// therefore the same service identity.
 		ProjectSecrets: credsvc.RTDBProjectSecrets{DB: db},
+		// The roster and the people's git accounts, which the follow-up trust
+		// route judges a commenter by.
+		FollowUpTrust: credsvc.RTDBAccess{DB: db},
 		// The code host a repository's own fugaro.yaml is read through (UO7,
 		// D3459): the workflow-secrets route and a repository build's secret
 		// read resolve the names they serve out of that file at the repository's
@@ -902,6 +964,7 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// act answers 503 and nothing is read.
 		ConfigObjects: openConfigObjects(ctx, runsBucket, errw),
 		Backend:       openLaunchBackend(ctx, env[envGCPProject], env[envRegion], errw),
+		OpenBatch:     openBatch,
 		// Every audited act goes to the process's log, which is the stream
 		// Cloud Logging reads; the one auditor that redacts is built inside
 		// NewServer (NewProbeAuditor arms it with this service's loader).
@@ -954,14 +1017,9 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// release signs a run's identity locally across, as long as the people's
 		// minter row is still there.
 		//
-		// VMIdentity is deliberately left nil, and it is the one field of this
-		// configuration a deployment cannot yet fill: it is the link from a
-		// claiming VM to the Batch job the record names (BR3 of
-		// docs/batch-run-identity), whose reader that plan builds. Nil is the
-		// state C1 states for it and not an oversight — a Cloud Run launch
-		// names no job at all and claims exactly as it did (R18), and a claim
-		// on a record that DOES name a job is answered the contract's "not
-		// served" rather than served on the account check alone (D3114).
+		// VMIdentity is nil where the installation has not opted in to Batch: a
+		// claim on a record that names a job is then answered "not served",
+		// never served on the account check alone.
 		Identity: credsvc.IdentityConfig{
 			Signer:          signer,
 			ServiceAccounts: rosterAccounts,
@@ -997,6 +1055,7 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 			// or anything but the one value it is on for, so a service deployed
 			// without the input serves no Batch run.
 			BatchEnabled: batchEnabled,
+			VMIdentity:   vmIdentity,
 		},
 	}, nil
 }

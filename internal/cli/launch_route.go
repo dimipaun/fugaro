@@ -108,17 +108,18 @@ func readRouteAnswer(status int, body []byte) (identitywire.LaunchResponse, int,
 		if r, ok := identitywire.IntentReason(e.Reason); ok {
 			return out, lrRefused, r
 		}
-		forbidden := e.Error == identitywire.LaunchRejected && e.Message == identitywire.LaunchRefusalMessage(identitywire.LaunchRejectedForbidden)
-		if forbidden {
-			return out, lrRefused, identitywire.LaunchRejectedForbidden
+		for _, r := range []string{identitywire.LaunchRejectedForbidden, identitywire.LaunchRejectedNotOptedIn} {
+			if e.Error == identitywire.LaunchRejected && e.Message == identitywire.LaunchRefusalMessage(r) {
+				return out, lrRefused, r
+			}
 		}
 		return out, lrRefused, e.Error
 	}
 	return out, lrUnknown, ""
 }
 
-// routeRefusalErr is the one fixed line for a refusal type (or, for the 403
-// of Cloud Run, its fixed reason).
+// routeRefusalErr is the one fixed line for a refusal type, or for the fixed
+// reason of a rejected one.
 func routeRefusalErr(typOrReason string) error {
 	if typOrReason == identitywire.LaunchHeld {
 		return heldByService()
@@ -132,6 +133,14 @@ func routeRefusalErr(typOrReason string) error {
 
 func errLaunchRouteAbsent() error {
 	return userErr("this installation can't take launches yet: run %s update", selfCommand())
+}
+
+// routeBackend is the ask's backend: empty is Cloud Run.
+func (e *cloudEnv) routeBackend() string {
+	if e.onBatch() {
+		return identitywire.LaunchBackendBatch
+	}
+	return ""
 }
 
 // routeLaunchRequest is the launch's checked fields: names, bounds and public
@@ -158,51 +167,52 @@ func (e *cloudEnv) routeLaunchRequest(slug string, spec *task.Spec, job *launchP
 	return req
 }
 
-// launchRouteFor reports whether this launch goes through the route, by a
-// probe that starts nothing. A profile job on Cloud Run has no other way to
-// start: a service that is absent, a release behind or not yet serving the
-// route is a refusal that names `update`. The paths the route does not take
-// (Batch, a per-repository job, a review-only job) are not asked.
-func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob, deployedReview bool, now time.Time) (bool, error) {
-	if job == nil || !job.ProfileJob || deployedReview || launchBackend(e.be) != backend.CloudRun {
-		return false, nil
-	}
+// launchRouteFor refuses a launch the route would not take, by a probe that
+// starts nothing. A cloud run has no other way to start, on Cloud Run or Cloud
+// Batch: a service that is absent, a release behind or not yet serving the
+// route is a refusal that names `update`.
+func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob, now time.Time) error {
 	service := e.ticketServiceURL()
 	if service == "" {
-		return false, errLaunchRouteAbsent()
+		return errLaunchRouteAbsent()
 	}
 	if err := checkSlipServiceURL(service); err != nil {
-		return false, err
+		return err
 	}
 	i := &launchIssuer{service: service, now: now, identity: e.presentedIdentity()}
 	req := e.routeLaunchRequest(slug, spec, job, routeRunTimeout(spec, job), nil, nil)
-	req.Probe = true
+	req.Backend, req.Probe = e.routeBackend(), true
 	status, body, err := launchRouteCall(ctx, i, req, slipGrantTimeout)
 	if errors.Is(err, errLaunchRouteNoMint) {
-		return false, remote(fmt.Errorf("%w; nothing started: launch again, or run '%s doctor'", err, selfCommand()))
+		return remote(fmt.Errorf("%w; nothing started: launch again, or run '%s doctor'", err, selfCommand()))
 	}
 	if err != nil {
-		return false, orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.Unreachable(ctx), remote(fmt.Errorf("%w; nothing started: launch again, or run '%s doctor'", err, selfCommand())))
+		return orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.Unreachable(ctx), remote(fmt.Errorf("%w; nothing started: launch again, or run '%s doctor'", err, selfCommand())))
 	}
 	ans, kind, typ := readRouteAnswer(status, body)
 	switch {
 	case kind == lrAbsent:
-		return false, errLaunchRouteAbsent()
+		return errLaunchRouteAbsent()
+	case kind == lrRefused && typ == identitywire.LaunchBadAsk && e.onBatch():
+		// A service behind this release refuses the backend field itself.
+		return userErr("the credentials service refused a Cloud Batch launch; nothing started: run %s update, then launch again", selfCommand())
 	case kind == lrRefused:
-		return false, routeRefusalErr(typ)
+		return routeRefusalErr(typ)
 	case kind == lrOK && ans.Admitted:
-		return true, nil
+		return nil
 	}
 	// A 200 that admits nothing is a verdict, which ErrKind reads as work.
-	return false, orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.NewServiceAnswer(status, nil, body), remote(fmt.Errorf("the credentials service answered the launch probe with %d; nothing started: run '%s doctor'", status, selfCommand())))
+	return orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.NewServiceAnswer(status, nil, body), remote(fmt.Errorf("the credentials service answered the launch probe with %d; nothing started: run '%s doctor'", status, selfCommand())))
 }
 
 // launchViaRoute asks the service to start the run. A refusal is final: one
 // POST, no retry. A refused launch is a nil ref with a refusal error and
 // dropped=true, so the caller releases its claim; an ambiguous one keeps it.
-func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob, timeout time.Duration, services, slips []string, now time.Time) (ref backend.ExecutionRef, refusal string, err error) {
+func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob, timeout time.Duration, services []string, docker bool, slips []string, now time.Time) (ref backend.ExecutionRef, refusal string, err error) {
 	i := &launchIssuer{service: e.ticketServiceURL(), now: now, identity: e.presentedIdentity()}
-	status, body, cerr := launchRouteCall(ctx, i, e.routeLaunchRequest(slug, spec, job, timeout, services, slips), launchRouteTimeout)
+	req := e.routeLaunchRequest(slug, spec, job, timeout, services, slips)
+	req.Backend, req.Docker = e.routeBackend(), docker
+	status, body, cerr := launchRouteCall(ctx, i, req, launchRouteTimeout)
 	if errors.Is(cerr, errLaunchRouteNoMint) {
 		return ref, "", cerr
 	}
@@ -216,17 +226,20 @@ func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.S
 	case kind == lrAbsent:
 		return ref, identitywire.RefusalNotServed, errLaunchRouteAbsent()
 	case kind == lrRefused:
-		if typ == identitywire.LaunchRejectedForbidden {
-			return ref, identitywire.LaunchRejected, cloudRunRefused(http.StatusForbidden, routeRefusalErr(typ))
+		switch typ {
+		case identitywire.LaunchRejectedForbidden:
+			return ref, identitywire.LaunchRejected, e.startRefused(http.StatusForbidden, routeRefusalErr(typ))
+		case identitywire.LaunchRejectedNotOptedIn:
+			return ref, identitywire.LaunchRejected, routeRefusalErr(typ)
 		}
 		return ref, typ, routeRefusalErr(typ)
 	}
 	unusable := errors.New("the credentials service's answer is unusable")
-	if e, werr := credsvc.ReadWireError(status, body); werr == nil {
-		switch e.Error {
-		// "unknown" is the service's word for a job start Cloud Run left open.
+	if we, werr := credsvc.ReadWireError(status, body); werr == nil {
+		switch we.Error {
+		// "unknown" is the service's word for a job start the platform left open.
 		case identitywire.LaunchUnknown:
-			return ref, "", cloudRunRefused(http.StatusBadGateway, unusable)
+			return ref, "", e.startRefused(http.StatusBadGateway, unusable)
 		case credsvc.ErrorStateUnavailable:
 			unusable = errors.New("the credentials service could not judge it")
 		}
@@ -234,9 +247,9 @@ func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.S
 	return ref, "", orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.NewServiceAnswer(status, nil, body), unusable)
 }
 
-// cloudRunRefused tags a job start the service relayed from Cloud Run.
-func cloudRunRefused(status int, err error) error {
-	return &orchestrator.DepError{Dependency: orchestrator.DepCloudRun, Err: err, Cause: &httpjson.ServiceAnswer{Status: status}}
+// startRefused tags a job start the service relayed from the platform.
+func (e *cloudEnv) startRefused(status int, err error) error {
+	return &orchestrator.DepError{Dependency: e.computeDep(), Err: err, Cause: &httpjson.ServiceAnswer{Status: status}}
 }
 
 // routeRunTimeout is the run's bound the probe and the launch both send: the
@@ -254,8 +267,8 @@ func routeRunTimeout(spec *task.Spec, job *launchProjectJob) time.Duration {
 // unbuiltImageFix is the fix for a launch refused because job's profile job is
 // not deployed while the catalog entry its image is has no build: "" when the
 // entry is built, prebuilt or the base image, or the read fails (the refusal
-// keeps its own line). It is asked only after a refusal, never on a launch that
-// succeeds, and the entry is the one the job's image is, not the job's own.
+// keeps its own line). Cloud Run asks it only after a refusal, Batch before every
+// launch of a catalog entry, and the entry is the one the job's image is, not the job's own.
 func (e *cloudEnv) unbuiltImageFix(ctx context.Context, job *launchProjectJob) string {
 	if e.lc == nil || job == nil || !job.ProfileJob {
 		return ""
@@ -266,7 +279,10 @@ func (e *cloudEnv) unbuiltImageFix(ctx context.Context, job *launchProjectJob) s
 	if err != nil {
 		return ""
 	}
-	jobs, err := infra.ProfileJobs(e.lc, p, "", false)
+	// A launcher's own config holds no job shapes, so this job's is named.
+	lc := *e.lc
+	lc.JobShapes = map[string]config.JobShape{job.Profile: {}}
+	jobs, err := infra.ProfileJobs(&lc, p, "", false)
 	if err != nil {
 		return ""
 	}

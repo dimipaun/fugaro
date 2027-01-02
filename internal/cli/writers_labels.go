@@ -25,8 +25,7 @@ import (
 // generic path's allowlist admits belongs to those writers and is registered by
 // them — unless the family does not write it, which its owner token cannot say:
 // a token names the family a key belongs to, not that the family writes the
-// key, and `secrets` owns `batch.secrets` while writing expiry and rotation and
-// no key of the batch block. Those rows are named in settingsUnwrittenKeys
+// key. Those rows are named in settingsUnwrittenKeys
 // beside the tokens, so the measurement reaches them (F21). A row another task
 // of the plan has given a writer is not labelled here at all: its family
 // registers the writer, and labelling it beside that would be a second
@@ -65,9 +64,6 @@ var settingsUnwrittenOwners = map[string]bool{
 // statement that the family writes it, and the rows where the two come
 // apart are these:
 //
-//   - F21's `batch.secrets`: `secrets` owns the block naming the Secret Manager
-//     secrets a batch job mounts, and the family writes secret expiry and
-//     rotation, never a key of the batch block;
 //   - R15's `rigor.default` and `rigor.areas` (D3237): `rigor` owns both keys,
 //     and since the ruling moved them into the project no command writes a
 //     repository's own — `fugaro rigor set --layer repo` is refused for them,
@@ -78,7 +74,6 @@ var settingsUnwrittenOwners = map[string]bool{
 //   - `workflows.*.env`: a repository's file may not hold it, so its value
 //     comes from the project layer's two env rows.
 var settingsUnwrittenKeys = map[string]bool{
-	"batch.secrets":                         true,
 	"agent.levels.l1.effort":                true,
 	"agent.levels.l2.effort":                true,
 	"agent.levels.l3.effort":                true,
@@ -111,9 +106,6 @@ const (
 	// to one of their localcfg fields exists outside a test, so the labelled
 	// shape is the true one rather than `plumbing`, which claims a writer.
 	reasonBatch = "a key of the local config's `batch` block: no command writes one, and a batch installation states it as the backend is provisioned"
-	// F21: this one's registry owner names a family, and the family does not
-	// write it, so the reason says which family and what it writes instead.
-	reasonBatchSecrets = "a key of the local config's `batch` block naming the Secret Manager secrets a batch job mounts: the `secrets` family writes secret expiry and rotation and no key of this block, so a batch installation states it as the backend is provisioned"
 	// R2 and R16: the opt-in fact is an operator's own, and the two commands
 	// that write it are the selection of the backend and the explicit opt-out —
 	// C1 lands the fact and BR18 and BR20 land the writers, which then register
@@ -172,11 +164,8 @@ var settingsLabelRows = []settingsLabelRow{
 	{"backend", labelFile, "the compute backend the installation launches runs on, stated in the local config: no command writes it, and cloud-run is the default (docs/backends.md)"},
 	{"base_images", labelPlumbing, "`fugaro setup` writes it from --base-image as it installs: the base image each workflow kind builds FROM"},
 	{"batch.boot_image", labelFile, reasonBatch},
-	{"batch.image", labelFile, reasonBatch},
 	{"batch.machine_type", labelFile, reasonBatch},
 	{"batch.network", labelFile, reasonBatch},
-	{"batch.service_account", labelFile, reasonBatch},
-	{"batch.secrets", labelFile, reasonBatchSecrets},
 	{"batch.socket_gid", labelFile, reasonBatch},
 	{"batch.subnetwork", labelFile, reasonBatch},
 	{"batch.task_timeout", labelFile, reasonBatch},

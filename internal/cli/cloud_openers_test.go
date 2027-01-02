@@ -17,7 +17,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -55,13 +54,10 @@ func newBatchRig(t *testing.T, gid int) *batchRig {
 		"backend: " + backend.CloudBatch + "\n" +
 		"endpoints: { batch: " + rig.bf.URL + "/, logging: " + rig.lf.URL + "/, no_auth: true }\n" +
 		"batch:\n" +
-		"  image: us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro:1\n" +
 		"  machine_type: e2-standard-4\n" +
 		"  boot_image: projects/proj-1234/global/images/family/fugaro-base\n" +
 		"  network: projects/proj-1234/global/networks/fugaro\n" +
 		"  subnetwork: projects/proj-1234/regions/us-east5/subnetworks/fugaro\n" +
-		"  service_account: fugaro-runs@proj-1234.iam.gserviceaccount.com\n" +
-		"  secrets:\n    ANTHROPIC_API_KEY: projects/proj-1234/secrets/anthropic-api-key\n" +
 		gidLine +
 		"repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
 	lc, err := localcfg.Parse([]byte(cfg))
@@ -76,20 +72,16 @@ func newBatchRig(t *testing.T, gid int) *batchRig {
 // entry pointed at the run fake (which the tests that open it need).
 func (r *batchRig) openers(runOpts gcp.Options) map[string]backend.Opener {
 	openers := cloudOpeners(r.lc, runOpts)
-	// Nothing fills the backend's job accounts yet (batch/account.go), so the rig
-	// records the account of the profile job every launch stands in for (J5d-a).
-	openers[backend.CloudBatch] = func(ctx context.Context) (backend.Backend, error) {
-		o := batchOptions(r.lc)
-		o.JobAccounts = map[string]string{backendtest.Job: identitywire.ProfileJobAccountID + "@" + r.lc.GCPProject + ".iam.gserviceaccount.com"}
-		return batch.New(ctx, o)
-	}
 	return openers
 }
 
 // batchBackend is the Batch backend this rig opens.
 func (r *batchRig) batchBackend(t *testing.T) backend.Backend {
 	t.Helper()
-	be, err := backend.Open(context.Background(), backend.CloudBatch, r.openers(gcp.Options{}))
+	// The launch's image comes from the deployed job, which the service reads.
+	o := batchOptions(r.lc)
+	o.Image = "us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro:1"
+	be, err := batch.New(context.Background(), o)
 	if err != nil {
 		t.Fatalf("opening the Batch backend the rig's config describes: %v", err)
 	}
@@ -166,16 +158,6 @@ func TestCloudOpenersHoldBackendOpensContract(t *testing.T) {
 // TestBatchOptionsAreTheProjectConfigs: every field the config can set reaches
 // batch.Options, because a field the opener drops is a run launched with a
 // default rather than with the installation's own fact.
-//
-// The one field whose reaching Options is no longer a launch fact is Secrets
-// (BR11, D3104): a Batch job mounts nothing, so the map is not what a run's
-// credential comes from any more, and what it is for is the shape check
-// batch.New holds it to (internal/backend/batch's checkSecrets) -- the block is
-// still read rather than refused until `fugaro update` rewrites it (R10), and a
-// map with a secret's value in either slot is refused at startup rather than
-// mounted. That a job built from these options carries nothing of it is the
-// backend's own pin (TestABatchJobMountsNothing): only a job definition can say
-// what a job carries.
 func TestBatchOptionsAreTheProjectConfigs(t *testing.T) {
 	rig := newBatchRig(t, 412)
 	o := batchOptions(rig.lc)
@@ -183,12 +165,10 @@ func TestBatchOptionsAreTheProjectConfigs(t *testing.T) {
 		{"GCPProject", o.GCPProject, "proj-1234"},
 		{"Region", o.Region, "us-east5"},
 		{"FugaroProject", o.FugaroProject, "aurora"},
-		{"Image", o.Image, "us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro:1"},
 		{"MachineType", o.MachineType, "e2-standard-4"},
 		{"BootImage", o.BootImage, "projects/proj-1234/global/images/family/fugaro-base"},
 		{"Network", o.Network, "projects/proj-1234/global/networks/fugaro"},
 		{"Subnetwork", o.Subnetwork, "projects/proj-1234/regions/us-east5/subnetworks/fugaro"},
-		{"ServiceAccount", o.ServiceAccount, "fugaro-runs@proj-1234.iam.gserviceaccount.com"},
 		{"LogView", o.LogView, rig.lc.LogView},
 		{"Endpoints.Batch", o.Endpoints.Batch, rig.bf.URL + "/"},
 		{"Endpoints.Logging", o.Endpoints.Logging, rig.lf.URL + "/"},
@@ -199,9 +179,6 @@ func TestBatchOptionsAreTheProjectConfigs(t *testing.T) {
 	}
 	if o.Docker.SocketGID != 412 {
 		t.Errorf("batchOptions().Docker.SocketGID = %d, want the recorded 412", o.Docker.SocketGID)
-	}
-	if _, ok := o.Secrets["ANTHROPIC_API_KEY"]; !ok || len(o.Secrets) != 1 {
-		t.Errorf("batchOptions().Secrets = %v, want the one the config names", o.Secrets)
 	}
 	if !o.Endpoints.NoAuth {
 		t.Error("batchOptions() drops endpoints.no_auth, which is what points a test at a fake")
@@ -217,7 +194,7 @@ func TestBatchOptionsAreTheProjectConfigs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := batchOptions(plain); o.Image != "" || o.ServiceAccount != "" || o.Network != "" || o.Docker.SocketGID != 0 {
+	if o := batchOptions(plain); o.Image != "" || o.Network != "" || o.Docker.SocketGID != 0 {
 		t.Errorf("an unprovisioned installation's options = %+v, want only its own identity", o)
 	}
 }

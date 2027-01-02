@@ -21,6 +21,9 @@ package credsvc
 
 import (
 	"context"
+	"errors"
+
+	"google.golang.org/api/googleapi"
 
 	"github.com/dimipaun/fugaro/internal/identitywire"
 )
@@ -58,13 +61,11 @@ func (s *Server) checkClaimVM(ctx context.Context, rec identitywire.Record, atte
 		return nil
 	}
 	if rec.JobID == "" {
-		// The launcher's two calls are the ask and the registration, and the id
-		// is the registration's write (R19). A record that names a job and
-		// carries no id is a launcher that died between them: there is no id to
-		// hold the VM's job to, so the question has no answer and the run
-		// stops, which is the safe side (C1's Record.JobID).
+		// The launch writes the job's name before the create and its id after
+		// (launch_batch.go). No id is a launch that ended between the two: there
+		// is nothing to hold the VM's job to, so the run stops.
 		return &claimVMRefusal{status: StatusUnverified, code: identitywire.RefusalIdentityRefused,
-			message: "the job this run was launched on is not registered: a launcher names the job it is about to create, creates it and registers its id before the run claims, and this record carries no id — the run must be launched again"}
+			message: "the job this run was launched on is not registered: its launch did not finish, so the run must be launched again"}
 	}
 	link := s.cfg.Identity.VMIdentity
 	if link == nil {
@@ -83,7 +84,7 @@ func (s *Server) checkClaimVM(ctx context.Context, rec identitywire.Record, atte
 		// reason is a run nobody can debug. The error's own text stays off the
 		// line — what the read named is the platform's — and the type is
 		// carried instead, as the store's failures above are (refusallog.go).
-		s.log.Error("credsvc: the VM could not be checked against its job", "error_class", errorClass(err))
+		s.log.Error("credsvc: the VM could not be checked against its job", "error_class", errorClass(err), "read", readOf(err), "google_status", googleStatus(err))
 		return &claimVMRefusal{status: StatusUnavailable, code: ErrorStateUnavailable,
 			message: "the VM this claim came from could not be checked against the job the run was launched on"}
 	case !ok:
@@ -96,4 +97,14 @@ func (s *Server) checkClaimVM(ctx context.Context, rec identitywire.Record, atte
 			message: "the attestation is not this run's: a Batch run's identity is served only to a VM of the job its launch named, live and created within the launch's bound, and the VM this claim came from is not that job's — the run must be launched again"}
 	}
 	return nil
+}
+
+// googleStatus is the HTTP status a Google API refused a read with, 0 where the
+// failure is not one: it tells a missing grant (403) from an outage.
+func googleStatus(err error) int {
+	var ge *googleapi.Error
+	if errors.As(err, &ge) {
+		return ge.Code
+	}
+	return 0
 }

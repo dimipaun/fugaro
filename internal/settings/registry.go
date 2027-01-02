@@ -414,7 +414,7 @@ var yamlMeta = map[string]Row{
 	"workflows.*.known_failures.workflow":         {Default: unset("none: off")},
 	"workflows.*.known_failures.max":              {Default: unset("10, when known_failures is set")},
 
-	"followup.trusted":      {Default: unset("nobody")},
+	"followup.trusted":      {Default: unset("nobody extra")},
 	"followup.allow_public": {Default: unset("false")},
 
 	// A repository's A/B opt-out (D556, F18), which B9 (D3237) lifted in
@@ -1188,13 +1188,10 @@ var localRows = []Row{
 	loc("bitbucket_tokens.*.project_uuid", "none: a project token names its project by UUID or key", "secrets", docSetup),
 	loc("bitbucket_tokens.*.type", "required: repo, project or workspace, and coverage is read as the same fact", "secrets", docSetup),
 
-	loc("batch.image", "Fugaro's own batch image", "setup", "docs/backends.md"),
 	loc("batch.machine_type", "the batch design's own machine", "setup", "docs/backends.md"),
 	loc("batch.boot_image", "the batch design's own boot image", "setup", "docs/backends.md"),
 	loc("batch.network", "the project's default network", "setup", "docs/backends.md"),
 	loc("batch.subnetwork", "the project's default subnetwork", "setup", "docs/backends.md"),
-	loc("batch.service_account", "the project's default service account", "setup", "docs/backends.md"),
-	loc("batch.secrets", "none", "secrets", "docs/backends.md"),
 	loc("batch.socket_gid", "the image's own docker group", "setup", "docs/backends.md"),
 	loc("batch.task_timeout", "Fugaro's own task timeout", "setup", "docs/backends.md"),
 	// The Batch installation's opt-in fact (R2, D3110, D3111). Its owner is

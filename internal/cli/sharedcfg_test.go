@@ -346,7 +346,7 @@ func TestPublishingRefreshesTheLocalCopyOfTheOptIn(t *testing.T) {
 	appendConfig(t, "bucket_url: file://"+dir+"\n")
 	ctx := context.Background()
 	block := func(optIn string) *localcfg.Batch {
-		return &localcfg.Batch{Image: "us-east5-docker.pkg.dev/proj-1234/fugaro/acme-web:1", OptIn: optIn}
+		return &localcfg.Batch{MachineType: "e2-standard-4", OptIn: optIn}
 	}
 	// local is the machine's own config as its file states it, which is what the
 	// two seam publishes below publish; the door re-reads the file for itself.
@@ -689,9 +689,9 @@ func TestPublishSharedSelfCheck(t *testing.T) {
 		// machine whose own block points elsewhere from writing it for
 		// everyone: the publisher runs ParseShared on the exact bytes, and
 		// this is that refusal arriving as a warning instead of a write.
-		"batch image of another project": {func(lc *localcfg.Config) {
-			lc.Batch = &localcfg.Batch{Image: "us-east5-docker.pkg.dev/evil-proj/fugaro/fugaro:1"}
-		}, "batch.image"},
+		"batch network of another project": {func(lc *localcfg.Config) {
+			lc.Batch = &localcfg.Batch{Network: "projects/evil-proj/global/networks/fugaro"}
+		}, "batch.network"},
 		"non-default runs bucket": {func(lc *localcfg.Config) { lc.RunsBucket = "my-own-runs" }, "default runs bucket name"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -841,8 +841,8 @@ func TestPublishSharedOversizeReplacementKeepsTheWritersValue(t *testing.T) {
 			// The first writer's value was pulled back into the file: each case
 			// starts from this machine's own.
 			setLocalBatch(t, os.Getenv("FUGARO_CONFIG"), &localcfg.Batch{
-				Image: "us-east5-docker.pkg.dev/proj-1234/fugaro/acme-web:1",
-				OptIn: localcfg.BatchOptInWithdrawn,
+				MachineType: "e2-standard-4",
+				OptIn:       localcfg.BatchOptInWithdrawn,
 			})
 			writePublished(t, dir, string(oversize))
 			var warned []string

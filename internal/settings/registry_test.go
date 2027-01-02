@@ -392,7 +392,6 @@ var (
 		"budget.token_signer":             "a service account name, not key material",
 		"workflows.*.secrets":             "a list of Secret Manager names",
 		"layer.templates.*.secrets":       "a list of Secret Manager names",
-		"batch.secrets":                   "a map of Secret Manager names",
 		"providers.*.secret":              "a Secret Manager name",
 		"project_secrets.*.allow_data_to": "a list of destinations, not a credential",
 		"project_secrets.*.proxy":         "a Secret Manager name",

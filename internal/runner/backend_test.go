@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -65,7 +66,11 @@ type bk struct {
 	// account of it and not the run's.
 	claim  string
 	claims int
-	served int
+	// trust answers the run's question who holds a Fugaro role, trustAsks is
+	// what each asked; nil is a service without that route.
+	trust     func(ids []string) anthropicfake.Reply
+	trustAsks [][]string
+	served    int
 	// script is the fake's own scripted replies, kept so a test that makes
 	// this fixture's run an unswitched one can hand them back to the fake
 	// (unswitched).
@@ -175,6 +180,9 @@ func attachBackend(t *testing.T, g *gw, mode string) *bk {
 		if rep, ok := b.claimRoute(t, r); ok {
 			return rep
 		}
+		if r.URL.Path == creds.FollowUpTrustPath {
+			return b.trustRoute(t, r, body)
+		}
 		if own != nil {
 			// A harness that answers the model calls itself (newCascade) keeps
 			// its answers: the claim above is the only route this adds.
@@ -225,6 +233,25 @@ func (b *bk) claimRoute(t *testing.T, r *http.Request) (anthropicfake.Reply, boo
 	claim := b.claim
 	b.mu.Unlock()
 	return claimAnswer(t, claim), true
+}
+
+// trustRoute answers the run's question who holds a Fugaro role.
+func (b *bk) trustRoute(t *testing.T, r *http.Request, body []byte) anthropicfake.Reply {
+	t.Helper()
+	var req creds.FollowUpTrustRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Errorf("the trust question is %s: %v", body, err)
+	}
+	if r.Header.Get(gateway.HeaderRunIdentity) == "" || r.Header.Get(gateway.HeaderRunJob) == "" {
+		t.Errorf("the trust question names no run: %v", r.Header)
+	}
+	b.mu.Lock()
+	b.trustAsks = append(b.trustAsks, req.IDs)
+	b.mu.Unlock()
+	if b.trust == nil {
+		return anthropicfake.Error(http.StatusNotFound, "not_found", "no such route")
+	}
+	return b.trust(req.IDs)
 }
 
 // unswitched makes the fixture's job one that names no credentials service:

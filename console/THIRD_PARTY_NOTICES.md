@@ -23,7 +23,7 @@ its own because it is not a package of the archive.
 whose job is to wrap *someone else's* webpack, vite, rollup or esbuild build. The console builds
 with `npm run build` and bundles nothing at run time, so that subpath and the tree it drags in
 (`oxc-parser` and its `@oxc-parser` platform bindings, `@oxc-project/types`, `glob` and
-`minimatch`'s family, `magic-string`, `@jridgewell/sourcemap-codec`, `lru-cache`, `minipass`,
+`minimatch`'s family, `magic-string`, `@jridgewell/sourcemap-codec`, `lru-cache`,
 `path-scurry`, `dotenv`, and `sentry` 0.45.0) were packed into the asar without anything ever
 loading them. `build.files` now excludes each of them by name (Task 2.1b's fix round A) and their
 sections are gone with them. The one that is worth a sentence: `sentry` 0.45.0 is under the
@@ -874,13 +874,13 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## js-yaml 4.3.2 -- MIT License
+## js-yaml 4.4.1 -- MIT License
 
 One of the fifteen packages in `electron-updater` 6.8.11's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `js-yaml@4.3.2` package from the npm registry
-(https://registry.npmjs.org/js-yaml/-/js-yaml-4.3.2.tgz), whose repository is
+Its source is the `js-yaml@4.4.1` package from the npm registry
+(https://registry.npmjs.org/js-yaml/-/js-yaml-4.4.1.tgz), whose repository is
 https://github.com/nodeca/js-yaml.git. The licence text below is copied verbatim from that
 package's `LICENSE`.
 

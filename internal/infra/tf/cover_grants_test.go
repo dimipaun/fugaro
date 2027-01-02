@@ -43,14 +43,12 @@ func grantRoleString(key string) string {
 }
 
 // withCondFor gives a grant's cell the condition it needs so that
-// bucketCondition and jobsCondition (added alongside grantRules' conditioned
-// cells) never flip a cell these matrices test only at the table level: for a
+// bucketCondition (added alongside grantRules' conditioned cells) never flips a cell these matrices test only at the table level: for a
 // bucket objectUser, the launchers' exact condition for a person and a Fugaro
-// prefix condition for an account; for the project's batch.jobsEditor, the
-// compute module's job-name condition on proj-1; for the build identity's
+// prefix condition for an account; for the build identity's
 // bucket objectCreator, the whole-mirror/ condition of its own row
-// (mirrorGrant, R3). Every other role or type needs none, since neither
-// function checks them.
+// (mirrorGrant, R3). Every other role or type needs none, since nothing
+// checks them.
 func withCondFor(after map[string]any, typ, role string, person bool) {
 	switch {
 	case typ == "google_cloud_run_v2_service_iam_member":
@@ -59,17 +57,6 @@ func withCondFor(after map[string]any, typ, role string, person bool) {
 		after["condition"] = []any{map[string]any{"title": gcp.LauncherBucketConditionTitle, "expression": gcp.LauncherBucketCondition("fugaro-runs-proj-1"), "description": nil}}
 	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectUser":
 		after["condition"] = []any{map[string]any{"title": "fugaro-x", "expression": gcp.BucketCondition("fugaro-runs-proj-1", gcp.JobBucketPrefixes, "acme-0123456789abcdef"), "description": nil}}
-	case typ == "google_project_iam_member" && role == "roles/batch.jobsEditor":
-		after["project"] = "proj-1"
-		after["condition"] = []any{map[string]any{"title": gcp.LauncherJobsConditionTitle, "expression": gcp.LauncherJobsCondition("proj-1", testCover.Region), "description": gcp.LauncherJobsConditionDescription}}
-	case typ == "google_project_iam_member" && role == "projects/proj-1/roles/"+BatchLinkJobRole:
-		// The link's Batch job read (BR5, D3102 as amended): the module writes
-		// the role in the LITERAL projects/<project>/roles/<id> form — the role
-		// resource's own name attribute is computed — under the launchers' own
-		// job-name condition, which linkJobCondition reads. The instance read
-		// needs none, so it falls through.
-		after["project"] = "proj-1"
-		after["condition"] = []any{map[string]any{"title": gcp.LauncherJobsConditionTitle, "expression": gcp.LauncherJobsCondition("proj-1", testCover.Region), "description": gcp.LauncherJobsConditionDescription}}
 	case typ == "google_project_iam_member" && role == dynamicSecretsRole(IntakeSecretsRole):
 		after["project"] = "proj-1"
 		after["condition"] = dynamicSecretsCondition()
@@ -155,7 +142,7 @@ func deployerCondFor(typ, role string) []any {
 // signer for the minter — so a cell the table opens is reached in the shape a
 // module writes it. What narrows the role to that account is the per-account
 // rule's own test, not this shim.
-func grantAccountFor(typ, role string) string {
+func grantAccountFor(typ, role, member string) string {
 	if typ != "google_service_account_iam_member" {
 		return ""
 	}
@@ -170,6 +157,10 @@ func grantAccountFor(typ, role string) string {
 		// grant name two projects — which is exactly what issuerMinterGrant and
 		// orchestratorMinterGrant read, since both are this run's projects.
 		return "projects/fp-2/serviceAccounts/fugaro-token-signer@fp-2.iam.gserviceaccount.com"
+	case "roles/iam.serviceAccountUser":
+		if member == "serviceAccount:"+CredentialsAccountID+"@proj-1.iam.gserviceaccount.com" {
+			return "projects/proj-1/serviceAccounts/" + BatchJobAccountID + "@proj-1.iam.gserviceaccount.com"
+		}
 	case "roles/iam.serviceAccountOpenIdTokenCreator":
 		return "projects/proj-1/serviceAccounts/" + BuildIdentityAccountID + "@proj-1.iam.gserviceaccount.com"
 	}
@@ -198,6 +189,7 @@ func TestGrantRulesMatrix(t *testing.T) {
 	// every other cell of the table has to refuse it here rather than in a test
 	// of its own.
 	const buildIdentity = "serviceAccount:" + BuildIdentityAccountID + "@proj-1.iam.gserviceaccount.com"
+	const batchJob = "serviceAccount:" + BatchJobAccountID + "@proj-1.iam.gserviceaccount.com"
 	// A person signs with the consumer's key only as a project admin, on that key.
 	cover := testCover
 	cover.Admins = []string{person}
@@ -213,10 +205,10 @@ func TestGrantRulesMatrix(t *testing.T) {
 	for typ, row := range grantRules {
 		for key := range all {
 			role := grantRoleString(key)
-			for kind, member := range map[who]string{toPeople: person, toAccounts: account, toDeployer: "serviceAccount:" + DeployerAccount("proj-1"), toCredentials: credentials, toCoordinator: coordinator, toVerifier: verifier, toBuildIdentity: buildIdentity} {
+			for kind, member := range map[who]string{toPeople: person, toAccounts: account, toDeployer: "serviceAccount:" + DeployerAccount("proj-1"), toCredentials: credentials, toCoordinator: coordinator, toVerifier: verifier, toBuildIdentity: buildIdentity, toBatchJob: batchJob} {
 				want := row[key]&kind != 0
 				after := map[string]any{"member": member, "role": role, "bucket": "fugaro-runs-proj-1"}
-				if acct := grantAccountFor(typ, role); acct != "" {
+				if acct := grantAccountFor(typ, role, str(after["member"])); acct != "" {
 					after["service_account_id"] = acct
 				}
 				if typ == "google_kms_crypto_key_iam_member" {
@@ -236,7 +228,7 @@ func TestGrantRulesMatrix(t *testing.T) {
 			// module is an account.
 			sa := rc("google_service_account", map[string]any{}, map[string]any{}, "create")
 			after := map[string]any{"role": role, "bucket": "fugaro-runs-proj-1"}
-			if acct := grantAccountFor(typ, role); acct != "" {
+			if acct := grantAccountFor(typ, role, str(after["member"])); acct != "" {
 				after["service_account_id"] = acct
 			}
 			withCondFor(after, typ, role, false)
@@ -319,7 +311,7 @@ func TestGrantRulesNameOnlyKnownTypesAndRoles(t *testing.T) {
 			// added the hop's account, P5 the public mobile service's; both of
 			// those accounts' allUsers bindings are deliberately not a kind —
 			// cover.go's toVoice and toMobile say why).
-			if w == 0 || w&^(toPeople|toAccounts|toDeployer|toCredentials|toCoordinator|toVerifier|toCatalogCheck|toMCP|toIntake|toReports|toLicence|toOrchestrator|toVoice|toBuildIdentity|toMobile|toProfileJob|toPersonOperator|toPersonViewer) != 0 {
+			if w == 0 || w&^(toPeople|toAccounts|toDeployer|toCredentials|toCoordinator|toVerifier|toCatalogCheck|toMCP|toIntake|toReports|toLicence|toOrchestrator|toVoice|toBuildIdentity|toMobile|toProfileJob|toPersonOperator|toPersonViewer|toBatchJob) != 0 {
 				t.Errorf("%s %s: bad principal kinds %d", typ, key, w)
 			}
 			if id, ok := strings.CutPrefix(key, customKey); ok {
@@ -404,7 +396,7 @@ func TestGrantRulesAreTheModules(t *testing.T) {
 // a toPeople row is added here on purpose, and never one a hand grants.
 func TestPersonProjectRoles(t *testing.T) {
 	want := []string{
-		"projects/p/roles/fugaroBuildSubmitter", "projects/p/roles/fugaroCloudAssetReader",
+		"projects/p/roles/fugaroBatchLauncher", "projects/p/roles/fugaroBuildSubmitter", "projects/p/roles/fugaroCloudAssetReader",
 		"projects/p/roles/fugaroLauncher", "projects/p/roles/fugaroViewer",
 		"roles/batch.jobsEditor", "roles/datastore.viewer", "roles/firebasedatabase.admin",
 		"roles/firebasedatabase.viewer", "roles/serviceusage.serviceUsageConsumer",
@@ -614,9 +606,9 @@ func TestGrantRulesPinnedCells(t *testing.T) {
 		{logview, "roles/logging.logWriter", account, false},
 	} {
 		// These cells test checkGrant alone (the table), not the condition,
-		// which TestCoverBucketConditions and TestCoverBatchJobsEditorCondition
-		// cover: a conditioned cell carries the condition its kind of principal
-		// needs, so neither condition check flips it to a problem the table did not predict.
+		// which TestCoverBucketConditions
+		// covers: a conditioned cell carries the condition its kind of principal
+		// needs, so no condition check flips it to a problem the table did not predict.
 		after := map[string]any{"member": c.member, "role": c.role, "bucket": "fugaro-runs-proj-1"}
 		withCondFor(after, c.typ, c.role, c.member == person)
 		ch := rc(c.typ, after, map[string]any{}, "create")
@@ -836,7 +828,9 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 		// grant, and the whole of what the service's new identity is for
 		// (F7). It is the role of the cell; the ACCOUNT it is on is
 		// issuerMinterGrant's, and TestIssuerMinterGrantIsCovered reads it.
-		"google_service_account_iam_member": {customKey + "fugaroTokenMinter": true},
+		"google_service_account_iam_member": {customKey + "fugaroTokenMinter": true,
+			// actAs on the batch job account alone (batchActAsGrant).
+			"roles/iam.serviceAccountUser": true},
 		// The runs bucket's object access (RS3, D3613, F18): the one grant
 		// the storage token route downscopes FROM. The service reads its OWN
 		// account's token and mints a boundary token over the run's
@@ -851,7 +845,7 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 		"google_storage_bucket_iam_member": {"roles/storage.objectAdmin": true, "roles/storage.objectViewer": true},
 		// The profile job's launch binding (D4612): the one job-level role
 		// the service holds, because every launch goes through it.
-		"google_cloud_run_v2_job_iam_member": {customKey + "fugaroJobRunner": true},
+		"google_cloud_run_v2_job_iam_member": {customKey + "fugaroJobRunner": true, customKey + JobReaderRole: true},
 		"google_project_iam_member": {
 			customKey + CredentialsDatabaseRole: true,
 			// The dynamic-delivery pair (D1931, DS2.2): the prefix accessor,
@@ -869,18 +863,18 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 			// the predict and nothing of the platform (RolePermissions).
 			customKey + CredentialsVertexRole: true,
 			// The Batch link's two reads (BR5, D3102 as amended, R9): the job
-			// read, under the Fugaro job-name condition the launchers' Batch
-			// Job Editor carries, and the instance read Check 830 named as the
+			// read, and the instance read Check 830 named as the
 			// cross-check. They are the SERVICE's and no job's or person's: the
 			// withdrawal R16 revokes exactly them again.
 			customKey + BatchLinkJobRole:      true,
 			customKey + BatchLinkInstanceRole: true,
+			customKey + BatchServiceRole:      true,
 		},
 	}
 	for typ, row := range grantRules {
 		for key, w := range row {
 			if (w&toCredentials != 0) != allowed[typ][key] {
-				t.Errorf("%s %s: toCredentials is %v, want %v — the service's account holds the bundle's accessor, its two custom roles, the dynamic class's reader half, the issuer's own minter row, the runs bucket's object access and the Batch link's two reads, and no other role of the installation", typ, key, w&toCredentials != 0, allowed[typ][key])
+				t.Errorf("%s %s: toCredentials is %v, want %v — the service's account holds the bundle's accessor, its two custom roles, the dynamic class's reader half, the issuer's own minter row, the runs bucket's object access and the Batch grants, and no other role of the installation", typ, key, w&toCredentials != 0, allowed[typ][key])
 			}
 		}
 	}
@@ -907,11 +901,11 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 	for typ, list := range roles {
 		for _, role := range slices.Sorted(slices.Values(list)) {
 			after := map[string]any{"member": credentials, "role": role, "bucket": "fugaro-runs-proj-1"}
-			if acct := grantAccountFor(typ, role); acct != "" {
+			if acct := grantAccountFor(typ, role, str(after["member"])); acct != "" {
 				after["service_account_id"] = acct
 			}
 			withCondFor(after, typ, role, false)
-			if acct := grantAccountFor(typ, role); acct != "" {
+			if acct := grantAccountFor(typ, role, str(after["member"])); acct != "" {
 				after["service_account_id"] = acct
 			}
 			ch := rc(typ, after, map[string]any{}, "create")
@@ -1336,7 +1330,7 @@ func TestBuildIdentityIsItsOwnPrincipalKind(t *testing.T) {
 	for typ, list := range roles {
 		for _, role := range slices.Sorted(slices.Values(list)) {
 			after := map[string]any{"member": build, "role": role, "bucket": "fugaro-runs-proj-1"}
-			if acct := grantAccountFor(typ, role); acct != "" {
+			if acct := grantAccountFor(typ, role, str(after["member"])); acct != "" {
 				after["service_account_id"] = acct
 			}
 			withCondFor(after, typ, role, false)

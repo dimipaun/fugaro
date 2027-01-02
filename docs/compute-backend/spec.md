@@ -16,13 +16,13 @@
 > `fugaro setup --provision-batch` applies the compute root and writes the
 > installation's `batch:` block from that root's own outputs, and
 > `fugaro backends use cloud-batch` is the one command that selects the name —
-> behind the same doctor gate, and refused until the block is there. The block's
-> `image` is the one field no root output answers, and the one case where the
-> provisioning writes no block and says so on the terminal: §2.1's "fugaro-base
-> at the installation's pinned version" is a path through the installation's
-> remote repository since the remote-repository migration, and §4.4's own mode
-> rule refuses it. [backends.md](../backends.md#the-batch-block) carries the
-> rule; this is the one place where this document and the tree disagree.
+> behind the same doctor gate, and refused until the block is there.
+> [backends.md](../backends.md#the-batch-block) carries the block's fields.
+>
+> **Who launches, and as which account, is superseded** by
+> [cloud-batch-launch](../design/cloud-batch-launch.md): the credentials service
+> creates the job, as `fugaro-batch-job`, with the deployed Cloud Run job's image.
+> Where C6, C10, C21 or C22 below says otherwise, that document wins.
 
 Status: design for review (2026-10-15), written to the owner's ruling of
 2026-10-14 (restored in the generic-tool plan, PR #374): the Docker-capable
@@ -677,46 +677,20 @@ declarative path cannot express — a secret whose name is only known at
 run time, or a second secret materialised after `jobs.create` — and if a plan
 task finds no such case, that task is dropped rather than built (Task 11).
 
-**A sealed launch is refused, and that refusal is the answer rather than a
-pending mechanism** (the owner's answer, 2026-10-19; the compute backend
-plan's P1). The budget token's seal key reaches a run as a *secret* launch
-variable (`LaunchSpec.SecretEnv`, D15), and Cloud Run carries it in the
-per-execution override. Batch has none: the only place this backend could put
-the key is the job's own `variables`, and **a job's variables are the job's
-definition** — a standing copy readable by every launcher the Fugaro job-name
-condition admits (`roles/batch.jobsEditor` on `jobs/fugaro-*`), by the reaper
-(`batch.jobs.get`) and possibly in the CreateJob audit record, which is close
-to the override's audience in kind but in the resource rather than in one
-request. `secretVariables` is no way out of it: it would need a per-run Secret
-Manager secret, which is **C2**, rejected above (the shared per-(`profile`,
-`account`) VM account reads every peer's secret, and revocation is not
-fail-closed). So `jobDefinition` **refuses a launch carrying a secret entry**
-before the create, definitively (`ErrRejected`) and without quoting the value,
-and the refusal is a **documented limit**: **Batch runs no sealed budget run,
-and an installation that mints budget tokens cannot launch any run on Batch.**
-The limit is about the budget token alone: **a Batch run's identity travels as
-its ticket**, which the launcher asks the installation's credentials service for
-(naming the full resource name of the job it is about to create) and puts on that
-job's variables as `identitywire.TicketEnv` (`docs/batch-run-identity/`, BR1,
-D3101 as amended).
-`docs/budget-token-channel/spec.md`'s "The Batch backend refuses a sealed
-launch" is where the reasoning and the cost live, and Task 14 is the
-task that wrote both down. **What this costs, and where an operator meets
-it**: minting is the installation's, not a run's — `budgetMintOn`
-(`internal/cli/launch_budget.go`) mints for every launch of a configuration
-that names a budget database, with the signer account it mints through (the
-budget mode is not read: a database whose mode said `off` mints exactly as one
-that enforces) — and an installation
-has one backend, so such a project gets **every** launch refused, after the
-token was minted and dropped, and has to stay on `backend: cloud-run`. There is
-no per-run fallback: the refusal is at `jobs.create`'s doorstep, and the pair —
-a minting installation selecting `cloud-batch` — is refused early as well, by
-`fugaro validate`'s offline arm (the budget backend's own switch,
-`internal/cli/validate_batch.go`) and by `fugaro doctor`'s `batch-budget-seal`
-check, which asks `budgetMintOn` itself, so the check and the launch cannot
-disagree about which installations mint
-(`internal/cli/doctor_batch.go`). Both were a **Task 10 condition**, and Task
-10 — the task that enabled the name — built them.
+**Superseded: a Batch job mounts nothing** (D3104). A run's credentials come from
+the credentials service alone, so neither a secret's value nor its name is on the
+job, and the VM's account reads no secret
+([cloud-batch-launch](../design/cloud-batch-launch.md)).
+
+**A sealed launch is refused** (the owner's answer, 2026-10-19; the compute
+backend plan's P1). Batch has no per-execution override, so a secret launch
+variable (`LaunchSpec.SecretEnv`) could only go in the job's own `variables`,
+which are the job's definition: a standing copy that every launcher and the
+reaper read through `batch.jobs.get`. `jobDefinition` refuses it before the
+create (`ErrRejected`, the value never quoted). No launch carries one today: a
+Batch run's identity travels as its ticket, so a budget database does not bar the
+backend (`docs/budget-token-channel/spec.md`, "The Batch backend refuses a sealed
+launch").
 
 - The VM (Batch-created) runs as a service account; omit the field and it is
   the default Compute Engine service account, set it and it is the one named
@@ -940,7 +914,7 @@ itself.
 | **C7** | Egress | **No external IP; Cloud NAT** | Ephemeral external IP + deny-all ingress: simpler, cheaper per run, but "no inbound" then rests on a firewall list. |
 | **C8** | Timeouts and cancel | **`jobs.cancel` for cancel** (the job ends `CANCELLED` and its record survives), **`maxRunDuration` for the running timeout**, and **a queue deadline** for a job stuck in `QUEUED` behind the CPU quota — **a delete** of a job that never left `QUEUED` (Task 9: `batch.jobs.cancel` is not a permission Google defines, so the reaper's role could not name it; §1.4) | `jobs.delete` as cancel: destructive, erases the history `ls`/`diagnose`/`watch` read, and fails the conformance suite's cancel case. Fugaro's own watchdog (needed only on plain instances). |
 | **C9** | Logs | **`logsPolicy.destination=CLOUD_LOGGING`**, and extend the installation's sink/exclusion to `batch.googleapis.com/Job` | Leave logs in `_Default`: `fugaro logs` finds nothing and every viewer reads them. |
-| **C10** | Secrets | **The job's `secretVariables`**: names in the job definition, values resolved by the VM as the job's service account | A runner-side Secret Manager fetch as the primary path: more code for the same result, kept only as a fallback for a name known only at run time. Baking values in: rejected — anyone with `batch.jobs.get` could read them. |
+| **C10** | Secrets | **The job's `secretVariables`**: names in the job definition, values resolved by the VM as the job's service account. **Superseded: the job mounts nothing** (§1.6) | A runner-side Secret Manager fetch as the primary path: more code for the same result, kept only as a fallback for a name known only at run time. Baking values in: rejected — anyone with `batch.jobs.get` could read them. |
 | **C11** | `fugaro init` weight | **One installation-level Batch stage; no per-repository resource** | Per-repository VM setup: rejected — reintroduces exactly the weight project-centric removes. |
 
 ## 2. How a run executes there
@@ -1914,6 +1888,13 @@ What follows, plainly:
   silent grant — and `TestCustomRolePermissionsAreAllowedByGoogle` holds every
   permission of every Fugaro role against the list of what Google defines, with
   an empty `knownInvalid` map since Task 9 removed the one entry it carried.
+
+**Superseded (#7807, [cloud-batch-launch](../design/cloud-batch-launch.md)).**
+Launchers create no Batch job and act as no run account: their custom role reads,
+lists and deletes Batch jobs, every one in the project. The credentials service
+creates a run's job. No condition narrows either grant, because Google does not
+list Batch among the services whose resource names IAM can read. The reaper's
+account is as above. What follows is the record of what C22 chose and Task 6 built.
 
 **Recommendation (C22): give the launcher `batch.jobsEditor`,
 `serviceAccountUser` scoped to the run-class accounts, and nothing else; if
@@ -4311,7 +4292,7 @@ senior reviewer before merge, not just the normal one.
    `enableImageStreaming` on a Docker workflow. This is the
    task that makes root-on-a-VM real, hence the review.
    **Built** (`internal/backend/batch/run.go`'s `jobDefinition`, `Launch` and
-   `Execution`, `batch.go`'s `checkSecrets`/`checkVM`/`checkNetwork`/`checkDocker`
+   `Execution`, `batch.go`'s `checkVM`/`checkNetwork`/`checkDocker`
    and `Options.Docker`, the `DOCKER_HOST` line in `internal/agent/env.go` —
    **not** `baseEnv`: it is a separate arm of `BuildEnv`, gated on
    `EnvSpec.Docker`, so a run whose workflow did not ask for `docker: true`
@@ -4396,15 +4377,7 @@ senior reviewer before merge, not just the normal one.
    the sink and its exclusion, the price table, the launcher's conditioned
    `jobsEditor`, the run accounts' `serviceAccountUser`, the job account's
    `agentReporter` and `logWriter`, and the reaper's account, its five
-   permissions and its invocation. **One check on that list is not Task 8's
-   but this task's own, and §1.6 is why**: the seal's pair —
-   `batch-budget-seal`, an installation that mints budget tokens
-   (`budgetMintOn`) and whose config selects the backend — is refused by name
-   here, because every launch of such an installation is refused at
-   `jobs.create`'s doorstep and the gate is the last place an operator can be
-   told before paying for one, and `fugaro validate`'s offline arm
-   (`batchValidateProblems`, on the budget backend's own switch) refuses the
-   half a config alone answers, without a cloud read.
+   permissions and its invocation.
    **The propagation hazard is handled where
    it is met**: `internal/infra/compute.go`'s `propagating` is the predicate a
    binding read answers through, and the check's message says the binding is
@@ -4416,7 +4389,9 @@ senior reviewer before merge, not just the normal one.
    whose published account is not one of the installation's own run accounts —
    the set the `serviceAccountUser` check already reads — and a foreign
    account in that file is then a refusal and not a run whose VMs act as an
-   account the installation gave other powers to. **Task 8's remaining paths
+   account the installation gave other powers to. (Superseded: the block names
+   no account, image or secret any more, §1.6 and
+   [cloud-batch-launch](../design/cloud-batch-launch.md).) **Task 8's remaining paths
    were each disposed of on the day the name became selectable** (§8.1 task
    9's own inventory, six entries): `internal/cli/ history.go`'s `gcp.New` and
    `gcp.JobName` stay, because what keeps a run in that sweep's registry is
@@ -4501,7 +4476,7 @@ reasoning lives; this table is the checklist.
 | C7 | Egress | No external IP; Cloud NAT | An ephemeral IP + deny-all ingress (simpler, cheaper per run, "no inbound" rests on a firewall list) |
 | C8 | Timeouts and cancel | Batch `maxRunDuration` + **`jobs.cancel`** (not `jobs.delete`, which erases the record a cancel must still be readable from), plus a queue deadline for a job stuck in `QUEUED`, which is a **delete** of a job that never ran (Task 9 — the reaper's account cannot hold `batch.jobs.cancel`, which Google does not define); tolerate a cancel that races a finished job | Fugaro's own watchdog (needed only on plain instances); `jobs.delete` as the cancel (cheapest, and it fails the conformance suite's cancel case — §1.4) |
 | C9 | Logs | `logsPolicy.destination=CLOUD_LOGGING`, and extend the installation's sink/exclusion to `batch.googleapis.com/Job` | Leave logs in `_Default` (`fugaro logs` finds nothing, every viewer reads them) |
-| C10 | Secrets | **`Environment.secretVariables`** — names in the job, values resolved by the VM as the job's service account; **a sealed launch (the budget token's seal key) is refused**, and that refusal is the owner's answer rather than a pending mechanism (§1.6) | Bake values into the job definition (anyone with `batch.jobs.get` reads them); a runner-side fetch is a fallback only for a secret name known only at run time (§1.6). **The seal's carrier is refused, not carried**: the key would become part of the job's definition (a standing copy every conditioned launcher and the reaper read), and the design's only other carrier is the rejected C2 — so Batch runs no sealed budget run, and since minting is the installation's and it has one backend, an installation that mints budget tokens cannot launch any run on Batch (§1.6) — a limit about the budget token alone, since a Batch run's identity travels as its ticket (§1.6, `docs/batch-run-identity/` BR1) |
+| C10 | Secrets | **Nothing on the job** (D3104, superseding `Environment.secretVariables`): credentials come from the credentials service; **a sealed launch is refused**, and none is made, because a Batch run's identity travels as its ticket (§1.6) | Bake values into the job definition (anyone with `batch.jobs.get` reads them); `secretVariables`, names resolved by the VM as the job's service account (a standing grant on each secret) |
 | C11 | `fugaro init` weight | One installation-level Batch stage, no per-repository resource | Per-repository VM setup (reintroduces the weight project-centric removes) |
 | C12 | The name seam | Generalise `Backend` (§2.5) | Encode a Batch job as a synthetic Cloud Run execution (lies in stored data) |
 | C13 | Naming | Reuse the Fugaro label set verbatim, plus a per-run label (§2.4) | Mark only the job and rely on the job-id prefix (fragile for a VM outliving its job) |
@@ -4513,7 +4488,7 @@ reasoning lives; this table is the checklist.
 | C19 | The preloaded image | **Yes — C4's measurement says so (66 s against 97 s streamed and 145 s plain)**: a committed script (`preload.sh`) run by Cloud Build as a narrow account and started by a Cloud Scheduler job, one image **family** per base version whose generations a rebuild replaces **creating before deleting** (so the family always serves one), **rebuilt on a schedule** (the 60-day supported-lifetime caveat), with the base family read from Google's `batch-custom-image` project and the AR reader granted on the repository the pin names | Rely on image streaming alone (no image build, but depends on Artifact Registry + containerd, and it cannot carry the socket) — the alternative C4's measurement rejected, and 57a-3b is the build that decided it |
 | C20 | Phase order | Independent of the project-centric phases; profiles (§4.3) adopted when phase 3 lands | Wait for phase 3 (cleaner, but delays a capability the owner needs) |
 | C21 | The service account's granularity | Keep the (`profile`, `account`) account and accept project-centric D4's cross-repository loss **unchanged** on the VM backend too (§3.1) | A per-repository account, expressible on Batch because every job names its own `allocationPolicy.serviceAccount`: it buys back 0.7.0's bucket and secret boundary for the repositories that opt in, at the per-repository weight project-centric removed, and it makes "which backend" a decision with a security consequence |
-| C22 | Launcher and reaper IAM | The launcher gets `batch.jobsEditor` **narrowed by an IAM Condition to Fugaro-shaped job names** (measured to be accepted and returned as written, 57a-9) plus `serviceAccountUser` on the run-class accounts and nothing else, in its own account if the project can carry one; the reaper gets a **separate** account carrying the five permissions §3.7 lists — the destructive, project-wide `batch.jobs.delete` and `compute.instances.delete` among them, and not the two built-in roles Google names for the same calls, which are far wider (§3.7) | One account for everything (simpler to provision, and it makes the reaper's destructive power ambient — rejected); a project-wide `batch.jobsEditor` for the launcher (simplest to provision, and it lets the launcher edit any job in the project — rejected now that the Condition is known to be accepted, 57a-9; its reach is inferred, §3.7/§9) |
+| C22 | Launcher and reaper IAM | **The credentials service creates the job**; a launcher reads, lists and deletes Batch jobs, creates none and acts as no run account ([cloud-batch-launch](../design/cloud-batch-launch.md)); the reaper gets a **separate** account carrying the five permissions §3.7 lists, and not the two built-in roles Google names for the same calls, which are far wider (§3.7) | One account for everything (simpler to provision, and it makes the reaper's destructive power ambient — rejected); `batch.jobsEditor` for the launcher, narrowed by a condition on Fugaro-shaped job names (chosen first and built by Task 6; superseded, §3.7) |
 
 ## 9. Verified and unverified
 

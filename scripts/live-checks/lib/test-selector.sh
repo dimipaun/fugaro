@@ -73,7 +73,7 @@ refuse_agent() {
 
 # begin ARGV...: reads the arguments and refuses every place this must not run.
 begin() {
-  local usage="Usage: bash scripts/live-checks/check$CHECK.sh --checkout <a sandbox checkout> [--workflow <name>] [--base-ref <branch>] [--dry-run]"
+  local usage="Usage: bash scripts/live-checks/$PROG --checkout <a sandbox checkout>${LIVE_CHECK_ARGS:+ $LIVE_CHECK_ARGS} [--workflow <name>] [--base-ref <branch>] [--dry-run]"
   while [ $# -gt 0 ]; do
     case "$1" in
     --checkout | --workflow | --base-ref)

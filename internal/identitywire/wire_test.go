@@ -43,12 +43,7 @@ func bodies() []body {
 		{"DeviceResponse", identitywire.DeviceResponse{}, `{"token":"d-1","device":"d~abc","expires_at":"2026-11-20T01:00:00Z"}`},
 		{"ProbeRequest", identitywire.ProbeRequest{}, `{}`},
 		{"ProbeResponse", identitywire.ProbeResponse{}, `{"signer":"fugaro-signer@acme.iam.gserviceaccount.com","signed_at":"2026-11-20T00:00:00Z"}`},
-		// The registration and its answer (C1 of docs/batch-run-identity): the
-		// run the record belongs to, the job the ticket ask named, and the id
-		// the platform gave that job.
 		{"LaunchRequest", identitywire.LaunchRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","profile":"standard","entry":"base","timeout_seconds":3600}`},
-		{"JobRequest", identitywire.JobRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","job":"projects/acme-sandbox/locations/europe-west1/jobs/fb-20261120-041919-8271","job_id":"job-8271"}`},
-		{"JobResponse", identitywire.JobResponse{}, `{}`},
 		// The record's claims are the signer's own type (token.Claims), which
 		// carries almost no json tags of its own: encoding/json spells its
 		// fields by their Go names, and the wire names a token ends up carrying
@@ -235,7 +230,6 @@ func TestIdentityWireHasNoCallerChosenIdentity(t *testing.T) {
 		{"DeviceRequest", identitywire.DeviceRequest{}, `{}`},
 		{"ProbeRequest", identitywire.ProbeRequest{}, `{}`},
 		{"LaunchRequest", identitywire.LaunchRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","profile":"standard","entry":"base","timeout_seconds":3600}`},
-		{"JobRequest", identitywire.JobRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","job":"projects/acme-sandbox/locations/europe-west1/jobs/fb-20261120-041919-8271","job_id":"job-8271"}`},
 	} {
 		typ := reflect.TypeOf(r.zero)
 		for i := range typ.NumField() {
@@ -262,15 +256,10 @@ func TestIdentityWireHasNoCallerChosenIdentity(t *testing.T) {
 // with — the execution variable the ticket travels in, the place the issuance
 // record lives, the digest a secret is kept as, and the attempt reference's
 // spelling.
-//
-// The count is six and not R2's five: this plan's registration (JobPath, C1 of
-// docs/batch-run-identity) is a route of the wire, so RouteFor names it and the
-// table carries it — the mount that admits the path at the service's door is
-// BR17's, and its own test is what holds that.
 func TestIdentityWireRoutesAdmitTheRosterClasses(t *testing.T) {
 	routes := identitywire.Routes()
-	if len(routes) != 8 {
-		t.Fatalf("the contract declares %d routes, want R2's five paths, the session, the registration and the launch", len(routes))
+	if len(routes) != 7 {
+		t.Fatalf("the contract declares %d routes, want R2's five paths, the session and the launch", len(routes))
 	}
 	want := map[string][]identitywire.CallerClass{
 		identitywire.TicketPath:  {identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator},
@@ -279,7 +268,6 @@ func TestIdentityWireRoutesAdmitTheRosterClasses(t *testing.T) {
 		identitywire.DevicePath:  {identitywire.ClassPerson},
 		identitywire.ProbePath:   {identitywire.ClassPerson},
 		identitywire.SessionPath: {identitywire.ClassPublicService},
-		identitywire.JobPath:     {identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator},
 		identitywire.LaunchPath:  {identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator},
 	}
 	operatorsOnly := 0

@@ -36,12 +36,13 @@
 // (every command asks it), and it cannot check that a member exists: Fugaro has
 // no directory to ask (F27).
 //
-// The one part of the package that touches a database is store.go (RS2): it is
-// where the grants node at config/admin/access is read and conditionally
-// written, through internal/rtdb — it is the only file here that imports it —
-// and a reader asking which code can reach that node is reading that file.
-// Everything else here is the decision over what was read: what a grant means,
-// and which role a caller holds.
+// Two parts of the package touch a database, through internal/rtdb. store.go
+// (RS2) is where the grants node at config/admin/access is read and
+// conditionally written, and a reader asking which code can reach that node is
+// reading that file. The accounts files do the same for the map of people's git
+// accounts at config/admin/git_accounts (docs/followup-trust). Everything
+// else here is the decision over what was read: what a grant means, and which
+// role a caller holds.
 package access
 
 import (

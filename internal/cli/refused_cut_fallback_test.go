@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -85,7 +86,7 @@ func TestClearReconciledRemovalsCutsWhatTheSpliceRefuses(t *testing.T) {
 // loads there: an anchor is the cut the splice refuses in this block.
 func TestProjectOursCutsBatchSecretsTheSpliceRefuses(t *testing.T) {
 	r := newPubRig(t, projProjectKeys)
-	before := []byte(projProjectKeys + "batch:\n  image: us-east5-docker.pkg.dev/fugaro-belong/fugaro/fugaro:1\n  secrets: &mounts\n    TOKEN: projects/fugaro-belong/secrets/token\n  machine_type: e2-standard-8\n")
+	before := []byte(projProjectKeys + "batch:\n  secrets: &mounts\n    TOKEN: projects/fugaro-belong/secrets/token\n  machine_type: e2-standard-8\n")
 	if err := os.WriteFile(r.path, before, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +95,50 @@ func TestProjectOursCutsBatchSecretsTheSpliceRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCutOnly(t, before, out, "batch", "secrets")
+}
+
+func TestProjectOursCutsEveryRetiredBatchFact(t *testing.T) {
+	r := newPubRig(t, projProjectKeys)
+	block := "batch:\n  machine_type: e2-standard-8\n"
+	for _, fact := range localcfg.RetiredBatchFacts {
+		block += "  " + fact + ": x\n"
+	}
+	if err := os.WriteFile(r.path, []byte(projProjectKeys+block), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := projectOurs(r.lc(), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fact := range localcfg.RetiredBatchFacts {
+		if strings.Contains(string(out), "  "+fact+":") {
+			t.Errorf("the publish carries the retired key %s:\n%s", fact, out)
+		}
+	}
+	if !strings.Contains(string(out), "machine_type: e2-standard-8") {
+		t.Errorf("the publish lost the rest of the block:\n%s", out)
+	}
+}
+
+// A release behind may still change a retired batch key: that is no conflict,
+// and the merge carries none of them (#7856).
+func TestARetiredBatchFactNeverConflicts(t *testing.T) {
+	doc := func(v string) []byte {
+		b := "batch:\n  machine_type: e2-standard-8\n"
+		for _, fact := range localcfg.RetiredBatchFacts {
+			if v != "" {
+				b += "  " + fact + ": " + v + "\n"
+			}
+		}
+		return []byte(b)
+	}
+	got, err := mergeProject(doc("x"), doc(""), doc("y"), configmerge.Resolution{}, io.Discard, false, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(doc("")) {
+		t.Errorf("merged:\n%s\nwant the block with no retired key", got)
+	}
 }
 
 func TestWithMemoryChangesCutsWhatTheSpliceRefuses(t *testing.T) {

@@ -246,8 +246,10 @@ func runBackendsUse(cmd *cobra.Command, name string, o backendsUseOptions) error
 	// A selection the config already makes is not written again: the effective
 	// name is what a launch reads (a config that names none runs on cloud-run),
 	// so the answer here is that there is nothing to select -- and no redundant
-	// key is written into the file to say it.
-	if lc.Backend() == name {
+	// key is written into the file to say it. An operator selecting cloud-batch
+	// for an installation that is not opted in still has the fact to write.
+	optsIn := name == backend.CloudBatch && !lc.Batch.OptedIn() && backendsUseOperator(cmd.Context(), lc)
+	if lc.Backend() == name && !optsIn {
 		fmt.Fprintf(cmd.OutOrStdout(), "this installation already runs on %s: %s is unchanged\n", name, sel.Path)
 		return nil
 	}
@@ -397,8 +399,8 @@ func runBackendsOptOut(cmd *cobra.Command, o backendsUseOptions) error {
 		return userErr("refusing to opt out: only an operator of %s can withdraw its Cloud Batch opt-in (R16); this identity is on no operators list", lc.Name)
 	}
 	// A config with no batch block was never provisioned for Cloud Batch, and
-	// writing a fact into it would leave a block the config's own reader refuses
-	// (batch.image is required). There is nothing to withdraw.
+	// writing a fact into it would leave a block that names no machine and no
+	// network. There is nothing to withdraw.
 	if lc.Batch == nil {
 		return userErr("refusing to opt out: %s carries no batch block, so there is no opt-in to withdraw; run fugaro setup --provision-batch first", lc.Name)
 	}

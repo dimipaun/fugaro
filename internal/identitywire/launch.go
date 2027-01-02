@@ -31,9 +31,18 @@ type LaunchRequest struct {
 	Resumes string `json:"resumes,omitempty"`
 	// Attempt names the orchestrator's recorded, unstarted attempt.
 	Attempt AttemptID `json:"attempt,omitempty"`
+	// Backend is LaunchBackendBatch for a Cloud Batch run, and empty for Cloud
+	// Run: a service behind this release then reads the ask it always did.
+	Backend string `json:"backend,omitempty"`
+	// Docker asks for the VM's Docker daemon. Only a Batch run may ask.
+	Docker bool `json:"docker,omitempty"`
 	// Probe asks only whether the caller would be admitted; nothing starts.
 	Probe bool `json:"probe,omitempty"`
 }
+
+// LaunchBackendBatch repeats backend.CloudBatch, which this package cannot
+// import; a test holds them equal.
+const LaunchBackendBatch = "cloud-batch"
 
 // LaunchResponse is the answer to a launch that started (or, for a probe,
 // would be admitted).
@@ -66,9 +75,13 @@ const (
 	LaunchUnknown = "unknown"
 )
 
-// LaunchRejectedForbidden is the reason of a 403 from Cloud Run, which differs
+// LaunchRejectedForbidden is the reason of a 403 from the platform, which differs
 // from the plain rejected reason because a fresh binding can take minutes.
 const LaunchRejectedForbidden = "denied; a new job's grant can take minutes"
+
+// LaunchRejectedNotOptedIn is the reason of a Batch launch the published opt-in
+// does not allow: no platform refused it.
+const LaunchRejectedNotOptedIn = "not opted in to Cloud Batch (an operator runs fugaro backends use cloud-batch)"
 
 // LaunchHeldMessage is a held launch's one line on the routes that have no
 // refusal line of their own. Who set the hold and why is never in it.
@@ -83,7 +96,7 @@ var launchReasons = map[string]string{
 	LaunchNoTitle:     "the task has no title",
 	LaunchLaunched:    "this run was already launched",
 	LaunchNotDeployed: "its job-shape job is not deployed; run fugaro update",
-	LaunchRejected:    "Cloud Run refused it",
+	LaunchRejected:    "Google Cloud refused it",
 
 	LaunchResumeRefused: "its pause or its context repositories do not allow it",
 	LaunchHeld:          "new runs are on hold",

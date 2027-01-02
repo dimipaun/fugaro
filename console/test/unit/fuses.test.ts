@@ -705,7 +705,6 @@ describe('the packaging configuration the fuses belong to', () => {
       '!node_modules/lru-cache/**',
       '!node_modules/magic-string/**',
       '!node_modules/minimatch/**',
-      '!node_modules/minipass/**',
       '!node_modules/oxc-parser/**',
       '!node_modules/path-scurry/**',
       '!node_modules/sentry/**',

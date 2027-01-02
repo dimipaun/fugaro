@@ -36,6 +36,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/backendtest"
+	"github.com/dimipaun/fugaro/internal/backend/batch"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/failure"
@@ -1712,7 +1713,13 @@ func TestLsLauncherShortFormAndClip(t *testing.T) {
 func TestLsDerivesAPreemptedRunFromTheBatchJob(t *testing.T) {
 	ctx := context.Background()
 	rig := newBatchRig(t, 412)
-	be := rig.batchBackend(t)
+	// The credentials service's own way in: the config names no image.
+	o := batchOptions(rig.lc)
+	o.Image = "us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro:1"
+	be, err := batch.New(ctx, o)
+	if err != nil {
+		t.Fatal(err)
+	}
 	const runID = "20260919-120000-abcd"
 	ref, err := be.Launch(ctx, backend.LaunchSpec{
 		Repo:     backend.RepoRef{Repo: backendtest.Repo, Slug: backendtest.Slug},

@@ -1316,7 +1316,10 @@ func TestRecordFollowUpRoundTrip(t *testing.T) {
 		PR: 12, PreviousRun: "20260925-000000-0a1b", StartSHA: "0123456789abcdef0123456789abcdef01234567",
 		Session: "fresh", SessionNote: "no saved session", Comments: 3,
 		Authors: map[string]int{"Ada": 2, "Linus": 1}, UntrustedAuthors: []string{"mallory"},
-		Omitted: map[string]int{"self": 1, "untrusted_author": 1},
+		Omitted:       map[string]int{"self": 1, "untrusted_author": 1},
+		AuthorReasons: map[string][]string{"Ada": {"listed"}, "Linus": {"write_access", "fugaro_role"}},
+		AuthorLinks:   map[string]string{"Ada": LinkLinked, "Linus": LinkNotLinked},
+		TrustNotes:    []string{"3 authors were not asked about"},
 	}
 	rec := &Record{Version: 1, RunID: runID, Status: StatusRunning, Outcome: OutcomeNone, StartedAt: time.Now().UTC(), FollowUp: fu}
 	if err := s.WriteRecord(ctx, rec); err != nil {
@@ -2020,6 +2023,20 @@ func TestCutPushes(t *testing.T) {
 	rec.CutHead = fmt.Sprint(maxCutHeads + 1)
 	if got := rec.CutPushes(); len(got) != maxCutHeads || got[0] != rec.CutHead || got[len(got)-1] != "2" {
 		t.Errorf("%d cut pushes, %q to %q", len(got), got[0], got[len(got)-1])
+	}
+}
+
+func TestMergeLinks(t *testing.T) {
+	for _, c := range [][3]string{
+		{"", LinkLinked, LinkLinked},
+		{LinkLinked, LinkLinked, LinkLinked},
+		{LinkLinked, LinkUnknown, LinkUnknown},
+		{LinkUnknown, LinkNotLinked, LinkNotLinked},
+		{LinkLinked, LinkNotLinked, LinkNotLinked},
+	} {
+		if MergeLinks(c[0], c[1]) != c[2] || MergeLinks(c[1], c[0]) != c[2] {
+			t.Errorf("MergeLinks(%q, %q) = %q and %q, want %q", c[0], c[1], MergeLinks(c[0], c[1]), MergeLinks(c[1], c[0]), c[2])
+		}
 	}
 }
 

@@ -114,3 +114,15 @@ resource "google_cloud_run_v2_job_iam_member" "launch" {
   role     = "projects/${var.project}/roles/fugaroJobRunner"
   member   = var.launch_member
 }
+
+# A Batch launch takes the deployed job's environment and image, so the
+# credentials service reads the job it does not start.
+resource "google_cloud_run_v2_job_iam_member" "read" {
+  count = var.read_member == "" ? 0 : 1
+
+  project  = var.project
+  location = var.region
+  name     = google_cloud_run_v2_job.this.name
+  role     = "projects/${var.project}/roles/fugaroJobReader"
+  member   = var.read_member
+}

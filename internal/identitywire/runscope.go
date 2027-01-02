@@ -231,6 +231,21 @@ func ProfileJobAccount(project string) string {
 	return ProfileJobAccountID + "@" + project + ".iam.gserviceaccount.com"
 }
 
+// BatchJobAccountID is the ID of the one service account a Cloud Batch run's VM
+// runs as (docs/design/cloud-batch-launch.md). It is not ProfileJobAccountID, so
+// that account needs none of the project roles a Batch VM does, and nobody who
+// reaches a Batch VM can claim a Cloud Run run's ticket.
+const BatchJobAccountID = "fugaro-batch-job"
+
+// BatchJobAccount is that account's address in one installation, by
+// ProfileJobAccount's rule.
+func BatchJobAccount(project string) string {
+	if project == "" {
+		panic("identitywire: empty project in the Batch job account's address")
+	}
+	return BatchJobAccountID + "@" + project + ".iam.gserviceaccount.com"
+}
+
 // StorageCacheRoot is the root of the runtime cache a profile job's runs read
 // and write (F20). It is a root of its own and not `cache/` for one release's
 // reason: release N's job accounts keep their grant on `cache/`, so a cache an

@@ -712,3 +712,19 @@ func TestStartJobIsSentOnce(t *testing.T) {
 		}
 	}
 }
+
+// A Batch launch copies the deployed job's plain env and image; a mounted secret
+// has no value to copy, so it is left out.
+func TestJobEnvAndImage(t *testing.T) {
+	b, fr, _ := newTestBackend(t)
+	fr.SetJob("fugaro-a-job", nil, "an-image@sha256:abc")
+	fr.SetJobEnv("fugaro-a-job", map[string]string{"FUGARO_BUCKET": "gs://runs"})
+	fr.SetJobSecretRefs("fugaro-a-job", map[string]string{"A_SECRET": "a-container"})
+	env, image, exists, err := b.JobEnvAndImage(context.Background(), "fugaro-a-job")
+	if err != nil || !exists || image != "an-image@sha256:abc" || len(env) != 1 || env["FUGARO_BUCKET"] != "gs://runs" {
+		t.Errorf("env %v, image %q, exists %v, err %v", env, image, exists, err)
+	}
+	if _, _, exists, err := b.JobEnvAndImage(context.Background(), "fugaro-no-job"); exists || err != nil {
+		t.Errorf("a job that is not there: exists %v, err %v", exists, err)
+	}
+}

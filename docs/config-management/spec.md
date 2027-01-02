@@ -151,9 +151,9 @@ removal is not a plan the gate can read (D1026).
 ### 3.2 `fugaro secrets rm`, and the secret policy flags. **SEC**
 
 `fugaro secrets` has `set` and `ls` and **no `rm`** (`internal/cli/secrets.go:41`); its
-`set` takes no flag for the seven policy keys the registry names it owner of —
+`set` takes no flag for the policy keys the registry names it owner of —
 `secret_expires`, `secret_rotation_days`, `project_secrets.*.allow_data_to`, `project_secrets.*.proxy`,
-`batch.secrets`, `bitbucket_api_roots`, `mailbox.keychain_item`, `verifier_accounts`
+`bitbucket_api_roots`, `mailbox.keychain_item`, `verifier_accounts`
 (`internal/settings/registry.go:586`, `:663`, `:703`).
 
 **Recommendation (D1171): `fugaro secrets rm NAME` deletes the Secret Manager version and the config
@@ -324,11 +324,9 @@ gives it a command — with the converge flag that changes it when the two doors
 | `backend` | — |
 | `base_images` | `--base-image` |
 | `batch.boot_image` | — |
-| `batch.image` | — |
 | `batch.machine_type` | — |
 | `batch.network` | — |
 | `batch.opt_in` | — |
-| `batch.service_account` | — |
 | `batch.socket_gid` | — |
 | `batch.subnetwork` | — |
 | `batch.task_timeout` | — |

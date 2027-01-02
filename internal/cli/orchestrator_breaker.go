@@ -15,7 +15,7 @@ import (
 
 var breakerDependencies = []string{
 	string(orchestrator.DepGitHub), string(orchestrator.DepBitbucket), string(orchestrator.DepCloudRun),
-	string(orchestrator.DepDatabase), string(orchestrator.DepCredentialsService),
+	string(orchestrator.DepCloudBatch), string(orchestrator.DepDatabase), string(orchestrator.DepCredentialsService),
 }
 
 // breakerResetTries bounds the writes of one request: only another reset moves
