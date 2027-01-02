@@ -74,7 +74,6 @@
       "!node_modules/lru-cache/**",
       "!node_modules/magic-string/**",
       "!node_modules/minimatch/**",
-      "!node_modules/minipass/**",
       "!node_modules/oxc-parser/**",
       "!node_modules/path-scurry/**",
       "!node_modules/sentry/**",
@@ -153,6 +152,7 @@
   },
   "overrides": {
     "semver@^7.0.0": "7.8.6",
+    "glob@^14.0.0": "15.0.16",
     "tar": "8.2.2",
     "minimatch@^9.0.0": "11.0.28",
     "minimatch@^10.0.0": "11.0.28"
