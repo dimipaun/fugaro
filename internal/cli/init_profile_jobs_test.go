@@ -168,6 +168,30 @@ func TestRefinedJobsKeepsALiveJobWithNoRecord(t *testing.T) {
 	}
 }
 
+// A Ready job an earlier release deployed on the default entry's image stays on
+// it, with its stamp, until the entry's own image is built (#7856).
+func TestRefinedJobsKeepsALiveJobOnTheImageItRuns(t *testing.T) {
+	s := newSkipRig(t)
+	name := standardJob()
+	job := s.spec.ProfileJobs[name]
+	job.Image = "reg/catalog-tools:latest"
+	s.spec.ProfileJobs[name] = job
+	s.fake.SetJobJSON(name, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+name+`","labels":{"`+gcp.LabelManaged+`":"`+gcp.ManagedValue+`","`+gcp.LabelProfile+`":"standard","`+gcp.LabelEntry+`":"`+skipEntry+`"},`+
+		`"terminalCondition":{"type":"Ready","state":"CONDITION_SUCCEEDED"},"template":{"template":{"containers":[{"image":"reg/team:2","env":[{"name":"`+infra.ImageNameEnv+`","value":"team"}]}]}}}`)
+	got := s.refine(t).ProfileJobs[name]
+	if got.Image != "reg/team:2" || got.Env[infra.ImageNameEnv] != "team" || got.Env[infra.LegacyImageEntryEnv] != "team" {
+		t.Fatalf("job = %+v, want the image and stamp it runs", got)
+	}
+	if !strings.Contains(s.warnings(), "image tools not built") {
+		t.Errorf("the missing build is not named: %q", s.warnings())
+	}
+	s.build(t)
+	s.fresh(t)
+	if got := s.refine(t).ProfileJobs[name]; got.Image != "reg/catalog-tools:latest" || got.Env[infra.ImageNameEnv] != skipEntry {
+		t.Fatalf("job = %+v, want its own image once built", got)
+	}
+}
+
 func TestRefinedJobsDoesNotKeepAJobThatIsNotReady(t *testing.T) {
 	s := newSkipRig(t)
 	s.job(standardJob(), "CONDITION_FAILED")

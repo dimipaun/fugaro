@@ -277,6 +277,26 @@ func TestAnOperatorsSelectionPublishesTheOptIn(t *testing.T) {
 	}
 }
 
+// After an opt-out the config still selects cloud-batch, and selecting it again
+// is the fix the opt-out names: it writes and publishes the opt-in (#7856).
+func TestSelectingCloudBatchAfterAnOptOutOptsInAgain(t *testing.T) {
+	r, f := newDoctorRig(t), newBatchFakes(t)
+	dir := sharedRuns(t)
+	asOperator(t, r)
+	batchProvisioned(t, r, f)
+	r.withBatchBlock(t, f, batchBlockWithoutOptIn+"  opt_in: withdrawn\n", batchLists+"backend: cloud-batch\nbucket_url: file://"+dir+"\n")
+	out, err := useBackend(t, r, backend.CloudBatch)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if local, pub := localOptIn(t, r.cfgPath), publishedOptIn(t, dir); local != localcfg.BatchOptInOn || pub != localcfg.BatchOptInOn {
+		t.Errorf("opt-in is %q here and %q published, want both %q\n%s", local, pub, localcfg.BatchOptInOn, out)
+	}
+	if out, err = useBackend(t, r, backend.CloudBatch); err != nil || !strings.Contains(out, "is unchanged") {
+		t.Errorf("a second selection = %v, %q, want nothing to do", err, out)
+	}
+}
+
 // TestANonOperatorsSelectionDoesNotOptIn: only an operator can opt an
 // installation in, and a person who is not one can still select the backend on
 // their own machine (R2). Nothing about the installation moves: the fact is not

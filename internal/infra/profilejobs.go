@@ -169,26 +169,19 @@ func addProfileJob(out map[string]ProfileJob, j ProfileJob) error {
 // profileJobImages is the image of every entry of the set, by entry name,
 // with the entry each runs.
 //
-// An entry the project's effective catalog holds runs its own reference
+// An entry the project's effective catalog holds runs its own image
 // (catalogEntryImage, the same function a repository's job and a per-account
 // job resolve an entry through, so the reference of one entry cannot come
 // apart from the reference another job of the project runs it as). Every other
 // name — the default entry of a project that marks no catalog entry, and an
 // entry the mapping names before its catalog entry exists — is
-// projectJobImage: the project's own answer for a job that names no entry,
-// which is the catalog's default entry and the installation's base image when
-// the project states neither.
+// projectJobImage: the catalog's default entry, or the installation's base
+// image when the project states neither.
 //
-// Only an entry that names a prebuilt image runs its own reference. One built
-// from a source has no :latest until its build lands, the update's migration
-// builds it best-effort, and a job naming a missing image is refused by Cloud
-// Run: such an entry runs projectJobImage until the switch (J4) requires its
-// build.
+// An entry built from a source has no image until its build lands, and Cloud
+// Run refuses a job naming a missing one. Nothing here can read that: the
+// converge settles it (internal/cli's skipUnbuiltProfileJobs).
 //
-// Nothing is refused for an entry the catalog does not hold: the mapping is
-// inert until the switch (J4), which is the release that requires every mapped
-// entry's image to be built, and a refusal here would stop an installation
-// that converges today.
 // profileJobImage is one entry's image and the catalog entry that image is,
 // empty only for the base image.
 type profileJobImage struct{ image, entry string }
@@ -204,7 +197,7 @@ func profileJobImages(lc *localcfg.Config, published *projectpolicy.Policy, entr
 			// Another machine's entry, mapped on the node.
 			e, ok = catalogEntryNamed(publishedCatalog(published), entry)
 		}
-		if !ok || e.Source.Kind != config.SourceImage {
+		if !ok {
 			image, chosen, err := projectJobSelection(&eff)
 			if err != nil {
 				return nil, err

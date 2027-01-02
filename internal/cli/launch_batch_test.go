@@ -280,12 +280,13 @@ func TestABatchLaunchGoesThroughTheRoute(t *testing.T) {
 		{"a docker entry, no checkout", "[docker], services: [postgres]", false, true, []string{"postgres"}},
 		{"a docker entry, in the checkout", "[docker], services: [postgres]", true, true, []string{"postgres"}},
 		{"an entry with no daemon", "[node]", false, false, nil},
-		{"a docker entry built from source, on the default's image", "SOURCE", false, false, []string{"redis"}},
+		{"a docker entry built from source", "SOURCE", false, true, []string{"postgres"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newBatchLaunchWorld(t)
 			if tc.catalog != "" {
 				w.env.lc.ImageCatalog = batchCatalog(t, tc.catalog)
+				writeCatalogRecord(t, w.f, appSlug, projectJobMappedEntry, "sha256:"+strings.Repeat("d", 64))
 			}
 			if tc.checkout {
 				projectJobCheckoutYAML(t, localYAML)
@@ -318,6 +319,19 @@ func TestABatchLaunchGoesThroughTheRoute(t *testing.T) {
 				t.Errorf("watch, logs and cancel do not follow %s: %v", l.Execution, err)
 			}
 		})
+	}
+}
+
+// An entry nothing has built has no image for the VM: refused, with the build.
+func TestABatchLaunchOnAnUnbuiltEntryIsRefused(t *testing.T) {
+	w := newBatchLaunchWorld(t)
+	w.env.lc.ImageCatalog = batchCatalog(t, "SOURCE")
+	err := w.launch(t)
+	if err == nil || !strings.Contains(err.Error(), "image build "+projectJobMappedEntry+", then update; nothing started") {
+		t.Fatalf("err = %v, want the build named", err)
+	}
+	if n := len(w.starts()); n != 0 || w.claimed() {
+		t.Errorf("a refused launch asked the service %d times, claimed %v", n, w.claimed())
 	}
 }
 
