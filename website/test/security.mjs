@@ -126,7 +126,7 @@
 // the bug: the first version of this file read a node's children with `join(' ')` — inventing
 // exactly the space the build had removed — and compared the two sides with every space
 // deleted, which repairs the same damage a second time. A page whose summary read "is listed
-// infollowup.trusted" passed both. `spacing.mjs` is the gate that holds the whole site to that
+// isobserve" passed both. `spacing.mjs` is the gate that holds the whole site to that
 // defect by name, and the planted-defect case at the end of this file plants it here, so the
 // reader and the comparison cannot drift back apart from it.
 //
@@ -2505,8 +2505,8 @@ test('the gate refuses each planted defect', (t) => {
   // region — the diagram's copy is refused by the diagram's own rule.
   const glued = planted(
     html,
-    /(<section\b[^>]*data-security-summary[^>]*>[\s\S]*?)is listed in <code>followup\.trusted<\/code>/,
-    '$1is listed infollowup.trusted',
+    /(<section\b[^>]*data-security-summary[^>]*>[\s\S]*?)the mode is <code>observe<\/code>/,
+    '$1the mode isobserve',
   )
   assert.match(
     verdict(t, glued).join('\n'),

@@ -19,6 +19,8 @@ Only a Google account can sign in. **These still need gcloud** (`gcloud auth app
 
 To take access away: `fugaro user revoke <email>`, then `fugaro update`. The revoke ends the role, and the `fugaro login` session within minutes. The service that stores secrets judges a gcloud login by the list the last update deployed, so it admits that login until the update.
 
+**Their git account.** A follow-up listens to an operator's or admin's pull request comments once an admin links their account. Add `--github <login>` or `--bitbucket <nickname>` to `fugaro invite`, or `--ask` to pick it from a list; later, `fugaro user link user:<email>` takes the same flags. `fugaro user accounts` shows who can be picked: all of a Bitbucket workspace only with a workspace token that has `Account: read`. Check the account with the person: a wrong pick trusts whoever holds it. [More](../git-providers.md#linking-a-person-to-their-git-account).
+
 ## No local config
 
 A launcher or an operator who joined the project (`fugaro project join <gcp-project>`), or is in a checkout of an onboarded repository, can run `fugaro run`, `fugaro runs ls`, `fugaro diagnose`, `fugaro logs` and `fugaro watch` on a fresh machine with no local config and no `fugaro setup`. So can `fugaro accounts add`, `fugaro accounts pool add` and `fugaro accounts pool rm` without `--shared`: `fugaro accounts add <name> --claude` stores your own Claude token. Design: [shared-config/spec.md](../shared-config/spec.md).

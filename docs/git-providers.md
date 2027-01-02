@@ -56,7 +56,7 @@ A **workspace access token** or a **project access token** (both Bitbucket Premi
 
 **The reach, in plain words.** The allow-list decides which jobs mount the token, not what the token reaches. Every allow-listed run's agent holds the token's value, and so does every launcher of an allow-listed repository, and launchers are trusted as before: a malicious launcher can use the agent to write across the token's reach. Through pushes to another repository's base or Fugaro branches, an agent also reaches **every other credential** that repository's runs and builds hold. A hostile agent or launcher can push, open and comment on pull requests, and trigger Pipelines in every repository the token reaches, including repositories not enrolled in Fugaro. A project token reaches the repositories of its Bitbucket project; a workspace token reaches the whole workspace. A proxy that keeps the token out of the **run's own git traffic** is designed in [docs/secrets-brokering](secrets-brokering/README.md) and **built** (D490, "What the agent gets" below): on a repository the published node admits with `proxy: true` the runner reads no token, the run's own git traffic carries none, and the service puts the credential on the wire — and the job's mount and the accessor behind it are gone with the flip, whose list `config.ProxiedGitSecretNames` names `bitbucket-token`, so on such a repository no reach above is a read of the runner's `/proc` and the [`proxy: true`](#what-the-agent-gets-design-62) paragraph below states what is left.
 
-**Cross-repository paths.** A pull request one repository's agent opens in another is trusted by that repository's review-only runs, so never put the token's own account ID in `followup.trusted`. **A hostile agent in one repository can open its own malicious pull request in another, and a later review-only run there trusts it.** That follows from the token's reach and the existing trust rule, and it is accepted rather than mitigated (D476): a review-only run on Bitbucket trusts a same-repository pull request because pushing a branch there otherwise needs that repository's own write access, and a workspace token breaks that premise.
+**Cross-repository paths.** A pull request one repository's agent opens in another is trusted by that repository's review-only runs, so never put the token's own account ID in `followup.trusted`, link it to a person or make it a default reviewer. **A hostile agent in one repository can open its own malicious pull request in another, and a later review-only run there trusts it.** That follows from the token's reach and the existing trust rule, and it is accepted rather than mitigated (D476): a review-only run on Bitbucket trusts a same-repository pull request because pushing a branch there otherwise needs that repository's own write access, and a workspace token breaks that premise.
 
 **Hardening.** Give the token the minimum a run needs — `repository:write` and `pullrequest:write` (each implies its read), no admin, webhook, pipeline or project-admin scope — and set an expiry if you want one. A token does not expire on its own.
 
@@ -265,10 +265,11 @@ A follow-up (`fugaro run --pr N`) reads the repository, the pull request and its
 | Inline comments | GraphQL `reviewThreads` (50 per page, 50 comments each): `isResolved`, `isOutdated`, `path`, `line`, and each comment's `authorAssociation` and author (`__typename`, `login`, `databaseId`) | `GET …/pullrequests/{n}/comments?pagelen=100`, the comments with `inline` (`path`, `to` else `from`, `outdated`); a reply carries its own `inline` (one without takes its thread's); a thread is resolved when its root has a `resolution` (live: `{}`, an empty object) |
 | Review summaries | `GET …/pulls/{n}/reviews?per_page=100`, the reviews with a body and a `submitted_at` | none: Bitbucket has no review bodies |
 | General comments | `GET /repos/{owner}/{repo}/issues/{n}/comments?per_page=100` | the same listing, the comments without `inline` |
+| Who counts without being listed | `GET /repos/{owner}/{repo}/collaborators/{login}/permission` for each author still undecided, 50 at most: `write` or `admin` | `GET /repositories/{workspace}/{repo}/effective-default-reviewers`: the repository's own and its project's |
 | Fugaro's own identity | `GET /app` with the App's JWT, for its `slug`: REST authors are `<slug>[bot]`, GraphQL authors `<slug>` with `__typename: Bot`. An installation token has no route to it — GitHub refuses it `GET /user`, and no endpoint it may call names the App — so with the credentials service the slug is the one the service's mint answers (`app_slug`), and unknown where it answers none | `GET /user` with the repository token, for its `uuid`, compared with each comment's `user.uuid`; a repository access token gets HTTP 403 (observed live), so its identity is unknown |
 | Update by number | read the PR, then the usual draft update (GraphQL `convertPullRequestToDraft` or `markPullRequestReadyForReview`, or the title prefix) | read the PR, then the usual `PUT {title, draft}` |
 
-- **Scopes used.** GitHub: *Pull requests: Read* for the pull request, its threads and reviews, and *Issues: Read* (or *Pull requests*) for the general comments; `GET /app` needs only the App's JWT. Bitbucket: *Repositories: Read* and *Pull requests: Read*. `GET /user` does not accept a repository access token: the live follow-up check (2026-09-30) got HTTP 403, "This API is not accessible by this authentication mechanism", so with such a token the identity is unknown, as below.
+- **Scopes used.** GitHub: *Pull requests: Read* for the pull request, its threads and reviews, and *Issues: Read* (or *Pull requests*) for the general comments, and *Metadata: Read* for who can write; `GET /app` needs only the App's JWT. Bitbucket: *Repositories: Read* and *Pull requests: Read*. `GET /user` does not accept a repository access token: the live follow-up check (2026-09-30) got HTTP 403, "This API is not accessible by this authentication mechanism", so with such a token the identity is unknown, as below.
 - **Paging** follows GitHub's `Link: rel="next"` header, Bitbucket's body `next` and GraphQL cursors, and only to URLs on the adapter's own API scheme, host and path prefix, so the token can't be sent anywhere else. A listing stops with an error after 20 pages.
 - **Authors.** Each comment carries its author's display name or login (for the report) and account ID (for the trust rule): GitHub's numeric user ID, Bitbucket's `account_id`. On GitHub, `authorAssociation` `OWNER`, `MEMBER` or `COLLABORATOR` counts as a collaborator; on Bitbucket, which has no such field, every author does. A deleted account has no ID and is never trusted.
 - **Drafts are left out:** GitHub reviews not yet submitted and Bitbucket's `pending` comments. Deleted Bitbucket comments are dropped too.
@@ -278,12 +279,37 @@ A follow-up (`fugaro run --pr N`) reads the repository, the pull request and its
 
 ### Finding an account ID for `followup.trusted`
 
-`followup.trusted` in the base branch's `fugaro.yaml` lists the account IDs whose pull request comments a follow-up acts on (design §5.1, §6.1). Logins and display names aren't accepted: they can be renamed, and then reused by someone else. `fugaro project trusted add <id>` adds one to the project's list, which serves every repository that writes none.
+A follow-up listens to these people without a list:
+
+- **GitHub:** people who can write to the repository.
+- **Bitbucket:** the repository's default reviewers, its own and its project's, even those who cannot push. This needs a credentials service updated by `fugaro update`.
+- **Both:** operators and admins [linked to their git account](#linking-a-person-to-their-git-account).
+
+`followup.trusted` in the base branch's `fugaro.yaml` is for anyone else, by account ID (design §5.1, §6.1). `[]` means nobody extra. Logins and display names aren't accepted: they can be renamed, and then reused by someone else. `fugaro project trusted add <id>` adds one to the project's list, which serves every repository that writes none.
 
 - **GitHub:** the numeric user ID, for example with `gh api users/<login> --jq .id`.
 - **Bitbucket:** the `account_id` (such as `557058:00000000-0000-0000-0000-000000000001`), not the `{…}` UUID. Any Bitbucket API response that names the person carries it in its user object: a comment's `user`, a PR's `author`, or a participant. The reviewer lookup above prints it with `account_id` added to its fields (`values.participants.user.account_id`). For a sandbox, `TestLiveInspect` (below) prints the `account_id` and display name of every comment on the PRs it inspects, so the person can post any comment on a sandbox PR and read their ID from its output.
 
 An account ID isn't a secret, but it names a person, so keep real ones out of Fugaro, its tests and its fixtures: they belong in the repository's own `fugaro.yaml`.
+
+### Linking a person to their git account
+
+A follow-up listens to an operator or admin once a project admin links their account, in the invitation or later, at the admin's own terminal:
+
+```bash
+fugaro invite ana@example.com --role operator --github ana
+fugaro user accounts
+fugaro user link user:ana@example.com --bitbucket "Ana Lopez"
+fugaro user link user:ana@example.com --ask
+```
+
+- `--github` and `--bitbucket` take an account ID, a GitHub login or Bitbucket nickname, or a display name. `--ask` shows a numbered list instead.
+- `fugaro user accounts` lists each host's accounts and who each is linked to. `--repo <owner/name>` says whose people to list.
+- **Check the account with the person.** A wrong pick trusts whoever holds it.
+- **GitHub:** digits alone are read as an ID, even when they are somebody's username. For such a person, pass the ID.
+- **Bitbucket:** a workspace token with `Account: read` lists everyone. Any other token gives the people on the repository's latest 200 pull requests, so a newcomer may need their [account ID](#finding-an-account-id-for-followuptrusted).
+- If that repository is public, anyone can be on that shorter list, so a name is refused: pass the ID or use `--ask`. One that was public and is now private can still list outsiders, with no warning.
+- A link gives no role. `fugaro user revoke` takes the role, and the link then counts for nothing. `fugaro user unlink user:ana@example.com` removes the links on both hosts.
 
 ## Live check against a sandbox repository
 

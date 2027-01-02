@@ -7928,7 +7928,7 @@ Subcommands:
 - `fugaro project routing` -- The project's Claude routing switch: where a run's Claude calls go
 - `fugaro project show` -- Show the effective project: caps, policy, allow-list, repositories running now
 - `fugaro project sync` -- Offer the provider's repositories that the allow-list does not admit
-- `fugaro project trusted` -- The accounts whose pull request comments a follow-up acts on
+- `fugaro project trusted` -- The extra accounts whose pull request comments a follow-up acts on
 - `fugaro project use` -- Set, or print, the default project for commands outside a checkout
 - `fugaro project verifiers` -- The accounts that may ask the credentials service to verify a signature
 
@@ -9254,9 +9254,11 @@ This command has no subcommands.
 
 ## `fugaro project trusted`
 
-The accounts whose pull request comments a follow-up acts on
+The extra accounts whose pull request comments a follow-up acts on
 
-The accounts whose pull request comments a follow-up acts on (`followup.trusted`).
+The extra accounts whose pull request comments a follow-up acts on (`followup.trusted`).
+
+GitHub writers, Bitbucket default reviewers, and operators and admins linked with fugaro user link count without being listed. This list is for anyone else.
 
 An ACCOUNT is the ID that survives a rename: the numeric user ID on GitHub, the account_id on Bitbucket.
 
@@ -9275,7 +9277,7 @@ Flags:
 Subcommands:
 
 - `fugaro project trusted add` -- Add one item to followup.trusted
-- `fugaro project trusted ls` -- The accounts whose pull request comments a follow-up acts on
+- `fugaro project trusted ls` -- The extra accounts whose pull request comments a follow-up acts on
 - `fugaro project trusted rm` -- Remove one item from followup.trusted
 - `fugaro project trusted set` -- Replace the whole of followup.trusted
 
@@ -9307,9 +9309,9 @@ This command has no subcommands.
 
 ## `fugaro project trusted ls`
 
-The accounts whose pull request comments a follow-up acts on
+The extra accounts whose pull request comments a follow-up acts on
 
-The accounts whose pull request comments a follow-up acts on: the published list, which is the one a run reads.
+The extra accounts whose pull request comments a follow-up acts on: the published list, which is the one a run reads.
 
 An item this machine's config adds or leaves out is marked: the next publish makes that change.
 
@@ -10520,10 +10522,11 @@ the run's own record — continue the pull request it left with fugaro run --pr 
 launch a new run once it has ended without one, or wait while it is still going.
 
 --pr N continues Fugaro's pull request N: the run acts on the PR's review comments
-by the authors fugaro.yaml's followup.trusted lists, read on the base branch, on the
-PR's own branch, with the base branch and workflow of the runs before it. TEXT,
-or --task-file, is optional then, and adds instructions, which the run posts as a
-comment on the PR.
+by people who count, on the PR's own branch, with the base branch and workflow of
+the runs before it. GitHub writers, Bitbucket default reviewers, and operators and
+admins linked with fugaro user link count; followup.trusted, read on the base
+branch, is for anyone else. TEXT, or --task-file, is optional then, and adds
+instructions, which the run posts as a comment on the PR.
 
 --recipe NAME --pr N, NAME naming a mode: review recipe such as review-only or pick,
 reviews any open pull request of the repository instead (not only Fugaro's own) and

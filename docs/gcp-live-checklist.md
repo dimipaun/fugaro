@@ -1308,6 +1308,8 @@ probe account carries predefined grants only).
 | 1880 | **GitHub tells the App's own token whether it may bypass a ruleset** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), **LD14**): `current_user_can_bypass` reads `never` off the bypass list, and `always` or `pull_requests_only` on it | See "Check 1880" below; **you** run it, at your own terminal, on `dimipaun/fugarosandbox2`, **never `belong`**; **no script**, and **no agent runs any step of it** | Nothing: nine GitHub calls; one ruleset created, edited and deleted. **PASS 2027-01-01.** |
 | 1870 | **A person with no gcloud signs in, runs, and is refused once removed** ([sign-in spec](superpowers/specs/2026-12-31-login-without-gcloud-design.md)): after the release carrying it and `fugaro update`, with the computer page and the identity service deployed | See "Check 1870" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**: `bash scripts/live-checks/check1870.sh`; **no agent runs any step of it** | One paid run, cancelled after about 15 minutes. **OWNER-RUN, NOT RUN.** |
 | 1860 | **A plain `env:` value reaches a run's build command** ([plain env spec](superpowers/specs/2026-12-30-plain-env-design.md), #7549): after the release carrying it, `fugaro update` and the job image's rebuild | See "Check 1860" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small paid run. **OWNER-RUN, NOT RUN.** |
+| 1852 | **A GitHub follow-up listens to a person who can write and is not listed** ([`docs/followup-trust/`](followup-trust/implementation-plan.md), its **Check 1852**, U1, U7): after the release carrying it and `fugaro update`, the record says `write_access`, and `fugaro user accounts` lists the repository's people | See "Check 1852" below; **you** run it, at your own terminal, on project `sandbox`, repository `dimipaun/fugarosandbox2`, **never `belong`**; **no script**, and **no agent runs any step of it** | Two small paid runs. **OWNER-RUN, NOT RUN.** |
+| 1851 | **A Bitbucket follow-up listens to default reviewers and to a linked operator, and a revoke ends it** ([`docs/followup-trust/`](followup-trust/implementation-plan.md), its **Check 1851**): after the release carrying it and `fugaro update`, one reviewer of the repository and one of its project count in the same run, which Check 1850 did not see | See "Check 1851" below; **you** run it, at your own terminal, on project `fugaro`, repository `edgeappinc/fugarosandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | Four small paid runs. Needs a second Bitbucket account. **OWNER-RUN, NOT RUN.** |
 | 1850 | **A Bitbucket access token may read a repository's default reviewers** ([`docs/followup-trust/`](followup-trust/implementation-plan.md), its **Check 1850**, task **O1**): one set on the repository and one inherited from its project | See "Check 1850" below; **you** run it, at your own terminal: `bash scripts/live-checks/check-1850-bitbucket-people.sh edgeappinc/fugarosandbox`; **no agent runs any step of it** | No run, reads only. **OWNER-RUN, PASSED 2027-01-01.** |
 | 1840 | **A senior review loads the skill its craft lists** ([`docs/craft-skills/`](craft-skills/implementation-plan.md), its **Check 1840**, task **O1**; U1 to U3): with `edge-review` listed on `senior-review`, the `review` stage loads it, changes no file and returns a verdict | See "Check 1840" below; **you** run it, at your own terminal, on EdgeServer, which is on **`belong`**: the one exception to "never `belong`", by plan **O1**; **no script**, and **no agent runs any step of it** | One paid run, capped by the project's per-run cap: check it with `fugaro budget show` first. **OWNER-RUN, NOT RUN.** |
 | 1831 | **A dependent item starts while its upstream runs, and says when its version is superseded** ([`docs/early-publish/`](early-publish/implementation-plan.md), its **Check 1831**, U2): on the live daemon, B starts on A's early version, shows the note after A publishes another, and the bump takes the released version | See "Check 1831" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two paid runs and a bump. **OWNER-RUN, NOT RUN.** |
@@ -31946,3 +31948,167 @@ bash scripts/live-checks/check-1850-bitbucket-people.sh edgeappinc/fugarosandbox
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 **Result 2027-01-01: PASSED** (owner-run, repository access token), in two runs with one person: `kinds` was `["repository"]`, then `["project"]`, each with status 200. The script printed INCOMPLETE both times, because it wants both kinds in one answer.
+
+## Check 1851: a Bitbucket follow-up listens to default reviewers and a linked operator (project `fugaro`, repository `edgeappinc/fugarosandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/followup-trust/`](followup-trust/implementation-plan.md), its **Check 1851**. **Owner-run**, after `brew upgrade` to the release carrying it, `fugaro update --project fugaro` and the rebuild of the sandbox's job image. It launches **four small paid runs**.
+
+**You need two Bitbucket accounts that can comment there**: A, and B, whose email address can hold a Fugaro role. Neither is linked and B holds no role yet: `fugaro user ls --project fugaro` shows both.
+
+**Guard.** Re-run this block in every new terminal:
+
+```bash
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1851 stopped: you run this, not a coding agent" >&2; exit 1; }
+for c in fugaro git gcloud jq; do command -v "$c" >/dev/null || { echo "Check 1851 stopped: no $c on PATH" >&2; exit 1; }; done
+RUNS=gs://fugaro-runs-fugaro-dev/runs/edgeappinc-fugarosandbox-27be4c45d773e3b9
+echo "Check 1851 ready"
+```
+
+**Setup.** Trust nobody by list, and use a test command that passes. The diff must show the `followup` line and the `commands` line:
+
+```bash
+cd /Users/dimi/git.lattica/fugarosandbox && git switch master && git pull --ff-only
+perl -pi -e 's/^followup: .*/followup: { trusted: [] }/; s/test: \[.*?\] \}/test: ["node --check test.js"] }/' fugaro.yaml
+git diff fugaro.yaml
+git commit fugaro.yaml -m "Check 1851 setup" && git push
+```
+
+On Bitbucket, make A a default reviewer of the repository (Repository settings, Default reviewers) and B one of its project (Project settings, Default reviewers).
+
+1. **A pull request.** **FACT:** it prints the pull request's number.
+
+   ```bash
+   R="$(date -u +%Y%m%d-%H%M%S)-1851"
+   fugaro run --project fugaro --repo edgeappinc/fugarosandbox --run-id "$R" --title "Check 1851 who counts" "Append one line to NOTES.md and commit it. Change nothing else."
+   fugaro logs "$R" -f --project fugaro
+   gcloud storage cat "$RUNS/$R/result.json" | jq -r .pr.number | tee ~/check1851-pr.txt
+   ```
+
+2. **Both kinds of reviewer at once.** A and B each post a general comment on that pull request, not on a line: `Please append your name to NOTES.md.` Then:
+
+   ```bash
+   R="$(date -u +%Y%m%d-%H%M%S)-1851"
+   fugaro run --project fugaro --repo edgeappinc/fugarosandbox --pr "$(cat ~/check1851-pr.txt)" --run-id "$R" "Append one line to NOTES.md and commit it. Change nothing else."
+   fugaro logs "$R" -f --project fugaro
+   gcloud storage cat "$RUNS/$R/result.json" | jq '.follow_up | {author_reasons, author_links, trust_notes, untrusted_authors}'
+   ```
+
+   **FACT:** `author_reasons` gives `default_reviewer` for both, `author_links` gives `not_linked`, and `trust_notes` is `null`. The report on the pull request says `default reviewer` beside each.
+
+3. **A linked operator who is no reviewer.** Take B off the project's default reviewers. Then link B by name, or by the ID the list shows if the repository is public:
+
+   ```bash
+   fugaro user accounts --repo edgeappinc/fugarosandbox --project fugaro
+   ```
+
+   ```bash
+   printf "B's email: "; read -r B; printf "B's name as listed: "; read -r N
+   ```
+
+   ```bash
+   fugaro user grant "user:$B" --role operator --scope project --project fugaro
+   fugaro user link "user:$B" --bitbucket "$N" --repo edgeappinc/fugarosandbox --project fugaro
+   ```
+
+   **FACT:** the list shows B, and `link` prints B's account and `Linked.` B posts a new general comment. Then:
+
+   ```bash
+   R="$(date -u +%Y%m%d-%H%M%S)-1851"
+   fugaro run --project fugaro --repo edgeappinc/fugarosandbox --pr "$(cat ~/check1851-pr.txt)" --run-id "$R" "Append one line to NOTES.md and commit it. Change nothing else."
+   fugaro logs "$R" -f --project fugaro
+   gcloud storage cat "$RUNS/$R/result.json" | jq '.follow_up | {author_reasons, author_links, trust_notes, untrusted_authors}'
+   ```
+
+   **FACT:** `author_reasons` gives `fugaro_role` for B, `author_links` gives `linked`, and the report says `Fugaro role`.
+
+4. **The revoke.** Take the role away. B then posts a new general comment:
+
+   ```bash
+   fugaro user revoke "user:$B" --role operator --scope project --project fugaro
+   ```
+
+   Once B has commented:
+
+   ```bash
+   R="$(date -u +%Y%m%d-%H%M%S)-1851"
+   fugaro run --project fugaro --repo edgeappinc/fugarosandbox --pr "$(cat ~/check1851-pr.txt)" --run-id "$R" "Append one line to NOTES.md and commit it. Change nothing else."
+   fugaro logs "$R" -f --project fugaro
+   gcloud storage cat "$RUNS/$R/result.json" | jq '.follow_up | {author_reasons, author_links, trust_notes, untrusted_authors}'
+   ```
+
+   **FACT:** B is in `untrusted_authors` and not in `author_reasons`.
+
+**Passes when** all four hold. **Fails when** a default reviewer is left out, or B still counts after step 4. A `trust_notes` line names a question that was refused: record it. **Record** the run IDs and the reasons, with no name or account ID.
+
+**Restore.** Decline the pull request on Bitbucket, delete its branch, and take A off the repository's default reviewers, and B off the project's if step 3 did not. Then, in the terminal of step 3:
+
+```bash
+fugaro user unlink "user:$B" --project fugaro
+cd /Users/dimi/git.lattica/fugarosandbox && git switch master && git pull --ff-only
+git revert --no-edit "$(git log -1 --format=%H --grep='^Check 1851 setup$')" && git push
+rm ~/check1851-pr.txt
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Written from the code; nobody has rehearsed it.
+
+## Check 1852: a GitHub follow-up listens to a person who can write (project `sandbox`, repository `dimipaun/fugarosandbox2`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/followup-trust/`](followup-trust/implementation-plan.md), its **Check 1852**, U1 and U7. **Owner-run**, after `brew upgrade` to the release carrying it, `fugaro update --project sandbox` and the rebuild of the sandbox's job image. It launches **two small paid runs**. You are the person who can write: `FUGARO_PROJECT=sandbox fugaro project trusted ls` must not show your ID, and `cd /Users/dimi/git.lattica/fugarosandbox2 && fugaro user ls --project sandbox` must not show you linked.
+
+**Guard.** Re-run this block in every new terminal:
+
+```bash
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1852 stopped: you run this, not a coding agent" >&2; exit 1; }
+for c in fugaro git gh gcloud jq; do command -v "$c" >/dev/null || { echo "Check 1852 stopped: no $c on PATH" >&2; exit 1; }; done
+RUNS=gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e
+echo "Check 1852 ready"
+```
+
+**Setup.** The repository is public, so a follow-up there needs `allow_public`. The diff must show one `followup` line added:
+
+```bash
+cd /Users/dimi/git.lattica/fugarosandbox2 && git switch main && git pull --ff-only
+grep -q '^followup:' fugaro.yaml || printf 'followup: { allow_public: true }\n' >> fugaro.yaml
+git diff fugaro.yaml
+git commit fugaro.yaml -m "Check 1852 setup" && git push
+```
+
+1. **The accounts.** **FACT:** it lists the repository's people. Record whether display names show or only logins (U7).
+
+   ```bash
+   fugaro user accounts --repo dimipaun/fugarosandbox2 --project sandbox
+   ```
+
+2. **A pull request.** **FACT:** it prints the pull request's number.
+
+   ```bash
+   R="$(date -u +%Y%m%d-%H%M%S)-1852"
+   fugaro run --project sandbox --repo dimipaun/fugarosandbox2 --run-id "$R" --title "Check 1852 who counts" "Append one line to NOTES.md and commit it. Change nothing else."
+   fugaro logs "$R" -f --project sandbox
+   gcloud storage cat "$RUNS/$R/result.json" | jq -r .pr.number | tee ~/check1852-pr.txt
+   ```
+
+3. **Your comment counts.**
+
+   ```bash
+   gh pr comment "$(cat ~/check1852-pr.txt)" --repo dimipaun/fugarosandbox2 --body "Please append the word reviewed to NOTES.md."
+   R="$(date -u +%Y%m%d-%H%M%S)-1852"
+   fugaro run --project sandbox --repo dimipaun/fugarosandbox2 --pr "$(cat ~/check1852-pr.txt)" --run-id "$R" "Append one line to NOTES.md and commit it. Change nothing else."
+   fugaro logs "$R" -f --project sandbox
+   gcloud storage cat "$RUNS/$R/result.json" | jq '.follow_up | {author_reasons, author_links, trust_notes, untrusted_authors}'
+   ```
+
+   **FACT:** `author_reasons` gives `write_access` for you, `author_links` gives `not_linked`, and `trust_notes` is `null`. The report on the pull request says `write access`.
+
+**Passes when** all three hold. **Fails when** `trust_notes` says GitHub refused: the App cannot make this read (U1), and you decide whether to ask for the permission. **Record** the run IDs and the answer to U7.
+
+**Restore.**
+
+```bash
+gh pr close "$(cat ~/check1852-pr.txt)" --repo dimipaun/fugarosandbox2 --delete-branch
+cd /Users/dimi/git.lattica/fugarosandbox2 && git switch main && git pull --ff-only
+git revert --no-edit "$(git log -1 --format=%H --grep='^Check 1852 setup$')" && git push
+rm ~/check1852-pr.txt
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Written from the code; nobody has rehearsed it.

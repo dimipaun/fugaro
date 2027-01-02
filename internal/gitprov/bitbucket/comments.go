@@ -172,8 +172,7 @@ func (p *Provider) ownIdentities(selfUUID string) map[string]bool {
 // Comments implements gitprov.Provider: every published comment on the
 // pull request, oldest first. Bitbucket has no review summaries, so no
 // comment is a gitprov.CommentReview. Collaborator is always true:
-// Bitbucket has no author association, and followup.trusted is its only
-// author rule.
+// Bitbucket has no author association.
 func (p *Provider) Comments(ctx context.Context, number int) ([]gitprov.Comment, error) {
 	if number <= 0 {
 		return nil, fmt.Errorf("listing the comments of pull request #%d: not a pull request number", number)
