@@ -32,7 +32,8 @@ const (
 	canaryVersion = "0.12.0"
 )
 
-// fakeCanaryGH answers the two calls scripts/release-canary.sh makes of gh:
+// fakeCanaryGH answers the three calls scripts/release-canary.sh makes of gh
+// (`repo clone` leaves a marker the fake `run` looks for):
 // `release download`, which copies the archive and checksums.txt the test
 // prepared (FAKE_GH_ARCHIVE, FAKE_GH_CHECKSUMS) into the -D/--dir the canary
 // named, and `pr close`, which only has to be recorded. FAKE_GH_DOWNLOAD_FAIL
@@ -58,6 +59,10 @@ case "$1 ${2:-}" in
   exit 0
   ;;
 "pr close")
+  exit 0
+  ;;
+"repo clone")
+  mkdir -p "$4" && : >"$4/.cloned-$(basename "$3")"
   exit 0
   ;;
 esac
@@ -94,6 +99,7 @@ update)
   exit "${FAKE_FUGARO_UPDATE_STATUS:-0}"
   ;;
 run)
+  [ -f .cloned-fugaro-rehearsal ] || { echo "fake fugaro: run outside a clone of the rehearsal repository" >&2; exit 65; }
   tf=""
   prev=""
   for a in "$@"; do
@@ -562,7 +568,7 @@ func TestCanaryKeepsTheLogItNames(t *testing.T) {
 // TestCanaryBoundsEveryCall: a call that stalls ends the canary's wait for it.
 // The update alone is left running: killing it can cut Terraform mid-apply.
 func TestCanaryBoundsEveryCall(t *testing.T) {
-	for _, stall := range []string{"gh download", "update", "doctor", "run", "cancel", "gh close"} {
+	for _, stall := range []string{"gh download", "update", "doctor", "gh clone", "run", "cancel", "gh close"} {
 		t.Run(stall, func(t *testing.T) {
 			t.Parallel()
 			f := newCanaryFixture(t)

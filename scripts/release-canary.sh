@@ -37,10 +37,13 @@
 # sandbox) has to name a project config whose gcp_project is fugaro-sandbox (an
 # allow-list, not scripts/belong.sh's names — the owner's own `fugaro-dev` would
 # pass those), every call names --project, and it runs in a fresh temporary
-# directory so no checkout selects a project or a branch.
+# directory so no checkout of this repository selects a project or a branch. The
+# launch alone runs in a fresh clone of the rehearsal repository: its
+# fugaro.yaml is then read from the clone, with no credential, which an agent's
+# session is otherwise refused.
 #
 # It refuses no session (the owner's ruling of 2026-11-19) and launches one real,
-# billable run on the sandbox. Needs bash, gh (authenticated), mktemp, tar, jq,
+# billable run on the sandbox. Needs bash, git, gh (authenticated), mktemp, tar, jq,
 # uname, date and sha256sum (or shasum).
 # Env: FUGARO_CANARY_PROJECT the sandbox project (default sandbox),
 # CANARY_TIMEOUT_MINUTES the wait's bound (default 45), and the tests' own
@@ -145,7 +148,7 @@ bounded() {
   wait "$pid"
 }
 
-for tool in gh jq tar awk sed tr head uname date mktemp; do
+for tool in git gh jq tar awk sed tr head uname date mktemp; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is not on PATH, and this canary needs it"
 done
 if command -v sha256sum >/dev/null 2>&1; then
@@ -239,6 +242,10 @@ brief=$scratch/brief.md
   printf '# Task: release canary %s\n\n' "$tag"
   printf 'This is the release canary for %s: make one small, trivial change to this repository with its test, then open a pull request.\n' "$tag"
 } >"$brief"
+
+bounded "$call_seconds" gh repo clone "$target_repo" "$scratch/rehearsal" >"$logs/clone.out" 2>&1 \
+  || die "gh repo clone $target_repo failed (output: $logs/clone.out): no canary run was launched"
+cd "$scratch/rehearsal"
 
 launch_status=0
 bounded "$call_seconds" "$fugaro" run --project "$project" --repo "$target_repo" --task-file "$brief" --json >"$logs/run.json" 2>"$logs/run.err" || launch_status=$?
