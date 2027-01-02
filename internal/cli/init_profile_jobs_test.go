@@ -192,6 +192,22 @@ func TestRefinedJobsKeepsALiveJobOnTheImageItRuns(t *testing.T) {
 	}
 }
 
+// A job kept on the default entry's image follows that entry to the release's
+// own pin: an update leaves no job on the image of the release behind.
+func TestRefinedJobsKeptOnTheDefaultFollowsItsNewPin(t *testing.T) {
+	s := newSkipRig(t)
+	s.lc.ImageCatalog = unbuiltCat(builtEntry(skipEntry), config.Entry{Name: "base", Default: true, Source: config.Source{Kind: config.SourceImage, Image: "reg/fugaro-base:0.55.0"}})
+	name := standardJob()
+	job := s.spec.ProfileJobs[name]
+	job.Image = "reg/catalog-tools:latest"
+	s.spec.ProfileJobs[name] = job
+	s.fake.SetJobJSON(name, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+name+`","labels":{"`+gcp.LabelManaged+`":"`+gcp.ManagedValue+`","`+gcp.LabelProfile+`":"standard","`+gcp.LabelEntry+`":"`+skipEntry+`"},`+
+		`"terminalCondition":{"type":"Ready","state":"CONDITION_SUCCEEDED"},"template":{"template":{"containers":[{"image":"reg/fugaro-base:0.54.0","env":[{"name":"`+infra.LegacyImageEntryEnv+`","value":"base"}]}]}}}`)
+	if got := s.refine(t).ProfileJobs[name]; got.Image != "reg/fugaro-base:0.55.0" || got.Env[infra.ImageNameEnv] != "base" {
+		t.Fatalf("job = %+v, want the default entry's new pin under its stamp", got)
+	}
+}
+
 func TestRefinedJobsDoesNotKeepAJobThatIsNotReady(t *testing.T) {
 	s := newSkipRig(t)
 	s.job(standardJob(), "CONDITION_FAILED")

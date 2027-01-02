@@ -188,8 +188,6 @@ type profileJobImage struct{ image, entry string }
 
 func profileJobImages(lc *localcfg.Config, published *projectpolicy.Policy, entries []string) (map[string]profileJobImage, error) {
 	cat := lc.ImageCatalogEffective(publishedCatalog(published))
-	eff := *lc
-	eff.ImageCatalog = cat
 	out := make(map[string]profileJobImage, len(entries))
 	for _, entry := range entries {
 		e, ok := catalogEntryNamed(cat, entry)
@@ -198,7 +196,7 @@ func profileJobImages(lc *localcfg.Config, published *projectpolicy.Policy, entr
 			e, ok = catalogEntryNamed(publishedCatalog(published), entry)
 		}
 		if !ok {
-			image, chosen, err := projectJobSelection(&eff)
+			image, chosen, err := DefaultJobImage(lc, published)
 			if err != nil {
 				return nil, err
 			}
@@ -212,6 +210,14 @@ func profileJobImages(lc *localcfg.Config, published *projectpolicy.Policy, entr
 		out[entry] = profileJobImage{catalogEntryImage(host, gcp.SharedRegistryRepoID(), e), e.Name}
 	}
 	return out, nil
+}
+
+// DefaultJobImage is the image a job of no entry of its own runs, and the
+// catalog entry it is, over the effective catalog.
+func DefaultJobImage(lc *localcfg.Config, published *projectpolicy.Policy) (image, entry string, err error) {
+	eff := *lc
+	eff.ImageCatalog = lc.ImageCatalogEffective(publishedCatalog(published))
+	return projectJobSelection(&eff)
 }
 
 func publishedCatalog(p *projectpolicy.Policy) *config.Catalog {

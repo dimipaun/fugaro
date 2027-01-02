@@ -343,7 +343,7 @@ func jobImageAndEntry(j *run.GoogleCloudRunV2Job) (image, entry string) {
 	}
 	c := j.Template.Template.Containers[0]
 	for _, e := range c.Env {
-		if e != nil && e.Name == ImageNameEnv {
+		if e != nil && (e.Name == ImageNameEnv || e.Name == LegacyImageEntryEnv) {
 			entry = e.Value
 		}
 	}

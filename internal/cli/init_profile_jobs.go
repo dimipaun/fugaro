@@ -67,7 +67,7 @@ func (p *profileJobReads) firstNaming(entry string) bool {
 // no build has produced and which Cloud Run does not report Ready: a job
 // planned over a missing image fails the whole apply, and the build needs the
 // repository the failed apply would have enrolled. A Ready job stays whatever
-// its record says, on the image it runs: a converge never takes a working job
+// its record says, on the entry whose image it runs: a converge never takes a working job
 // out of the plan, nor moves it onto an image nothing built. A failed read
 // plans the jobs as they are.
 func (r *initRun) skipUnbuiltProfileJobs(ctx context.Context, c *infra.Clients, lc *localcfg.Config, spec infra.InstallationSpec) infra.InstallationSpec {
@@ -166,6 +166,11 @@ func (r *initRun) skipUnbuiltProfileJobs(ctx context.Context, c *infra.Clients, 
 				continue
 			}
 			job.Image, job.Env = live.Image, maps.Clone(job.Env)
+			// On the default entry's image it follows that entry, whose
+			// reference moves with the release.
+			if img, def, err := infra.DefaultJobImage(lc, r.o.publishedPolicy); err == nil && def == live.ImageEntry && !p.unbuilt[def] {
+				job.Image = img
+			}
 			job.Env[infra.ImageNameEnv], job.Env[infra.LegacyImageEntryEnv] = live.ImageEntry, live.ImageEntry
 			jobs[name] = job
 		} else {
