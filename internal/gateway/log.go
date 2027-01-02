@@ -8,8 +8,8 @@ import (
 )
 
 // callLog is one model call's log line. It holds no header but the two
-// Claude Code IDs and no byte of any body: only the error type of an
-// upstream error.
+// Claude Code IDs and of a body only an upstream error's type and a
+// refusing provider's scrubbed words.
 type callLog struct {
 	stage, model, servingModel string
 	route                      string // the provider the call went to; "" is the Anthropic upstream
@@ -85,7 +85,7 @@ func logValue(s string) string {
 var errorTypeRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 // errorTypeValue keeps an upstream error.type only when it looks like
-// one, so nothing else an error body says reaches the log.
+// one.
 func errorTypeValue(s string) string {
 	if errorTypeRE.MatchString(s) {
 		return s

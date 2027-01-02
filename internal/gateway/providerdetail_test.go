@@ -9,14 +9,14 @@ import (
 
 func TestProviderErrorDetail(t *testing.T) {
 	const sent = "plainsecretvalue"
-	body := `{"error":{"code":400,"message":"Provider returned error for ` + sent + `","metadata":{"raw":"{\"message\":\"context_management: clear_thinking_20251015 not allowed for claude-sonnet-5.5; key sk-or-v1-abc...def or ab12cd34ef56gh78 or xy****9z\"}"}}}`
+	body := `{"error":{"code":400,"message":"Provider returned error for ` + sent + `","metadata":{"raw":"{\"message\":\"context_management: clear_thinking_20251015 not allowed for claude-sonnet-5.5; key sk-or-v1-abc...def or ab12cd34ef56gh78 or xy****9z api_key=sk-or-v1-qqqq...wwww gsk_rrrr...tttt sk-or-v1-uuuu…iiii ***opp9\"}"}}}`
 	got := providerErrorDetail([]byte(body), sent)
 	for _, keep := range []string{"400", "Provider returned error", "context_management", "clear_thinking_20251015", "claude-sonnet-5.5"} {
 		if !strings.Contains(got, keep) {
 			t.Errorf("lost %q: %s", keep, got)
 		}
 	}
-	for _, leak := range []string{sent, "sk-or", "abc", "ab12cd34", "9z"} {
+	for _, leak := range []string{sent, "sk-or", "abc", "ab12cd34", "9z", "qqqq", "wwww", "tttt", "iiii", "opp9"} {
 		if strings.Contains(got, leak) {
 			t.Errorf("kept %q: %s", leak, got)
 		}

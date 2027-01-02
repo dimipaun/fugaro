@@ -398,8 +398,8 @@ func providerError(w http.ResponseWriter, resp *http.Response, body []byte) stri
 const maxProviderDetail = 300
 
 var (
-	detailTokenRE = regexp.MustCompile(`[A-Za-z0-9_*+/=.\-]{8,}`)
-	keyPrefixRE   = regexp.MustCompile(`(?i)^(sk|pk|rk)-`)
+	detailTokenRE = regexp.MustCompile(`[A-Za-z0-9_*+/=.…\-]{6,}`)
+	keyPrefixRE   = regexp.MustCompile(`(?i)(^|=)g?(sk|pk|rk)[-_]`)
 )
 
 // providerErrorDetail is what the operator's log keeps of a provider's
@@ -448,7 +448,7 @@ func providerErrorDetail(body []byte, secrets ...string) string {
 // mask, or a long segment mixing letters and digits. Model, beta and parameter
 // names are built of short or unmixed segments.
 func keyShaped(t string) bool {
-	if keyPrefixRE.MatchString(t) || strings.Contains(t, "**") {
+	if keyPrefixRE.MatchString(t) || strings.Contains(t, "**") || strings.Contains(t, "...") || strings.Contains(t, "…") {
 		return true
 	}
 	for _, seg := range strings.FieldsFunc(t, func(r rune) bool { return strings.ContainsRune("-_./*", r) }) {
