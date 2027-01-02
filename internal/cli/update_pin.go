@@ -111,6 +111,9 @@ func configPinFrom(ctx context.Context) *configPin {
 // update writes nothing and re-merges nothing, and the step stays owed (R27).
 const pinMovedLine = "the project config changed in the bucket during this update, so yours was not published; run fugaro update again"
 
+// pinMovedTodo is that step in the closing To do list.
+const pinMovedTodo = "run `fugaro update` again: your project config change is not published"
+
 // moveForward records the generation a publish just wrote as the pin.
 func (p *configPin) moveForward(ctx context.Context, res projectPublishResult, warn func(string)) {
 	if p == nil || !res.Written || res.Generation == 0 {

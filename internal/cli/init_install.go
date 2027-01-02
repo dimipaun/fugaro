@@ -3221,7 +3221,13 @@ func (r *initRun) publishSharedNow(ctx context.Context, lc *localcfg.Config) str
 	unchanged, why := false, "skipped"
 	ctx = context.WithValue(withConfigPin(ctx, r.pin), sharedUnchangedKey{}, &unchanged)
 	before, _ := lc.Marshal()
-	written, publishedOptIn, err := publishSharedWarn(ctx, lc, func(m string) { why = m; r.warn(m) })
+	written, publishedOptIn, err := publishSharedWarn(ctx, lc, func(m string) {
+		why = m
+		r.warn(m)
+		if m == pinMovedLine {
+			r.owe(pinMovedTodo)
+		}
+	})
 	if err != nil {
 		r.warn("could not publish the shared config: " + err.Error() + " (teammates will need fugaro setup until it is published)")
 		return "not published: " + report.Short(oneLineCLI(err.Error()))
